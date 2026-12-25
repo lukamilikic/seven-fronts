@@ -23,6 +23,14 @@ class PagesTest extends GameTestCase
         $this->actingAs(User::factory()->create())->get('/rules')->assertOk();
     }
 
+    public function test_a_shared_invite_link_shows_the_thumbnail(): void
+    {
+        $game = $this->lobby(['is_public' => false]);
+        $this->followingRedirects()->get("/join/{$game->invite_code}")->assertOk()
+            ->assertSee('<meta property="og:image" content="'.url('/share.png').'">', false);
+        $this->assertSame([1200, 630], array_slice(getimagesize(public_path('share.png')), 0, 2));
+    }
+
     public function test_the_lobby_lists_the_right_games(): void
     {
         $mine = $this->lobby(['name' => 'Mine']);
