@@ -118,7 +118,7 @@ fn supporting(power: str, at: str, origin: str, to: str) -> resolver.Order {
 }
 
 test "11.1 eighteen centers win, seventeen do not" { provide { std.sys.Host } {
-    let most = "DE BER HAM VIE LOW POL BAL NOR PAR AQU MIL RME LON SCO LEN MOS IBE EGY"
+    let most = "DE BER HAM VIE LOW POL BAL RHI PAR AQU MIL RME LON SCO LEN MOS IBE DEN"
     let r = run(setup(.Autumn, .Orders, "DE A TRI H", most), [])?
     assert r.state.phase == resolver.Phase.Finished
     assert r.state.winner == Option.Some("DE")
@@ -193,7 +193,7 @@ test "impossible states are refused with a reason" { provide { std.sys.Host } {
     assert refusal(setup(.Spring, .Orders, "ZZ A BER H", ""))? == "unknown power: ZZ"
     assert refusal(setup(.Spring, .Orders, "DE A NTH H", ""))? == "unit cannot stand in NTH"
     assert refusal(setup(.Spring, .Orders, "DE A BER H; SU A BER H", ""))? == "two units in BER"
-    assert refusal(setup(.Spring, .Orders, "", "DE BAV"))? == "not a center: BAV"
+    assert refusal(setup(.Spring, .Orders, "", "DE NOR"))? == "not a center: NOR"
     assert refusal(setup(.Spring, .Finished, "", "DE BER"))? == "the game is finished"
 } }
 

@@ -26,8 +26,8 @@ class LobbyTest extends GameTestCase
         $game->refresh();
         $this->assertSame(GameStatus::Active, $game->status);
         $this->assertEqualsCanonicalizing(['US', 'SU', 'JP', 'IT', 'DE', 'GB', 'FR'], $game->seats->pluck('power')->all());
-        $this->assertCount(21, $game->openPhase->state['units']);
-        $this->assertCount(21, $game->openPhase->state['centers']);
+        $this->assertCount(22, $game->openPhase->state['units']);
+        $this->assertCount(22, $game->openPhase->state['centers']);
         $this->assertTrue($game->openPhase->deadline_at->equalTo(now()->addHours(48)));
     }
 

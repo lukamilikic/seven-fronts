@@ -102,7 +102,7 @@ for (const [target, owner] of Object.entries(homeOwner))
     if (p === owner) continue;
     // Every province each unit can stand in after spring and still border the target.
     const staging = units.map(([kind, at]) => [...adj[kind][at]].filter((n) => adj[kind][target].has(n)));
-    const pairs = [[0, 1], [0, 2], [1, 2]].flatMap(([i, j]) => staging[i].flatMap((a) => staging[j].filter((b) => b !== a).map((b) => `${units[i][1]}-${a} + ${units[j][1]}-${b}`)));
+    const pairs = units.flatMap((_, i) => units.slice(0, i).map((_, j) => [j, i])).flatMap(([i, j]) => staging[i].flatMap((a) => staging[j].filter((b) => b !== a).map((b) => `${units[i][1]}-${a} + ${units[j][1]}-${b}`)));
     if (pairs.length) console.log(`${target} (${owner}) by ${p}: ${pairs.join(", ")}`);
   }
 console.log("\nall checks passed");

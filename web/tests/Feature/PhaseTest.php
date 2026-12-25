@@ -27,7 +27,7 @@ class PhaseTest extends GameTestCase
         $units = $this->unitsAt($new);
         $this->assertSame('DE', $units['POL']);
         $this->assertArrayNotHasKey('BER', $units);
-        $this->assertCount(21, $units);
+        $this->assertCount(22, $units);
         $this->assertTrue($new->deadline_at->equalTo($old->resolved_at->addHours(48)));
     }
 

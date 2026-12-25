@@ -95,12 +95,12 @@ class Tutorial
         ],
         [
             'lesson' => 6, 'title' => 'Promises',
-            'goal' => 'It is autumn, and the Low Countries are yours. Britain writes again. Trust the message, and move your army from the Low Countries to the Rhineland.',
+            'goal' => 'It is autumn, and the Low Countries are yours. Britain writes again. Trust the message, and move your army from the Low Countries to the Rhineland, a center nobody owns yet.',
             'message' => 'The Rhineland is wide open. Go now. My fleet stays in the North Sea, you have my word.',
             'season' => 'autumn', 'units' => ['FR army LOW', 'GB fleet NTH'], 'centers' => ['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'FR'],
             'others' => [['power' => 'GB', 'at' => 'NTH', 'action' => 'move', 'to' => 'LOW']],
             'solution' => [['at' => 'LOW', 'action' => 'move', 'to' => 'RHI']],
-            'done' => 'Britain took the Low Countries behind your back, and after autumn the center is British. No promise binds anyone. Before you rely on one, ask what it costs you if it is broken.',
+            'done' => 'You won the Rhineland, but Britain took the Low Countries behind your back. You hoped for one more center and only swapped one for another. No promise binds anyone. Before you rely on one, ask what it costs you if it is broken.',
             'hint' => 'Careful is good, and it would have kept your center. For this lesson, take the risk and move to the Rhineland.',
         ],
     ];

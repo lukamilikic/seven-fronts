@@ -22,7 +22,7 @@ Working title. Map data: `data/map.json`. Section numbers are stable so tests ca
 
 ## 3. Setup and calendar
 
-3.1 The game starts in spring 1939. Each power owns 3 home centers with one unit in each. The other 13 centers are neutral and empty.
+3.1 The game starts in spring 1939. Each power owns 3 home centers, and France owns 4, with one unit in each. The other 12 centers are neutral and empty.
 
 3.2 Each year runs in this order:
 
