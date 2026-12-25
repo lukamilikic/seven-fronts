@@ -37,7 +37,7 @@ class AuthController extends Controller
         Auth::login(User::create($data));
         $request->session()->regenerate();
 
-        return redirect()->intended('/');
+        return redirect('/tutorial'); // which leads on to an invite link, if one brought them here
     }
 
     public function login(Request $request): RedirectResponse

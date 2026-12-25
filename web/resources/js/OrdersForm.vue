@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue';
-import { builds, isComplete, optionsFor, powers, provinces, type Kind, type Options, type Order, type State } from './board.ts';
+import { builds, couldHelp, helps, isComplete, optionsFor, powers, provinces, strayFrom, type Kind, type Options, type Order, type State } from './board.ts';
+import Piece from './Piece.vue';
 
-const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string }>();
+const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
 const emit = defineEmits<{ save: [ready: boolean] }>();
@@ -17,14 +18,36 @@ const set = (order: Order) => { orders.value = orders.value.map((o) => (o.at ===
 const value = (e: Event) => (e.target as HTMLSelectElement).value;
 
 const actions = (at: string, type: Kind) => [
-    { id: 'hold', text: 'Hold' },
-    { id: 'move', text: 'Move' },
-    { id: 'support', text: 'Support', off: !Object.keys(options.value[at].support).length },
-    ...(type === 'fleet' && provinces[at].type === 'sea' ? [{ id: 'convoy', text: 'Convoy', off: !Object.keys(options.value[at].convoy).length }] : []),
+    { id: 'hold', text: 'holds' },
+    { id: 'move', text: 'moves to' },
+    { id: 'support', text: 'supports', off: !Object.keys(options.value[at].support).length },
+    ...(type === 'fleet' && provinces[at].type === 'sea' ? [{ id: 'convoy', text: 'carries', off: !Object.keys(options.value[at].convoy).length }] : []),
 ];
-const unitAt = (at: string) => { const u = props.state.units.find((x) => x.at === at)!; return `${kinds[u.type]}, ${name(at)} (${powers[u.power].name})`; };
 const kinds = { army: 'Army', fleet: 'Fleet' };
-const HOLD = '-'; // the menu's value for "to hold", which an order stores as null
+
+// ---- support and convoy: one menu for "which unit, going where" ----
+const who = (at: string) => { const { power } = props.state.units.find((u) => u.at === at)!; return power === props.power ? name(at) : `${name(at)} (${power})`; };
+const pair = (from: string, to: string | null) => ({ value: `${from}>${to ?? ''}`, text: to ? `${who(from)} to ${name(to)}` : `${who(from)} holding` });
+const pairs = (at: string, action: 'support' | 'convoy') => {
+    const table: Record<string, (string | null)[]> = options.value[at][action];
+    const planned = orders.value.filter((o) => o.action === 'move' && o.to && table[o.at]?.includes(o.to)).map((o) => pair(o.at, o.to!));
+    return [
+        ...(planned.length ? [{ label: 'Moves you have ordered', items: planned }] : []),
+        ...Object.entries(table).map(([from, to]) => ({ label: `${name(from)}, ${powers[props.state.units.find((u) => u.at === from)!.power].name}`, items: to.map((t) => pair(from, t)) })),
+    ];
+};
+const setPair = (at: string, action: 'support' | 'convoy', picked: string) => { const [from, to] = picked.split('>'); set({ at, action, from, to: to || null }); };
+const backers = (at: string) => orders.value.filter((o) => helps(o, orderAt(at)!)).map((o) => name(o.at));
+/** For a support that would do nothing: why, and the one change that makes it count. */
+const stray = (at: string) => {
+    const support = orderAt(at)!;
+    const plan = strayFrom(support, orders.value);
+    if (!plan) return null;
+    const why = support.to ? `${name(plan.at)} is not going to ${name(support.to)}, so this support does nothing.` : `${name(plan.at)} is moving away, so this support does nothing.`;
+    if (plan.action === 'hold') return { why, fix: `Move ${name(plan.at)} to ${name(support.to!)}`, order: { at: plan.at, action: 'move', to: support.to, convoy: !options.value[plan.at].move.includes(support.to!) } as Order };
+    if (plan.action === 'move' && options.value[at].support[plan.at].includes(plan.to!)) return { why, fix: `Support ${name(plan.at)} to ${name(plan.to!)}`, order: { ...support, to: plan.to } };
+    return { why };
+};
 const DISBAND = '-';
 
 function setBuild(at: string, kind: string) {
@@ -45,107 +68,131 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
             <legend class="hidden">Your {{ state.phase }}</legend>
             <template v-if="state.phase === 'orders'">
                 <div v-for="u in units" :key="u.at" class="unit" :class="{ on: selected === u.at }">
-                    <button type="button" class="link" :aria-pressed="selected === u.at" @click="selected = selected === u.at ? null : u.at">{{ kinds[u.type] }}, {{ name(u.at) }}</button>
-                    <div class="menus">
-                        <select :aria-label="`Order for ${name(u.at)}`" :value="orderAt(u.at)!.action" @change="set({ at: u.at, action: value($event) as Order['action'] }); selected = u.at">
-                            <option v-for="a in actions(u.at, u.type)" :key="a.id" :value="a.id" :disabled="a.off">{{ a.text }}</option>
-                        </select>
-                        <select v-if="orderAt(u.at)!.action === 'move'" :aria-label="`Destination for ${name(u.at)}`" :value="orderAt(u.at)!.to ? `${orderAt(u.at)!.to}${orderAt(u.at)!.convoy ? '~' : ''}` : ''"
-                            @change="set({ at: u.at, action: 'move', to: value($event).slice(0, 3), convoy: value($event).endsWith('~') })">
-                            <option value="" disabled>Choose where</option>
-                            <option v-for="p in options[u.at].move" :key="p" :value="p">{{ name(p) }}</option>
-                            <optgroup v-if="options[u.at].convoyTo.length" label="By convoy">
-                                <option v-for="p in options[u.at].convoyTo" :key="p" :value="`${p}~`">{{ name(p) }}, by convoy</option>
-                            </optgroup>
-                        </select>
-                        <template v-for="action in (['support', 'convoy'] as const)" :key="action">
-                            <template v-if="orderAt(u.at)!.action === action">
-                                <select :aria-label="`Unit to ${action} from ${name(u.at)}`" :value="orderAt(u.at)!.from ?? ''" @change="set({ at: u.at, action, from: value($event) })">
-                                    <option value="" disabled>Choose a unit</option>
-                                    <option v-for="(_, from) in options[u.at][action]" :key="from" :value="from">{{ unitAt(from) }}</option>
-                                </select>
-                                <select v-if="orderAt(u.at)!.from" :aria-label="`Where the ${action} from ${name(u.at)} goes`" :value="orderAt(u.at)!.to === undefined ? '' : (orderAt(u.at)!.to ?? HOLD)"
-                                    @change="set({ at: u.at, action, from: orderAt(u.at)!.from, to: value($event) === HOLD ? null : value($event) })">
-                                    <option value="" disabled>{{ action === 'support' ? 'Hold or move?' : 'Choose where' }}</option>
-                                    <option v-for="to in options[u.at][action][orderAt(u.at)!.from!]" :key="to ?? HOLD" :value="to ?? HOLD">{{ to ? `to ${name(to)}` : 'to hold' }}</option>
+                    <svg class="chip" viewBox="-18 -14 36 28" aria-hidden="true"><Piece :power="u.power" :type="u.type" /></svg>
+                    <div>
+                        <button type="button" class="who" :aria-pressed="selected === u.at" @click="selected = selected === u.at ? null : u.at">{{ kinds[u.type] }} in <b>{{ name(u.at) }}</b></button>
+                        <div class="line">
+                            <select class="pick" :aria-label="`Order for ${name(u.at)}`" :value="orderAt(u.at)!.action" @change="set({ at: u.at, action: value($event) as Order['action'] }); selected = u.at">
+                                <option v-for="a in actions(u.at, u.type)" :key="a.id" :value="a.id" :disabled="a.off">{{ a.text }}</option>
+                            </select>
+                            <select v-if="orderAt(u.at)!.action === 'move'" class="pick" :class="{ todo: !orderAt(u.at)!.to }" :aria-label="`Destination for ${name(u.at)}`" :value="orderAt(u.at)!.to ? `${orderAt(u.at)!.to}${orderAt(u.at)!.convoy ? '~' : ''}` : ''"
+                                @change="set({ at: u.at, action: 'move', to: value($event).slice(0, 3), convoy: value($event).endsWith('~') })">
+                                <option value="" disabled>pick on the map</option>
+                                <option v-for="p in options[u.at].move" :key="p" :value="p">{{ name(p) }}</option>
+                                <optgroup v-if="options[u.at].convoyTo.length" label="By convoy">
+                                    <option v-for="p in options[u.at].convoyTo" :key="p" :value="`${p}~`">{{ name(p) }}, by convoy</option>
+                                </optgroup>
+                            </select>
+                            <template v-for="action in (['support', 'convoy'] as const)" :key="action">
+                                <select v-if="orderAt(u.at)!.action === action" class="pick" :class="{ todo: !isComplete(orderAt(u.at)!) }" :aria-label="`What ${name(u.at)} ${action === 'support' ? 'supports' : 'carries'}`"
+                                    :value="isComplete(orderAt(u.at)!) ? `${orderAt(u.at)!.from}>${orderAt(u.at)!.to ?? ''}` : ''" @change="setPair(u.at, action, value($event)); selected = null">
+                                    <option value="" disabled>{{ orderAt(u.at)!.from ? `${who(orderAt(u.at)!.from!)}, going where?` : action === 'support' ? 'pick a unit to help' : 'pick an army' }}</option>
+                                    <optgroup v-for="g in pairs(u.at, action)" :key="g.label" :label="g.label">
+                                        <option v-for="o in g.items" :key="o.value" :value="o.value">{{ o.text }}</option>
+                                    </optgroup>
                                 </select>
                             </template>
-                        </template>
+                        </div>
+                        <p v-if="backers(u.at).length" class="aid">Strength {{ backers(u.at).length + 1 }}, with {{ backers(u.at).join(' and ') }}.</p>
+                        <p v-if="stray(u.at)" class="aid warn">{{ stray(u.at)!.why }} <button v-if="stray(u.at)!.order" type="button" class="link" @click="set(stray(u.at)!.order!)">{{ stray(u.at)!.fix }}</button></p>
+                        <p v-if="couldHelp(orderAt(u.at)!, orders, options).length" class="aid">
+                            Add support from
+                            <button v-for="h in couldHelp(orderAt(u.at)!, orders, options)" :key="h" type="button" class="link" :aria-label="`Support this move from ${name(h)}`" @click="set({ at: h, action: 'support', from: u.at, to: orderAt(u.at)!.to })">{{ name(h) }}</button>
+                        </p>
                     </div>
                 </div>
             </template>
 
             <template v-else-if="state.phase === 'retreats'">
                 <div v-for="u in units" :key="u.at" class="unit">
-                    <label>{{ kinds[u.type] }} driven out of {{ name(u.at) }}
-                        <select :value="orderAt(u.at)!.action === 'disband' ? DISBAND : (orderAt(u.at)!.to ?? '')" @change="set(value($event) === DISBAND ? { at: u.at, action: 'disband' } : { at: u.at, action: 'retreat', to: value($event) })">
-                            <option value="" disabled>Choose where to go</option>
-                            <option v-for="p in (u as unknown as { options: string[] }).options" :key="p" :value="p">Retreat to {{ name(p) }}</option>
-                            <option :value="DISBAND">Disband</option>
+                    <svg class="chip" viewBox="-18 -14 36 28" aria-hidden="true"><Piece :power="u.power" :type="u.type" /></svg>
+                    <label>{{ kinds[u.type] }} driven out of <b>{{ name(u.at) }}</b><br />
+                        <select class="pick" :class="{ todo: !isComplete(orderAt(u.at)!) }" :value="orderAt(u.at)!.action === 'disband' ? DISBAND : (orderAt(u.at)!.to ?? '')" @change="set(value($event) === DISBAND ? { at: u.at, action: 'disband' } : { at: u.at, action: 'retreat', to: value($event) })">
+                            <option value="" disabled>pick where to go</option>
+                            <option v-for="p in (u as unknown as { options: string[] }).options" :key="p" :value="p">retreats to {{ name(p) }}</option>
+                            <option :value="DISBAND">disbands</option>
                         </select>
                     </label>
                 </div>
             </template>
 
             <template v-else-if="plan.owed > 0">
-                <p>You can build {{ plan.most === 1 ? 'one unit' : `up to ${plan.most} units` }}.</p>
-                <label v-for="h in plan.sites" :key="h" class="unit">{{ name(h) }}
-                    <select :value="orderAt(h)?.unit ?? ''" :disabled="!orderAt(h) && orders.length >= plan.most" @change="setBuild(h, value($event))">
-                        <option value="">Build nothing</option>
-                        <option value="army">Army</option>
-                        <option v-if="provinces[h].type === 'coast'" value="fleet">Fleet</option>
+                <p class="ask">You can build {{ plan.most === 1 ? 'one unit' : `up to ${plan.most} units` }}.</p>
+                <label v-for="h in plan.sites" :key="h" class="unit build"><b>{{ name(h) }}</b>
+                    <select class="pick" :value="orderAt(h)?.unit ?? ''" :disabled="!orderAt(h) && orders.length >= plan.most" @change="setBuild(h, value($event))">
+                        <option value="">builds nothing</option>
+                        <option value="army">builds an army</option>
+                        <option v-if="provinces[h].type === 'coast'" value="fleet">builds a fleet</option>
                     </select>
                 </label>
             </template>
 
             <template v-else>
-                <p>You have more units than supply centers. Choose {{ -plan.owed }} to disband.</p>
+                <p class="ask">You have more units than supply centers. Choose {{ -plan.owed }} to disband.</p>
                 <label v-for="u in units" :key="u.at" class="unit tick">
                     <input type="checkbox" :checked="!!orderAt(u.at)" :disabled="!orderAt(u.at) && orders.length >= -plan.owed" @change="setDisband(u.at, ($event.target as HTMLInputElement).checked)" />
-                    {{ kinds[u.type] }}, {{ name(u.at) }}
+                    {{ kinds[u.type] }} in {{ name(u.at) }}
                 </label>
             </template>
         </fieldset>
 
-        <p v-if="error" class="error" role="alert">{{ error }}</p>
-        <p v-if="missing.length" class="error">Finish the order for {{ missing.map((o) => name(o.at)).join(', ') }}.</p>
-        <div v-if="ready" class="seal">
-            <span class="wax" aria-hidden="true"><svg viewBox="0 0 60 60"><path d="M30 3c6 0 8 4 13 5s9 4 10 9 5 7 4 13-3 7-4 12-5 8-10 9-7 5-13 5-8-3-13-4-8-5-9-10-5-7-4-13 3-7 4-12 5-8 10-9 6-5 12-5Z" /><path class="mark" d="M18 23h24v16H18ZM18 23l12 9 12-9" /></svg></span>
-            <div>
-                <strong role="status">Your orders are sealed</strong>
-                <button type="button" class="link" :disabled="busy" @click="emit('save', false)">Break the seal to change them</button>
+        <div class="foot">
+            <p v-if="error" class="error" role="alert">{{ error }}</p>
+            <p v-if="missing.length" class="error">Finish the order for {{ missing.map((o) => name(o.at)).join(', ') }}.</p>
+            <div v-if="ready" class="sealed">
+                <span class="wax" aria-hidden="true"><svg viewBox="0 0 60 60"><path d="M30 3c6 0 8 4 13 5s9 4 10 9 5 7 4 13-3 7-4 12-5 8-10 9-7 5-13 5-8-3-13-4-8-5-9-10-5-7-4-13 3-7 4-12 5-8 10-9 6-5 12-5Z" /><path class="mark" d="M18 23h24v16H18ZM18 23l12 9 12-9" /></svg></span>
+                <div>
+                    <strong role="status">Your orders are sealed</strong>
+                    <button type="button" class="link" :disabled="busy" @click="emit('save', false)">Break the seal to change them</button>
+                </div>
+            </div>
+            <div v-else class="buttons">
+                <button class="seal" :disabled="busy || !!missing.length || short > 0">Seal orders</button>
+                <button v-if="!lesson" type="button" :disabled="busy || !!missing.length || !dirty" @click="emit('save', false)">Save draft</button>
             </div>
         </div>
-        <div v-else class="buttons">
-            <button class="wax-button" :disabled="busy || !!missing.length || short > 0">Seal orders</button>
-            <button type="button" :disabled="busy || !!missing.length || !dirty" @click="emit('save', false)">Save draft</button>
-        </div>
-        <p v-if="!ready" class="note">
-            {{ !dirty ? 'Saved.' : saved ? 'You have unsaved changes.' : 'Nothing is saved yet.' }}
-            {{ short > 0 ? `Pick ${short} more to disband before sealing.` : 'A saved draft still counts at the deadline. Sealing says you are done, and the turn ends early once everyone has sealed.' }}
+        <p v-if="!ready && !lesson" class="note">
+            {{ !dirty ? 'Draft saved.' : saved ? 'You have unsaved changes.' : 'Nothing is saved yet.' }}
+            {{ short > 0 ? `Pick ${short} more to disband before sealing.` : 'A saved draft counts at the deadline even if you never seal it. The turn ends early once everyone has sealed.' }}
         </p>
     </form>
 </template>
 
 <style scoped>
-form { display: grid; gap: 0.75rem; }
 form p { margin: 0; }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.unit { display: block; padding: 0.55rem 0.6rem; border-top: 1px solid var(--sea); }
-.unit.on { background: color-mix(in oklab, var(--pick) 35%, var(--paper)); }
-.unit > .link { text-decoration: none; font-weight: 700; }
-.menus { display: grid; grid-template-columns: 6.2rem minmax(0, 1fr); gap: 0 0.4rem; }
-.menus select:nth-child(3) { grid-column: 2; }
-.tick { font-weight: 400; }
-.tick input { width: 1.1rem; height: 1.1rem; margin-right: 0.4rem; vertical-align: -0.15rem; }
-.buttons { display: flex; gap: 0.6rem; flex-wrap: wrap; }
-.wax-button { color: #fff; background: var(--seal); border-color: var(--seal); border-radius: 999px; padding-inline: 1.4rem; }
-.wax-button:hover:not(:disabled) { background: #7f1a28; }
-.seal { display: flex; align-items: center; gap: 0.9rem; }
-.seal strong { display: block; font-size: 1.15rem; }
-.wax svg { display: block; width: 4.2rem; fill: var(--seal); animation: press 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-.wax .mark { fill: none; stroke: #e2a5ab; stroke-width: 2.2; stroke-linejoin: round; }
+.unit { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.65rem var(--gutter); font-weight: 400; }
+.unit > div { flex: 1; min-width: 0; }
+.unit.on { background: var(--marked); }
+.unit label { font-weight: 400; }
+.unit b { font-weight: 600; }
+.chip { flex: none; width: 2.4rem; margin-top: 0.5rem; }
+.who { min-height: 0; padding: 0; border: 0; background: none; font-weight: 400; text-align: left; }
+.who:hover:not(:disabled) { background: none; text-decoration: underline; }
+.line { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
+.aid { margin-top: 0.35rem; font-size: 0.94rem; color: var(--soft); }
+.aid .link { margin-right: 0.5rem; color: var(--ink); }
+.warn { color: var(--wax); }
+.build { align-items: center; }
+.build b { flex: 0 0 7rem; }
+.ask { padding: 0 var(--gutter) 0.4rem; }
+.tick input { flex: none; }
+.foot { position: sticky; bottom: 0; display: grid; gap: 0.6rem; padding: 0.85rem var(--gutter); background: var(--paper); }
+.buttons { display: flex; gap: 0.6rem; }
+.seal { color: #fff; background: var(--wax); border-color: var(--wax); border-radius: 999px; padding-inline: 1.6rem; }
+.seal:hover:not(:disabled) { background: #7f1a22; }
+.sealed { display: flex; align-items: center; gap: 0.9rem; }
+.sealed strong { display: block; font: 600 1.15rem/1.3 var(--display); }
+.wax svg { display: block; width: 3.6rem; fill: var(--wax); animation: press 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.wax .mark { fill: none; stroke: #ecb7bb; stroke-width: 2.2; stroke-linejoin: round; }
+form > .note { padding: 0 var(--gutter) 1.1rem; }
 @keyframes press { from { transform: scale(1.7) rotate(-14deg); opacity: 0; } }
+@media (max-height: 30rem) { .foot { position: static; } }
 @media (prefers-reduced-motion: reduce) { .wax svg { animation: none; } }
+@media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
+    .foot { box-shadow: 0 -1px 0 var(--rule); }
+    .seal { flex: 1; }
+    .aid .link { padding-block: 0.45rem; }
+}
 </style>

@@ -38,4 +38,9 @@ class Game extends Model
     {
         return $this->hasOne(Phase::class)->whereNull('resolved_at');
     }
+
+    public function latestPhase(): HasOne
+    {
+        return $this->hasOne(Phase::class)->ofMany('number', 'max');
+    }
 }

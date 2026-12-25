@@ -55,6 +55,7 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
     <TopBar />
     <main>
         <h1>Settings</h1>
+        <div class="pad">
 
         <section>
             <h2>Notifications on this device</h2>
@@ -74,12 +75,12 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
         <form @submit.prevent="submit">
             <fieldset>
                 <legend>Tell me when</legend>
-                <label v-for="c in choices" :key="c.id"><input v-model="form.alerts" type="checkbox" :value="c.id" /> {{ c.text }}</label>
+                <label v-for="c in choices" :key="c.id"><input v-model="form.alerts" type="checkbox" :value="c.id" />{{ c.text }}</label>
                 <p class="note">Reminders longer than the phase itself are skipped.</p>
             </fieldset>
             <fieldset>
                 <legend>Quiet hours</legend>
-                <label><input v-model="quiet" type="checkbox" /> Hold my alerts at night</label>
+                <label><input v-model="quiet" type="checkbox" />Hold my alerts at night</label>
                 <div v-if="quiet" class="times">
                     <label>From <input v-model="form.quiet_from" type="time" required /></label>
                     <label>To <input v-model="form.quiet_to" type="time" required /></label>
@@ -89,24 +90,30 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
             </fieldset>
             <fieldset>
                 <legend>Email</legend>
-                <label><input v-model="form.email_alerts" type="checkbox" /> Email me when no notification can reach me</label>
+                <label><input v-model="form.email_alerts" type="checkbox" />Email me when no notification can reach me</label>
                 <p class="note">Sent to {{ email }}, with at most one email per conversation until you read it.</p>
             </fieldset>
             <button class="main" :disabled="form.processing">Save settings</button>
             <span v-if="page.props.status && !form.isDirty" role="status">{{ page.props.status }}</span>
         </form>
+        </div>
     </main>
 </template>
 
 <style scoped>
-main { max-width: 38rem; margin: 1.5rem auto; padding: 1.5rem; background: var(--paper); border-radius: 4px; }
-section, fieldset { margin: 1.25rem 0 0; padding: 1rem 0 0; border: 0; border-top: 1px solid var(--line); }
+main { width: min(100% - 2.8rem, 40rem); margin: 1.75rem auto 3rem; }
+h1 { margin-bottom: 1.2rem; font-size: clamp(1.75rem, 4vw, 2.3rem); color: #fff; }
+.pad { padding: 1.9rem 1.6rem 1.6rem; }
+fieldset { margin: 1.5rem 0 0; padding: 1.4rem 0 0; border: 0; border-top: 1px solid var(--rule); }
 /* A legend sits on its fieldset's border unless it floats. */
-legend { float: left; width: 100%; padding: 0; margin-bottom: 0.4rem; font-size: 1.3rem; font-weight: 700; line-height: 1.15; }
+legend { float: left; width: 100%; padding: 0; margin-bottom: 0.5rem; font: 600 1.25rem/1.15 var(--display); letter-spacing: -0.01em; }
 legend + * { clear: both; }
-h2 { margin-bottom: 0.4rem; }
-fieldset label { font-weight: 400; padding: 0.3rem 0; }
-.times { display: flex; gap: 1rem; margin-bottom: 0.4rem; }
+h2 { margin-bottom: 0.5rem; }
+fieldset label { display: flex; font-weight: 400; padding: 0.4rem 0; }
+fieldset label input { flex: none; }
+fieldset p { margin: 0.3rem 0 0; }
+.times { display: flex; gap: 1rem; }
+.times label { display: block; font-weight: 600; }
 .times input { width: 9rem; }
-form > button { margin: 1.25rem 1rem 0 0; }
+form > button { margin: 1.6rem 1rem 0 0; }
 </style>

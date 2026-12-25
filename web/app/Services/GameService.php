@@ -106,6 +106,20 @@ class GameService
 
     // ---- playing ----
 
+    /** Whether an order is possible is the resolver's job. This only checks its shape. */
+    public function checkOrders(array $orders, string $kind, bool $ready): array
+    {
+        return Validator::make(['orders' => $orders], [
+            'orders' => [Rule::requiredIf($ready && $kind === 'orders'), 'array', 'list', 'max:40'],
+            'orders.*.action' => ['required', Rule::in(self::ACTIONS[$kind])],
+            'orders.*.at' => ['required', 'string', 'size:3', 'distinct'],
+            'orders.*.from' => ['sometimes', 'nullable', 'string', 'size:3'],
+            'orders.*.to' => ['sometimes', 'nullable', 'string', 'size:3'],
+            'orders.*.convoy' => ['sometimes', 'boolean:strict'],
+            'orders.*.unit' => ['sometimes', 'nullable', Rule::in(['army', 'fleet'])],
+        ])->validate()['orders'] ?? [];
+    }
+
     /** Replaces the player's orders for the phase. Resolves early once everyone is ready (12.2). */
     public function saveOrders(User $user, Phase $phase, array $orders, bool $ready): void
     {
@@ -115,16 +129,7 @@ class GameService
             $this->require($this->deciders($phase->state)->contains($seat->power), 'You have nothing to decide in this phase.');
 
             $kind = $phase->state['phase'];
-            // Whether an order is possible is the resolver's job. This only checks its shape.
-            $clean = Validator::make(['orders' => $orders], [
-                'orders' => [Rule::requiredIf($ready && $kind === 'orders'), 'array', 'list', 'max:40'],
-                'orders.*.action' => ['required', Rule::in(self::ACTIONS[$kind])],
-                'orders.*.at' => ['required', 'string', 'size:3', 'distinct'],
-                'orders.*.from' => ['sometimes', 'nullable', 'string', 'size:3'],
-                'orders.*.to' => ['sometimes', 'nullable', 'string', 'size:3'],
-                'orders.*.convoy' => ['sometimes', 'boolean:strict'],
-                'orders.*.unit' => ['sometimes', 'nullable', Rule::in(['army', 'fleet'])],
-            ])->validate()['orders'] ?? [];
+            $clean = $this->checkOrders($orders, $kind, $ready);
 
             $phase->submissions()->updateOrCreate(['seat_id' => $seat->id], ['orders' => $clean, 'ready' => $ready]);
             if ($clean !== [] && $kind === 'orders') {

@@ -4,6 +4,7 @@ use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware('guest')->group(function () {
@@ -26,6 +27,10 @@ Route::middleware('auth')->group(function () {
     Route::post('/devices', [SettingsController::class, 'addDevice']);
     Route::delete('/devices', [SettingsController::class, 'removeDevice']);
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/tutorial/leave', [TutorialController::class, 'leave']);
+    Route::get('/tutorial/{step?}', [TutorialController::class, 'show'])->whereNumber('step');
+    Route::post('/tutorial/{step}', [TutorialController::class, 'play'])->whereNumber('step')->middleware('throttle:60,1');
 
     Route::get('/', [GameController::class, 'index']);
     Route::post('/games', [GameController::class, 'store']);

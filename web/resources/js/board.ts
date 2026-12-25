@@ -20,6 +20,9 @@ interface Province { name: string; type: 'land' | 'coast' | 'sea'; center?: bool
 export const provinces = data.provinces as Record<string, Province>;
 export const powers = data.powers as unknown as Record<string, { name: string; home: string[]; units: [Kind, string][] }>;
 
+/** Who holds what before the first turn. */
+export const startingCenters = Object.fromEntries(Object.entries(powers).flatMap(([power, p]) => p.home.map((h) => [h, power])));
+
 const links = { army: new Map<string, string[]>(), fleet: new Map<string, string[]>() };
 for (const kind of ['army', 'fleet'] as const)
     for (const [a, b] of data.edges[kind])
@@ -86,14 +89,29 @@ export function targets(draft: Order, options: Options): string[] {
     return [...new Set([...options.move, ...options.convoyTo])];
 }
 
-export function choose(draft: Order, province: string, options: Options): Order {
+/** `own` holds the player's other drafts: helping a unit that already has its move needs no second pick. */
+export function choose(draft: Order, province: string, options: Options, own: Order[] = []): Order {
     if (!targets(draft, options).includes(province)) return draft;
-    if (draft.action === 'support' || draft.action === 'convoy')
-        return draft.from && !isComplete(draft)
-            ? { ...draft, to: province === draft.from ? null : province }
-            : { at: draft.at, action: draft.action, from: province };
+    if (draft.action === 'support' || draft.action === 'convoy') {
+        if (draft.from && !isComplete(draft)) return { ...draft, to: province === draft.from ? null : province };
+        const next: Order = { at: draft.at, action: draft.action, from: province };
+        const plan = own.find((o) => o.at === province && o.action === 'move' && o.to);
+        return plan && options[draft.action][province].includes(plan.to!) ? { ...next, to: plan.to } : next;
+    }
     return { at: draft.at, action: 'move', to: province, convoy: !options.move.includes(province) };
 }
+
+/** Whether this support counts for that order. A unit that does not move is supported "to hold". */
+export const helps = (support: Order, order: Order) =>
+    support.action === 'support' && isComplete(support) && isComplete(order) && support.from === order.at && support.to === (order.action === 'move' ? order.to : null);
+
+/** The player's own order that a support was meant for but does not match, so the support would do nothing. */
+export const strayFrom = (support: Order, own: Order[]) =>
+    support.action === 'support' && isComplete(support) ? own.find((o) => o.at === support.from && isComplete(o) && !helps(support, o)) : undefined;
+
+/** The player's units that are only holding and could support this move instead. */
+export const couldHelp = (move: Order, own: Order[], options: Record<string, Options>) =>
+    move.action === 'move' && move.to ? own.filter((o) => o.action === 'hold' && o.at !== move.at && options[o.at]?.support[move.at]?.includes(move.to!)).map((o) => o.at) : [];
 
 /** What a power may do in a build phase. `owed` is negative when it must disband. */
 export function builds(state: State, power: string) {

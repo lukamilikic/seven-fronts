@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import { powers, type Unit } from '../board.ts';
-import TopBar from '../TopBar.vue';
+import { powers, startingCenters, type Unit } from '../board.ts';
 import WorldMap from '../WorldMap.vue';
 
 const props = defineProps<{ mode: 'login' | 'register' | 'forgot' | 'reset'; token: string | null; email: string }>();
-const page = usePage<{ status: string | null }>();
+const page = usePage<{ appName: string; status: string | null }>();
 const text = computed(() => ({
     login: { title: 'Sign in', url: '/login', button: 'Sign in' },
     register: { title: 'Create your account', url: '/register', button: 'Create account' },
@@ -18,17 +17,17 @@ const submit = () => form.post(text.value.url, { onFinish: () => form.reset('pas
 const isNew = computed(() => props.mode === 'register' || props.mode === 'reset');
 
 const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map(([type, at]) => ({ power, type, at })));
-const centers = Object.fromEntries(Object.entries(powers).flatMap(([power, p]) => p.home.map((h) => [h, power])));
 </script>
 
 <template>
     <Head :title="text.title" />
-    <TopBar />
     <main>
-        <div class="world" aria-hidden="true"><WorldMap :units :centers still /></div>
-        <form @submit.prevent="submit">
-            <h1>{{ text.title }}</h1>
-            <p v-if="mode === 'login' || mode === 'register'">Seven powers, one map. Talk to everyone, promise what you like, then write your orders in secret. They are all opened at the same moment.</p>
+        <div class="world" aria-hidden="true"><WorldMap :units :centers="startingCenters" still /></div>
+        <div class="front">
+        <h1>{{ page.props.appName }}</h1>
+        <p>Seven powers, one map. Promise what you like, then write your orders in secret. They all open at the same moment.</p>
+        <form class="pad" @submit.prevent="submit">
+            <h2 v-if="mode !== 'login'">{{ text.title }}</h2>
             <p v-if="page.props.status" role="status"><strong>{{ page.props.status }}</strong></p>
             <label v-if="mode === 'register'">Username
                 <input v-model="form.name" autocomplete="nickname" required maxlength="30" :aria-invalid="!!form.errors.name" />
@@ -42,21 +41,33 @@ const centers = Object.fromEntries(Object.entries(powers).flatMap(([power, p]) =
             </label>
             <p v-if="form.errors.password" class="error" role="alert">{{ form.errors.password }}</p>
             <label v-if="isNew">Repeat the password <input v-model="form.password_confirmation" type="password" autocomplete="new-password" required /></label>
-            <button class="main" :disabled="form.processing">{{ text.button }}</button>
-            <p class="other">
-                <template v-if="mode === 'login'"><Link href="/register">Create an account</Link> <Link href="/forgot-password">Forgot your password?</Link></template>
+            <div class="go">
+                <button class="main" :disabled="form.processing">{{ text.button }}</button>
+                <Link v-if="mode === 'login'" href="/register">Create an account</Link>
                 <Link v-else href="/login">Back to sign in</Link>
-            </p>
+            </div>
+            <p v-if="mode === 'login'"><Link href="/forgot-password">Forgot your password?</Link></p>
         </form>
+        </div>
     </main>
 </template>
 
 <style scoped>
-main { position: relative; overflow: hidden; min-height: calc(100dvh - 3.2rem); padding: 1rem; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; justify-items: end; }
-.world { position: absolute; inset: 0 auto auto 0; width: max(100%, 1100px); pointer-events: none; }
-form { position: relative; width: min(100%, 25rem); margin-right: clamp(0rem, 6vw, 6rem); padding: 1.5rem; display: grid; gap: 0.8rem; background: var(--paper); border-radius: 4px; border-top: 6px solid var(--ink); }
+main { --focus: var(--pencil); position: relative; display: grid; align-items: center; min-height: 100dvh; padding: 2rem clamp(1.4rem, 5vw, 4.5rem); overflow: hidden; background: var(--sea); }
+/* The crowded middle of the map, moved right so the form does not hide it. */
+.world { position: absolute; inset: 0 -45% 0 5%; pointer-events: none; }
+main::before { content: ''; position: absolute; z-index: 1; inset: 0; background: linear-gradient(90deg, var(--deep) 30%, transparent 64%); }
+.front { position: relative; z-index: 2; width: min(100%, 25rem); color: #fff; }
+h1 { font-size: clamp(3rem, 9vw, 4.1rem); line-height: 0.98; letter-spacing: -0.02em; }
+.front > p { margin: 1.1rem 0 1.7rem; font-size: 1.1rem; }
+form { --focus: #1c6ea4; display: grid; gap: 0.95rem; padding: 1.8rem 1.5rem 1.5rem; color: var(--ink); }
 form p { margin: 0; }
-.other { display: flex; justify-content: space-between; gap: 1rem; }
-.note { font-weight: 400; }
-@media (max-width: 40rem) { main { justify-items: center; } form { margin-right: 0; } }
+.go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
+.go a { font-weight: 500; }
+label .note { display: block; margin-top: 0.2rem; }
+@media (max-width: 52rem) {
+    .world { inset: 0 -60% 0 -60%; }
+    main::before { background: linear-gradient(rgb(27 65 77 / 0.86), var(--deep) 62%); }
+    .front { justify-self: center; }
+}
 </style>

@@ -8,7 +8,10 @@ export default defineConfig({
         laravel({
             input: ['resources/css/app.css', 'resources/js/app.ts'],
             refresh: true,
-            fonts: [bunny('Alegreya Sans', { weights: [400, 500, 700], styles: ['normal', 'italic'], optimizedFallbacks: false })],
+            fonts: [
+                bunny('Besley', { weights: [500, 600], styles: ['normal', 'italic'], optimizedFallbacks: false }),
+                bunny('Libre Franklin', { weights: [400, 500, 600, 700], optimizedFallbacks: false }),
+            ],
         }),
         vue(),
     ],

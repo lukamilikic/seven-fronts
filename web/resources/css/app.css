@@ -1,39 +1,69 @@
-/* The page is the map's own sea. Paper white is for things to read, wax red for sealing and refusals. */
+/* A map table: deep sea all around, paper for anything to read or write, yellow pencil for orders, red wax for sealing and trouble. */
 :root {
-    --ink: #17303d; --sea: #cbdde3; --deep: #b3cad2; --land: #f3f4ee; --wild: #97a5a3; --line: #6d7f84;
-    --paper: #fff; --seal: #9c2434; --pick: #f6d67a;
-    --US: #2f5f9e; --SU: #b4472f; --JP: #cc8f1f; --IT: #4b8a48; --DE: #575e67; --GB: #cd6f93; --FR: #7a5aa6;
-    color: var(--ink); background: var(--deep);
-    font: 400 1.0625rem/1.45 'Alegreya Sans', 'Segoe UI', sans-serif;
+    --ink: #16303f; --soft: #4d656e; --deep: #1b414d; --sea: #23505d; --land: #dfe2d0; --center: #c6caaf; --wild: #3f6c75;
+    --paper: #f6f8f3; --rule: #c3cec9; --line: #6f8886; --wax: #a3262f; --pencil: #ffd94a; --marked: #fff3bf;
+    --US: #2f6fb8; --SU: #c2452a; --JP: #a8650b; --IT: #3c803a; --DE: #686e77; --GB: #b84d76; --FR: #8461b5;
+    --text: 'Libre Franklin', 'Segoe UI', sans-serif; --display: Besley, Georgia, serif;
+    --bar: 3.5rem; --gutter: 1.4rem;
+    color: var(--ink); background: var(--deep); font: 400 1rem/1.45 var(--text);
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }
-h1, h2, h3 { margin: 0; line-height: 1.15; font-weight: 700; text-wrap: balance; }
-h1 { font-size: 1.75rem; }
-h2 { font-size: 1.3rem; }
-h3 { font-size: 1.0625rem; }
+h1, h2, h3 { margin: 0; line-height: 1.15; font-weight: 600; text-wrap: balance; }
+h1, h2 { font-family: var(--display); letter-spacing: -0.01em; }
+h1 { font-size: 1.55rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1rem; }
 p { margin: 0 0 0.75rem; max-width: 65ch; }
-a { color: inherit; text-underline-offset: 0.15em; }
+a { color: inherit; text-underline-offset: 0.18em; }
+b, strong { font-weight: 600; }
 ul { list-style: none; margin: 0; padding: 0; }
-:focus-visible { outline: 3px solid #1c6ea4; outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus, #1c6ea4); outline-offset: 2px; }
 
-label { display: block; font-weight: 500; }
+label { display: block; font-weight: 600; }
 input:not([type='checkbox'], [type='radio']), select, textarea {
-    display: block; width: 100%; min-height: 2.6rem; padding: 0.35rem 0.6rem; margin-top: 0.15rem;
-    font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px;
+    display: block; width: 100%; min-height: 2.75rem; padding: 0.5rem 0.75rem; margin-top: 0.25rem;
+    font: inherit; font-weight: 400; color: inherit; background: #fff; border: 1.5px solid var(--line); border-radius: 3px;
 }
+input:is([type='checkbox'], [type='radio']) { width: 1.15rem; height: 1.15rem; margin: 0.15rem 0.6rem 0 0; accent-color: var(--ink); vertical-align: -0.2rem; }
+textarea { resize: vertical; }
+/* A menu that reads as part of a sentence. Where field-sizing is missing it is only wider. */
+select.pick {
+    appearance: none; field-sizing: content; width: auto; max-width: 100%; min-height: 2rem; margin: 0; padding: 0.1rem 1.15rem 0.1rem 0; font-weight: 600; text-overflow: ellipsis; cursor: pointer;
+    background: linear-gradient(45deg, transparent 50%, var(--ink) 50%) right 5px center / 5px 5px no-repeat, linear-gradient(-45deg, transparent 50%, var(--ink) 50%) right 0 center / 5px 5px no-repeat;
+    border: 0; border-bottom: 2px solid var(--ink); border-radius: 0;
+}
+select.pick.todo { color: #705300; border-bottom-style: dashed; }
+select.pick:disabled { opacity: 1; cursor: default; padding-right: 0; background: none; border-color: transparent; }
+select.pick option, select.pick optgroup { color: var(--ink); background: #fff; }
 button, .button {
-    display: inline-block; min-height: 2.6rem; padding: 0.4rem 1rem; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
-    color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 4px;
+    display: inline-block; min-height: 2.75rem; padding: 0.55rem 1.2rem; font: inherit; font-weight: 600; text-decoration: none; cursor: pointer;
+    color: var(--ink); background: none; border: 1.5px solid var(--ink); border-radius: 3px;
 }
-button:hover:not(:disabled), .button:hover { background: var(--sea); }
-button.main { color: #fff; background: var(--ink); }
-button.main:hover:not(:disabled) { background: #24495b; }
-button.link { min-height: 0; padding: 0; border: 0; background: none; text-decoration: underline; font-weight: 500; }
+button:hover:not(:disabled), .button:hover { background: #e4eae5; }
+button.main, .button.main { color: #fff; background: var(--ink); }
+button.main:hover:not(:disabled), .button.main:hover { background: #274b5f; }
+button.link { min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; text-decoration: underline; text-underline-offset: 0.18em; }
 button:disabled { opacity: 0.5; cursor: default; }
 
-.top { display: flex; align-items: center; gap: 1rem; padding: 0.6rem 1rem; }
-.top a.home { font-weight: 700; font-size: 1.2rem; text-decoration: none; margin-right: auto; }
-textarea { resize: vertical; }
-.error { color: var(--seal); font-weight: 500; }
-.note { color: #40606d; }
+/* A sheet torn off the order pad. The holes are cut out, so whatever lies underneath shows through. */
+.pad { padding-top: 10px; background: var(--paper); mask: radial-gradient(circle at 6px 0, transparent 3.4px, #000 3.9px) 0 0 / 12px 100% repeat-x; }
+.swatch { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; border-radius: 2px; vertical-align: -0.03em; }
+.error { color: var(--wax); font-weight: 500; }
+.note { color: var(--soft); font-weight: 400; font-size: 0.94rem; }
+
+/* The map with the order pad over it: the game and the tutorial. */
+.table { position: relative; height: calc(100dvh - var(--bar)); overflow: hidden; }
+.board { --covered: 28rem; height: 100%; }
+.table > aside { position: absolute; top: 1.25rem; right: 1.5rem; width: 25rem; max-height: calc(100% - 2.5rem); overflow-y: auto; }
+.table > aside > section { padding: 1rem var(--gutter) 1.2rem; }
+.table > aside > section + section { border-top: 1px solid var(--rule); }
+.table > aside > header { display: flex; align-items: center; gap: 1rem; padding: 1.1rem var(--gutter) 0.9rem; }
+.table > aside > header p { margin: 0.15rem 0 0; }
+.table .lead { margin: 0; padding: 0 var(--gutter) 0.6rem; }
+/* Upright screens: the map on top, the pad below it. Phones stay so when the keyboard makes them look wide. */
+@media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
+    .table { display: grid; grid-template-rows: 38% minmax(0, 1fr); }
+    .board { --covered: 0px; min-height: 0; }
+    .table > aside { position: relative; inset: auto; width: auto; max-height: none; margin-top: -10px; }
+}

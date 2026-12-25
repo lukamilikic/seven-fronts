@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
 import { failed, powers, provinces, type Order, type Report, type Unit } from './board.ts';
 import shapes from './map-shapes.json';
+import Piece from './Piece.vue';
 
 const props = defineProps<{
     units: Unit[];
@@ -23,115 +24,158 @@ const areas = Object.entries(shapes.provinces as Record<string, Shape>).map(([id
     const fits = Math.max(...lines.map((l) => l.length)) * 2.9 < shape.room * 1.25;
     return { id, ...shape, name, type, center, lines: fits ? lines : [id] };
 });
-const spot = (id: string) => (shapes.provinces as Record<string, Shape>)[id].spot;
+const shapeOf = (id: string) => (shapes.provinces as Record<string, Shape>)[id];
+const spot = (id: string) => shapeOf(id).spot;
 const occupied = computed(() => new Set(props.units.map((u) => u.at)));
 const info = ref('');
 const tell = (id: string) => {
     const p = provinces[id];
     const owner = props.centers[id];
-    info.value = p.name + (p.center ? (owner ? `, supply center of ${powers[owner].name}` : ', neutral supply center') : p.type === 'sea' ? '' : `, ${p.type === 'land' ? 'inland' : 'coast'}`);
+    info.value = p.name + (p.center ? (owner ? `, held by ${powers[owner].name}` : ', neutral supply center') : p.type === 'sea' ? '' : `, ${p.type === 'land' ? 'inland' : 'coast'}`);
 };
 
-/** Lines for the player's drafts, or for everybody's orders once revealed. */
-const arrows = computed(() => {
+/** Pencil lines for the player's drafts, or for everybody's orders once revealed. A failed move ends in a bar, not an arrowhead. */
+const lines = computed(() => {
     const list = props.results ? props.results.map((r) => ({ ...r.order, bad: failed(r) })) : (props.orders ?? []).map((o) => ({ ...o, bad: false }));
     return list.flatMap((o) => {
-        if ((o.action === 'move' || o.action === 'retreat') && o.to) return [{ kind: 'move', bad: o.bad, a: spot(o.at), b: spot(o.to) }];
+        if ((o.action === 'move' || o.action === 'retreat') && o.to) return [{ kind: 'move', bad: o.bad, ...course(o.at, o.to) }];
         if ((o.action === 'support' || o.action === 'convoy') && o.from && o.to !== undefined) {
-            const [f, t] = [spot(o.from), spot(o.to ?? o.from)];
-            return [{ kind: o.action, bad: o.bad, a: spot(o.at), b: [(f[0] + t[0]) / 2, (f[1] + t[1]) / 2] }];
+            // Someone else's move is only a promise until the orders open, so it is drawn faintly.
+            const promised = !props.results && o.to && !list.some((m) => m.at === o.from) ? [{ kind: 'move promised', bad: false, ...course(o.from, o.to) }] : [];
+            return [...promised, { kind: o.action, bad: o.bad, ...bend(spot(o.at), o.to ? course(o.from, o.to).middle : spot(o.from), o.to ? 5 : 17) }];
         }
         return [];
-    }).map(({ kind, bad, a, b }) => {
-        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const cut = (d: number) => Math.min(d, len / 3) / len;
-        const at = (from: number[], to: number[], d: number) => from.map((v, i) => Math.round(v + (to[i] - v) * cut(d))).join(' ');
-        return { kind, bad, path: `M${at(a, b, 13)}L${at(b, a, kind === 'move' ? 13 : 2)}` };
+    }).map(({ kind, bad, from, middle, to, control }) => {
+        const angle = Math.atan2(to[1] - control[1], to[0] - control[0]);
+        const wing = (turn: number, size: number) => `${(to[0] + size * Math.cos(angle + turn)).toFixed(1)} ${(to[1] + size * Math.sin(angle + turn)).toFixed(1)}`;
+        const tip = !kind.startsWith('move') ? '' : bad ? `M${wing(Math.PI / 2, 6)}L${wing(-Math.PI / 2, 6)}` : `M${wing(2.55, 8)}L${to}L${wing(-2.55, 8)}`;
+        return { kind, bad, path: `M${from}Q${control} ${to}`, tip, middle };
     });
 });
+/** An empty province has its name in the middle, so the arrow stops further out. */
+const course = (from: string, to: string) => bend(spot(from), spot(to), occupied.value.has(to) ? 15 : 23);
+/** A slightly curved line that stops short of both ends, so units and opposite moves stay readable. */
+function bend(a: number[], b: number[], stop: number) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    const cut = (d: number) => Math.min(d, length / 3);
+    const from = [a[0] + ux * cut(15), a[1] + uy * cut(15)];
+    const to = [b[0] - ux * cut(stop), b[1] - uy * cut(stop)];
+    const at = (rise: number) => [(from[0] + to[0]) / 2 - uy * length * rise, (from[1] + to[1]) / 2 + ux * length * rise];
+    return { from, to, control: at(0.12), middle: at(0.06) };
+}
 
+// ---- looking around ----
 const box = useTemplateRef('box');
+const steps = [1, 1.5, 2, 3, 4.5, 7];
 const zoom = ref(1);
-const steps = [1, 1.5, 2, 3, 4.5];
+/** The part of the box that the order pad does not cover. */
+const visible = (el: HTMLElement) => el.clientWidth - parseFloat(getComputedStyle(el, '::after').width || '0');
 async function setZoom(to: number, center?: number[]) {
     const el = box.value!;
-    const middle = center ?? [((el.scrollLeft + el.clientWidth / 2) / el.scrollWidth) * shapes.width, ((el.scrollTop + el.clientHeight / 2) / el.scrollHeight) * shapes.height];
+    const unit = (el.clientWidth * zoom.value) / shapes.width;
+    const [x, y] = center ?? [(el.scrollLeft + visible(el) / 2) / unit, (el.scrollTop + el.clientHeight / 2) / unit];
     zoom.value = to;
-    await new Promise(requestAnimationFrame);
-    el.scrollTo((middle[0] / shapes.width) * el.scrollWidth - el.clientWidth / 2, (middle[1] / shapes.height) * el.scrollHeight - el.clientHeight / 2);
+    await nextTick();
+    const next = (el.clientWidth * to) / shapes.width;
+    el.scrollTo(x * next - visible(el) / 2, y * next - el.clientHeight / 2);
 }
 const step = (by: number) => setZoom(steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(zoom.value) + by))]);
 onMounted(() => {
-    if (!props.still && box.value!.clientWidth < 700) setZoom(3, props.focus ? spot(props.focus) : [720, 330]);
+    if (props.still) return;
+    // Open where names are readable: about 1.8 pixels per map unit.
+    const ideal = (1.8 * shapes.width) / box.value!.clientWidth;
+    setZoom(steps.reduce((best, s) => (Math.abs(s - ideal) < Math.abs(best - ideal) ? s : best)), props.focus ? spot(props.focus) : [720, 330]);
 });
+/** Dragging with a mouse moves the map. Touch already scrolls it. */
+let grip: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
+const grab = (e: PointerEvent) => { grip = e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, y: e.clientY, left: box.value!.scrollLeft, top: box.value!.scrollTop, moved: false } : null; };
+const drag = (e: PointerEvent) => {
+    if (!grip || !(e.buttons & 1)) return;
+    const [dx, dy] = [e.clientX - grip.x, e.clientY - grip.y];
+    grip.moved ||= Math.hypot(dx, dy) > 5;
+    if (grip.moved) box.value!.scrollTo(grip.left - dx, grip.top - dy);
+};
+const click = (id: string) => {
+    if (grip?.moved) return;
+    tell(id);
+    emit('pick', id);
+};
 </script>
 
 <template>
-    <div class="map">
-        <div ref="box" class="scroll" :class="{ still }">
-            <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" :style="{ width: `${zoom * 100}%` }" role="img" aria-label="Map of the world. Every order can also be given in the orders panel.">
-                <defs>
-                    <marker v-for="m in ['good', 'bad']" :id="`tip-${m}`" :key="m" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="4.5" markerHeight="4.5" orient="auto"><path d="M0 0L8 4L0 8Z" :class="m" /></marker>
-                </defs>
+    <div class="map" :class="{ still }">
+        <div ref="box" class="scroll" @pointerdown="grab" @pointermove="drag">
+            <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'">
                 <path :d="shapes.scenery.land" class="wild" fill-rule="evenodd" />
                 <path
-                    v-for="a in areas" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area', a.type, { center: a.center, target: targets?.includes(a.id), selected: selected === a.id }]"
-                    :style="centers[a.id] ? { '--owner': `var(--${centers[a.id]})` } : undefined" @click="tell(a.id); emit('pick', a.id)" @mouseenter="tell(a.id)"
+                    v-for="a in areas" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area', a.type, { center: a.center, owned: centers[a.id], target: targets?.includes(a.id) }]"
+                    :style="centers[a.id] ? { '--owner': `var(--${centers[a.id]})` } : undefined" @click="click(a.id)" @mouseenter="tell(a.id)"
                 />
                 <g class="over">
                     <path :d="shapes.closed" class="closed" />
                     <path v-for="(l, i) in shapes.links" :key="i" :d="`M${l[0]}L${l[1]}`" class="link" />
-                    <text v-for="a in areas" :key="a.id" :class="a.type" :x="a.spot[0]" :y="a.spot[1] + (occupied.has(a.id) ? 24 : 4 - (a.lines.length - 1) * 6)">
-                        <tspan v-for="(l, i) in a.lines" :key="i" :x="a.spot[0]" :dy="i ? 12 : 0">{{ l }}</tspan>
-                    </text>
-                    <circle v-for="a in areas.filter((x) => x.center)" :key="a.id" class="dot" :cx="a.spot[0] + (occupied.has(a.id) ? 17 : 0)" :cy="a.spot[1] - (occupied.has(a.id) ? 9 : 11 + (a.lines.length - 1) * 6)" r="3" />
-                    <g v-for="u in units" :key="u.at" class="unit" :transform="`translate(${spot(u.at)[0]} ${spot(u.at)[1]})`" :style="{ '--owner': `var(--${u.power})` }">
-                        <rect v-if="u.type === 'army'" x="-10" y="-10" width="20" height="20" rx="3" />
-                        <path v-else d="M-13-4H13L8 9H-8ZM-2-4V-13L7-4Z" />
+                    <template v-for="id in [...(targets ?? []), ...(selected ? [selected] : [])]" :key="id">
+                        <path :d="shapeOf(id).path" class="ring under" /><path :d="shapeOf(id).path" :class="['ring', { chosen: id === selected }]" />
+                    </template>
+                    <template v-if="!still">
+                        <text v-for="a in areas" :key="a.id" :class="a.type" :x="a.spot[0]" :y="a.spot[1] + (occupied.has(a.id) ? 25 : 4 - (a.lines.length - 1) * 6)">
+                            <tspan v-for="(l, i) in a.lines" :key="i" :x="a.spot[0]" :dy="i ? 12 : 0">{{ l }}</tspan>
+                        </text>
+                        <circle v-for="a in areas.filter((x) => x.center)" :key="a.id" class="dot" :cx="a.spot[0] + (occupied.has(a.id) ? 21 : 0)" :cy="a.spot[1] - (occupied.has(a.id) ? 9 : 11 + (a.lines.length - 1) * 6)" r="3" />
+                    </template>
+                    <Piece v-for="u in units" :key="u.at" :power="u.power" :type="u.type" :transform="`translate(${spot(u.at)})`" />
+                    <Piece v-for="u in dislodged ?? []" :key="u.at" class="out" :power="u.power" :type="u.type" :transform="`translate(${spot(u.at)[0] + 13} ${spot(u.at)[1] + 13})`" />
+                    <g v-for="(l, i) in lines" :key="i" :class="['pencil', l.kind, { bad: l.bad }]">
+                        <path class="casing" :d="l.path + l.tip" /><path class="lead" :d="l.path" /><path v-if="l.tip" class="lead tip" :d="l.tip" />
                     </g>
-                    <g v-for="u in dislodged ?? []" :key="u.at" class="unit out" :transform="`translate(${spot(u.at)[0] + 13} ${spot(u.at)[1] + 13})`" :style="{ '--owner': `var(--${u.power})` }">
-                        <rect v-if="u.type === 'army'" x="-10" y="-10" width="20" height="20" rx="3" />
-                        <path v-else d="M-13-4H13L8 9H-8ZM-2-4V-13L7-4Z" />
-                    </g>
-                    <path v-for="(a, i) in arrows" :key="i" :d="a.path" :class="['arrow', a.kind, { bad: a.bad }]" :marker-end="a.kind === 'move' ? `url(#tip-${a.bad ? 'bad' : 'good'})` : undefined" />
                 </g>
             </svg>
         </div>
         <div v-if="!still" class="tools">
-            <p aria-live="off">{{ info || 'Pick a province to see its name.' }}</p>
-            <button type="button" aria-label="Zoom out" :disabled="zoom === steps[0]" @click="step(-1)">−</button>
             <button type="button" aria-label="Zoom in" :disabled="zoom === steps.at(-1)" @click="step(1)">+</button>
+            <button type="button" aria-label="Zoom out" :disabled="zoom === steps[0]" @click="step(-1)">−</button>
+            <p v-if="info">{{ info }}</p>
         </div>
     </div>
 </template>
 
 <style scoped>
-.map { position: relative; }
-.scroll { overflow: auto; max-height: calc(100vh - 8.5rem); max-height: calc(100dvh - 8.5rem); }
-.scroll.still { overflow: hidden; max-height: none; }
-svg { display: block; font-family: inherit; }
+.map { position: relative; height: 100%; background: var(--sea); }
+.scroll { display: flex; height: 100%; overflow: auto; scrollbar-width: none; user-select: none; }
+/* Room to scroll the far side of the map out from under the order pad. */
+.scroll::after { content: ''; flex: none; width: var(--covered, 0px); }
+.still .scroll { overflow: hidden; }
+svg { display: block; flex: none; margin: auto 0; }
+.still svg { width: 100%; height: 100%; }
 .wild { fill: var(--wild); }
-.area { fill: var(--land); stroke: var(--line); stroke-width: 0.8; cursor: pointer; }
+.area { fill: var(--land); stroke: #7d918c; stroke-width: 0.8; cursor: pointer; }
 .still .area { cursor: default; }
-.area.sea { fill: var(--sea); stroke: #9fb8c2; }
-.area.center { fill: color-mix(in oklab, var(--owner, #cfc7ae) 42%, var(--land)); }
-.area.target { fill: var(--pick); stroke: var(--seal); stroke-width: 1.4; }
-.area.selected { stroke: var(--ink); stroke-width: 3; }
+.area.sea { fill: var(--sea); stroke: rgb(255 255 255 / 0.22); }
+.area.center { fill: var(--center); }
+.area.owned { fill: color-mix(in oklab, var(--owner) 55%, var(--land)); }
+.area.target { fill: color-mix(in oklab, var(--pencil) 38%, var(--land)); }
+.area.sea.target { fill: color-mix(in oklab, var(--pencil) 24%, var(--sea)); }
 .over { pointer-events: none; }
-.closed { fill: none; stroke: var(--ink); stroke-width: 3; }
-.link { stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 3 3; }
-text { font-size: 11.5px; font-weight: 500; text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(255 255 255 / 0.65); stroke-width: 2px; }
-text.sea { font-style: italic; fill: #38616f; stroke: none; }
-.dot { fill: var(--ink); stroke: #fff; }
-.unit { fill: var(--owner); stroke: #fff; stroke-width: 2; stroke-linejoin: round; }
-.unit.out { stroke: var(--seal); stroke-dasharray: 3 2; }
-.arrow { fill: none; stroke: var(--ink); stroke-width: 3; }
-.arrow.support { stroke-width: 2; stroke-dasharray: 2 4; }
-.arrow.convoy { stroke-width: 2.4; stroke: #2b6f86; stroke-dasharray: 8 4; }
-.arrow.bad { stroke: var(--seal); }
-marker .good { fill: var(--ink); }
-marker .bad { fill: var(--seal); }
-.tools { display: flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.8rem; }
-.tools p { flex: 1; margin: 0; }
-.tools button { width: 2.5rem; height: 2.5rem; padding: 0; font-size: 1.4rem; line-height: 1; }
+.closed { fill: none; stroke: var(--ink); stroke-width: 3.2; }
+.link { stroke: #e9eee0; stroke-width: 1.8; stroke-dasharray: 3 3; }
+.ring { fill: none; stroke: var(--pencil); stroke-width: 1.8; stroke-dasharray: 5 3.5; }
+.ring.under { stroke: var(--ink); stroke-width: 3.4; stroke-dasharray: none; }
+.ring.chosen { stroke-width: 3; stroke-dasharray: none; }
+text { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(236 239 224 / 0.75); stroke-width: 2.6px; stroke-linejoin: round; }
+text.sea { font: italic 500 11.5px var(--display); fill: #b4d0d3; stroke: var(--sea); }
+.dot { fill: var(--ink); stroke: #eef1e4; stroke-width: 1; }
+.out :deep(.top) { stroke: var(--pencil); stroke-dasharray: 3 2; }
+.pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.casing { stroke: var(--ink); stroke-width: 6.4; }
+.lead { stroke: var(--pencil); stroke-width: 3.2; }
+.support .lead { stroke-dasharray: 0.5 6; }
+.convoy .lead { stroke-dasharray: 9 6; }
+.promised { opacity: 0.6; }
+.bad .lead { stroke: #ff8d7d; }
+.tools { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; align-items: center; gap: 0.4rem; pointer-events: none; }
+.tools > * { pointer-events: auto; margin: 0; background: var(--paper); }
+.tools p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.35rem 0.7rem; font-weight: 500; font-size: 0.94rem; border-radius: 3px; }
+.tools button { flex: none; width: 2.75rem; padding: 0; font-size: 1.4rem; line-height: 1; border-color: transparent; }
+.tools button:disabled { opacity: 1; color: var(--line); }
 </style>

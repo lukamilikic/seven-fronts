@@ -19,7 +19,7 @@ class User extends Authenticatable
     /** @use HasFactory<UserFactory> */
     use HasFactory, HasPushSubscriptions, Notifiable;
 
-    protected $attributes = ['muted_alerts' => '[]', 'email_alerts' => true, 'timezone' => 'UTC'];
+    protected $attributes = ['muted_alerts' => '[]', 'email_alerts' => true, 'timezone' => 'UTC', 'tutorial_passed' => false];
 
     public function wants(string $alert): bool
     {
@@ -54,6 +54,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'muted_alerts' => 'array',
             'email_alerts' => 'boolean',
+            'tutorial_passed' => 'boolean',
         ];
     }
 }

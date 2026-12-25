@@ -24,7 +24,7 @@ class AuthTest extends GameTestCase
 
     public function test_an_account_can_be_made_and_used(): void
     {
-        $this->post('/register', self::NEW)->assertRedirect('/');
+        $this->post('/register', ['tutorial_passed' => true] + self::NEW)->assertRedirect('/tutorial');
         $this->assertAuthenticated();
         $this->post('/logout')->assertRedirect('/login');
         $this->assertGuest();
@@ -73,7 +73,8 @@ class AuthTest extends GameTestCase
     {
         $game = $this->lobby(['is_public' => false]);
         $this->get("/join/{$game->invite_code}")->assertRedirect('/login');
-        $this->post('/register', self::NEW)->assertRedirect("/join/{$game->invite_code}");
+        $this->post('/register', self::NEW)->assertRedirect('/tutorial');
+        $this->get('/tutorial/leave')->assertRedirect("/join/{$game->invite_code}");
         $this->get("/join/{$game->invite_code}")->assertRedirect("/games/{$game->id}");
         $this->post("/games/{$game->id}/join")->assertRedirect();
         $this->assertSame(2, $game->seats()->count());

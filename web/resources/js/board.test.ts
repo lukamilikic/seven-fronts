@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builds, choose, isComplete, optionsFor, targets, type Order, type State, type Unit } from './board.ts';
+import { builds, choose, isComplete, helps, strayFrom, couldHelp, optionsFor, targets, type Order, type State, type Unit } from './board.ts';
 
 const units = (text: string): Unit[] => text.split(', ').map((u) => { const [power, type, at] = u.split(' '); return { power, type: type as Unit['type'], at }; });
 
@@ -46,4 +46,23 @@ test('picking on the map builds each kind of order', () => {
 test('builds count centers, units and free home centers', () => {
     const state = { units: units('DE army BER'), centers: { BER: 'DE', HAM: 'DE', LOW: 'DE', VIE: 'SU' } } as unknown as State;
     assert.deepEqual(builds(state, 'DE'), { owed: 2, sites: ['HAM'], most: 1 });
+});
+
+test('support follows, warns about and offers help to the moves a player has already ordered', () => {
+    const board = units('DE army BER, DE army VIE, DE fleet HAM');
+    const options = Object.fromEntries(board.map((u) => [u.at, optionsFor(u, board)]));
+    const move: Order = { at: 'BER', action: 'move', to: 'POL' };
+    const idle: Order = { at: 'VIE', action: 'hold' };
+    assert.deepEqual(couldHelp(move, [move, idle, { at: 'HAM', action: 'hold' }], options), ['VIE']);
+    assert.deepEqual(couldHelp({ at: 'BER', action: 'move' }, [idle], options), []);
+
+    const support = choose({ at: 'VIE', action: 'support' }, 'BER', options.VIE, [move]);
+    assert.deepEqual(support, { at: 'VIE', action: 'support', from: 'BER', to: 'POL' });
+    assert(helps(support, move) && !strayFrom(support, [move]));
+    assert(!isComplete(choose({ at: 'VIE', action: 'support' }, 'BER', options.VIE, [{ at: 'BER', action: 'hold' }])));
+
+    const holding: Order = { at: 'BER', action: 'hold' };
+    assert.equal(strayFrom(support, [holding]), holding);
+    assert(helps({ ...support, to: null }, holding) && !helps({ ...support, to: null }, move));
+    assert.equal(strayFrom({ at: 'VIE', action: 'support', from: 'MOS', to: 'POL' }, [move]), undefined);
 });

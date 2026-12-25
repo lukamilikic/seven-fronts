@@ -25,23 +25,45 @@ class GameController extends Controller
     {
         $unread = $this->messenger->unreadByGame($request->user());
         $mine = fn (Builder $q) => $q->where('user_id', $request->user()->id);
-        $list = fn (Builder $q) => $q->withCount('seats')->with('openPhase')->latest('id')->limit(50)->get()->map(fn (Game $game) => [
-            'id' => $game->id,
-            'name' => $game->name,
-            'status' => $game->status,
-            'players' => $game->seats_count,
-            'orderHours' => $game->order_hours,
-            'turn' => $game->openPhase?->label(),
-            'deadline' => $game->openPhase?->deadline_at->toIso8601String(),
-            'unread' => $unread[$game->id] ?? 0,
-        ]);
+        // Only who has sealed is loaded here, never what they ordered.
+        $list = fn (Builder $q) => $q->with(['seats', 'latestPhase.submissions:id,phase_id,seat_id,ready'])->latest('id')->limit(50)->get()
+            ->map(fn (Game $game) => $this->row($game, $request->user()->id) + ['unread' => $unread[$game->id] ?? 0]);
 
         return Inertia::render('Lobby', [
+            'tutorialPassed' => $request->user()->tutorial_passed,
             'mine' => $list(Game::whereHas('seats', $mine)),
             'open' => $list(Game::where('is_public', true)->where('status', GameStatus::Lobby)->whereDoesntHave('seats', $mine)),
             'vacant' => $list(Game::where('is_public', true)->where('status', GameStatus::Active)
                 ->whereDoesntHave('seats', $mine)->whereHas('seats', fn (Builder $q) => $q->whereNotNull('flagged_at'))),
         ]);
+    }
+
+    /** One line of the lobby. */
+    private function row(Game $game, int $userId): array
+    {
+        $phase = $game->latestPhase;
+        $open = $phase && ! $phase->resolved_at ? $phase : null;
+        $seat = $game->seats->firstWhere('user_id', $userId);
+        $sealed = $open?->submissions->where('ready', true)->pluck('seat_id');
+        $deciders = $open && $seat ? $this->games->deciders($open->state) : collect();
+
+        return [
+            'id' => $game->id,
+            'name' => $game->name,
+            'status' => $game->status,
+            'players' => $game->seats->count(),
+            'orderHours' => $game->order_hours,
+            'turn' => $open?->label(),
+            'deadline' => $open?->deadline_at->toIso8601String(),
+            'hours' => $open && $open->state['phase'] !== 'orders' ? $game->adjust_hours : $game->order_hours,
+            'centers' => $phase?->state['centers'],
+            'mine' => $open && $seat ? [
+                'power' => $seat->power,
+                'decides' => $deciders->contains($seat->power),
+                'sealed' => $sealed->contains($seat->id),
+                'waiting' => $game->seats->whereIn('power', $deciders)->whereNotIn('id', $sealed)->count(),
+            ] : null,
+        ];
     }
 
     public function store(Request $request): RedirectResponse
@@ -125,7 +147,7 @@ class GameController extends Controller
         ]);
     }
 
-    /** The only place that reads submissions and votes for display, and only this player's own. */
+    /** The only place that reads orders and votes for display, and only this player's own. */
     private function mine(Phase $phase, Seat $seat): array
     {
         $saved = $phase->submissions()->where('seat_id', $seat->id)->first();

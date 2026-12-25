@@ -29,6 +29,21 @@ class PagesTest extends GameTestCase
             ->has('vacant', 1)->where('vacant.0.id', $flagged->id));
     }
 
+    public function test_the_lobby_shows_who_is_waited_for_but_no_orders(): void
+    {
+        $game = $this->startedGame();
+        $germany = $this->seat($game, 'DE')->user;
+        $url = "/phases/{$this->phase($game)->id}/orders";
+        $this->actingAs($germany)->put($url, ['orders' => [['at' => 'BER', 'action' => 'move', 'to' => 'POL', 'convoy' => false]], 'ready' => true])->assertSessionHasNoErrors();
+
+        $this->get('/')->assertInertia(fn (Page $page) => $page->where('mine.0.centers.BER', 'DE')->where('mine.0.hours', $game->order_hours)
+            ->where('mine.0.mine', ['power' => 'DE', 'decides' => true, 'sealed' => true, 'waiting' => 6]));
+        $response = $this->actingAs($this->seat($game, 'FR')->user)->get('/')->assertInertia(fn (Page $page) => $page
+            ->where('mine.0.mine', ['power' => 'FR', 'decides' => true, 'sealed' => false, 'waiting' => 6]));
+        $this->assertStringNotContainsString('submissions', $response->getContent());
+        $this->assertStringNotContainsString('"action"', html_entity_decode($response->getContent()));
+    }
+
     public function test_a_game_can_be_created_and_shown(): void
     {
         $user = User::factory()->create();
