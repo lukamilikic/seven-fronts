@@ -37,13 +37,22 @@ const { orders, selected, highlighted, hint, pick, reset: redraft } = useDraftin
     props.mine?.decides ? { state: props.phase!.state, power: props.mine.power, saved: props.mine.orders, open: !props.mine.ready } : null);
 const savedAs = ref('');
 const busy = ref(false);
+// Unsaved orders are kept in this tab: an installed app may open a link, such as the rules, in place of the game.
+const draftKey = () => `draft-${props.phase?.id}-${props.mine?.power}`;
 const reset = () => {
     redraft();
     savedAs.value = props.mine?.orders ? JSON.stringify(orders.value) : '';
+    const kept = props.mine?.decides && !props.mine.ready ? sessionStorage.getItem(draftKey()) : null;
+    if (kept) orders.value = JSON.parse(kept);
 };
 // Only a new phase replaces the draft: a live update must not undo what the player is writing.
 watch(() => [props.phase?.id, props.mine?.power, props.mine?.decides], reset, { immediate: true });
 const dirty = computed(() => JSON.stringify(orders.value) !== savedAs.value);
+watch([orders, dirty], () => {
+    if (!props.mine?.decides) return;
+    if (dirty.value) sessionStorage.setItem(draftKey(), JSON.stringify(orders.value));
+    else sessionStorage.removeItem(draftKey());
+});
 
 function save(ready: boolean) {
     if (!orders.value.every(isComplete)) return;

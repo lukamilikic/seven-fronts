@@ -47,4 +47,6 @@ cd web && npm test && npm run build
 node tools/check-map.mjs
 ```
 
+The built `resolver/build/resolver` is committed, because the server has no Blood compiler. After changing a `.blood` file, run `resolver/build.sh` and commit the new one.
+
 After changing `data/map.json`, run `node tools/draw-map.mjs`. It redraws the map and lists every place where the drawing and the rules disagree.

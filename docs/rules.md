@@ -144,7 +144,7 @@
 
 11.1 **Win.** A power that owns 18 or more centers after an autumn ownership update wins.
 
-11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Everyone can see that a draw is proposed, but not by whom or how many agree. Open seats (12.5) have no vote.
+11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Every player with a vote sees that a draw is proposed, but not by whom or how many agree. Open seats (12.5) have no vote.
 
 11.3 There is no year limit.
 
