@@ -177,7 +177,7 @@ const ended = computed(() => props.game.status === 'won' ? `${powers[props.game.
                             </template>
                         </tbody>
                     </table>
-                    <p class="note">18 centers after an autumn turn win the game. On the map, a dot marks a supply center, a dashed line joins two provinces across a gap, and a thick dark line cannot be crossed.</p>
+                    <p class="note">18 centers after an autumn turn win the game. On the map, a dot marks a supply center, a star marks one that a power started with and can build in, a dashed line joins two provinces across a gap, and a thick dark line cannot be crossed.</p>
                 </section>
 
                 <section v-if="mine?.canVote">

@@ -128,7 +128,7 @@
 
 10.1 After the ownership update, each power compares its units with its centers.
 
-10.2 **More centers than units:** the power may build one unit per missing unit. A build goes in one of its own original home centers that it still owns and that is empty. Fleets need a coast. If the owner orders too many, the first valid ones count. Unused builds are lost, but the power can build again next year if it is still short.
+10.2 **More centers than units:** the power may build one unit per missing unit. A build goes in one of its own original home centers that it still owns and that is empty. The map marks home centers with a star. A home center taken from another power counts as a center, but neither power can build there. Fleets need a coast. If the owner orders too many, the first valid ones count. Unused builds are lost, but the power can build again next year if it is still short.
 
 10.3 **More units than centers:** the power must disband the difference. The owner chooses which.
 

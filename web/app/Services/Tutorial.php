@@ -69,7 +69,7 @@ class Tutorial
         ],
         [
             'lesson' => 5, 'title' => 'Autumn and builds',
-            'goal' => 'It is autumn, and your units stand in two supply centers that nobody owns yet. A dot on the map marks a supply center. Hold both.',
+            'goal' => 'It is autumn, and your units stand in two supply centers that nobody owns yet. A dot or a star on the map marks a supply center. Hold both.',
             'season' => 'autumn', 'units' => ['FR army LOW', 'FR fleet IBE'], 'centers' => ['PAR' => 'FR', 'AQU' => 'FR'],
             'solution' => [['at' => 'LOW', 'action' => 'hold'], ['at' => 'IBE', 'action' => 'hold']],
             'done' => 'The Low Countries and Iberia are yours. Centers change hands only after autumn, and only to a unit standing in them. After that you keep them until someone else is there after another autumn.',
@@ -80,7 +80,7 @@ class Tutorial
             'goal' => 'Each center feeds one unit. You have four centers and two units, so you can build two more. Pick what to build in Paris and in Bordeaux.',
             'solution' => [['at' => 'PAR', 'action' => 'build', 'unit' => 'army'], ['at' => 'AQU', 'action' => 'build', 'unit' => 'fleet']],
             'want' => [['at' => 'PAR', 'action' => 'build'], ['at' => 'AQU', 'action' => 'build']],
-            'done' => 'Four centers, four units. You build only in the centers you started with, when they are yours and empty. Lose centers, and you must disband units instead. A power that owns 18 centers after an autumn wins.',
+            'done' => 'Four centers, four units. You build only in the centers you started with, marked with a star, when they are yours and empty. Take another power\'s star, and neither of you can build there. Lose centers, and you must disband units instead. A power that owns 18 centers after an autumn wins.',
             'hint' => 'You can build two units. Pick one for Paris and one for Bordeaux.',
         ],
         [

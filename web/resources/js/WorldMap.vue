@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
-import { failed, powers, provinces, type Order, type Report, type Unit } from './board.ts';
+import { failed, powers, provinces, startingCenters, type Order, type Report, type Unit } from './board.ts';
 import shapes from './map-shapes.json';
 import Piece from './Piece.vue';
 
@@ -31,8 +31,14 @@ const info = ref('');
 const tell = (id: string) => {
     const p = provinces[id];
     const owner = props.centers[id];
-    info.value = p.name + (p.center ? (owner ? `, held by ${powers[owner].name}` : ', neutral supply center') : p.type === 'sea' ? '' : `, ${p.type === 'land' ? 'inland' : 'coast'}`);
+    const home = startingCenters[id];
+    const held = owner ? `, held by ${powers[owner].name}` : ', neutral supply center';
+    info.value = p.name + (home ? `, starting center of ${powers[home].name}` : '') + (p.center ? (home && home === owner ? '' : held) : p.type === 'sea' ? '' : `, ${p.type === 'land' ? 'inland' : 'coast'}`);
 };
+
+/** Beside the unit, or above the name. */
+const mark = (a: (typeof areas)[number]) => [a.spot[0] + (occupied.value.has(a.id) ? 21 : 0), a.spot[1] - (occupied.value.has(a.id) ? 9 : 11 + (a.lines.length - 1) * 6)];
+const star = `M${Array.from({ length: 10 }, (_, i) => [0, 1].map((q) => ((i % 2 ? 2.7 : 6.2) * Math.sin((i * Math.PI) / 5 - (q * Math.PI) / 2)).toFixed(2)).join(' ')).join('L')}Z`;
 
 /** Pencil lines for the player's drafts, or for everybody's orders once revealed. A failed move ends in a bar, not an arrowhead. */
 const lines = computed(() => {
@@ -119,10 +125,12 @@ const click = (id: string) => {
                         <path :d="shapeOf(id).path" class="ring under" /><path :d="shapeOf(id).path" :class="['ring', { chosen: id === selected }]" />
                     </template>
                     <template v-if="!still">
+                        <g v-for="a in areas.filter((x) => x.center)" :key="a.id" class="dot" :transform="`translate(${mark(a)})`">
+                            <path v-if="startingCenters[a.id]" :d="star" /><circle v-else r="3" />
+                        </g>
                         <text v-for="a in areas" :key="a.id" :class="a.type" :x="a.spot[0]" :y="a.spot[1] + (occupied.has(a.id) ? 25 : 4 - (a.lines.length - 1) * 6)">
                             <tspan v-for="(l, i) in a.lines" :key="i" :x="a.spot[0]" :dy="i ? 12 : 0">{{ l }}</tspan>
                         </text>
-                        <circle v-for="a in areas.filter((x) => x.center)" :key="a.id" class="dot" :cx="a.spot[0] + (occupied.has(a.id) ? 21 : 0)" :cy="a.spot[1] - (occupied.has(a.id) ? 9 : 11 + (a.lines.length - 1) * 6)" r="3" />
                     </template>
                     <Piece v-for="u in units" :key="u.at" :power="u.power" :type="u.type" :transform="`translate(${spot(u.at)})`" />
                     <Piece v-for="u in dislodged ?? []" :key="u.at" class="out" :power="u.power" :type="u.type" :transform="`translate(${spot(u.at)[0] + 13} ${spot(u.at)[1] + 13})`" />

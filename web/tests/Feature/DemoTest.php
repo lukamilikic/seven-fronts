@@ -35,6 +35,21 @@ class DemoTest extends GameTestCase
         $this->get('/demo')->assertInertia(fn (Page $page) => $page->where('turn', 'spring 1939 orders'));
     }
 
+    public function test_a_new_center_lets_the_visitor_build_at_home_and_then_the_demo_ends(): void
+    {
+        $state = $this->games->opening();
+        $state = ['season' => 'autumn', 'phase' => 'builds', 'centers' => ['LOW' => 'FR'] + $state['centers'],
+            'units' => array_map(fn (array $u) => $u['at'] === 'PAR' ? ['at' => 'LOW'] + $u : $u, $state['units'])] + $state;
+        $this->withSession(['demo' => $state])->get('/demo')->assertInertia(fn (Page $page) => $page->where('turn', 'autumn 1939 builds')->where('ended', false));
+
+        $build = fn (string $at) => ['at' => $at, 'action' => 'build', 'unit' => 'army'];
+        $this->post('/demo', ['turn' => 'autumn 1939 builds', 'orders' => [$build('LOW'), $build('PAR')]])->assertSessionHasNoErrors();
+        $props = $this->get('/demo')->inertiaProps();
+        $this->assertTrue($props['ended']);
+        $this->assertContains('PAR', array_column($props['state']['units'], 'at'));
+        $this->assertCount(5, array_keys(array_column($props['state']['units'], 'power'), 'FR', true));
+    }
+
     public function test_computer_players_only_give_orders_that_are_possible(): void
     {
         $resolver = app(Resolver::class);

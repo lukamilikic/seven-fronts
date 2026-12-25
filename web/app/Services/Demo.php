@@ -2,7 +2,7 @@
 
 namespace App\Services;
 
-/** One year, two rounds of orders, for one visitor against six computer players. Nothing is stored here: the visitor's session keeps the board. */
+/** One year, two rounds of orders and the builds, for one visitor against six computer players. Nothing is stored here: the visitor's session keeps the board. */
 class Demo
 {
     public const POWER = 'FR';
@@ -14,10 +14,9 @@ class Demo
         return $this->games->opening();
     }
 
-    /** Once autumn has handed out the centers. Building for a year that never comes would only take time. */
     public function ended(array $state): bool
     {
-        return in_array($state['phase'], ['builds', 'finished'], true) || $state['year'] > $this->resolver->map()['startYear'];
+        return $state['phase'] === 'finished' || $state['year'] > $this->resolver->map()['startYear'];
     }
 
     /**

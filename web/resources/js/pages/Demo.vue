@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
-import { powers, type Report, type State } from '../board.ts';
+import { builds, powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
 import FeedbackForm from '../FeedbackForm.vue';
 import OrdersForm from '../OrdersForm.vue';
@@ -32,6 +32,8 @@ const ranked = Object.keys(powers).map((power) => ({ power, centers: Object.valu
 const mine = ranked.find((r) => r.power === props.power)!.centers;
 const first = !props.played && props.turn === 'spring 1939 orders';
 const last = props.turn.startsWith('autumn') && props.state.phase === 'orders';
+const building = props.state.phase === 'builds' && builds(props.state, props.power).owed > 0;
+const grew = props.state.units.filter((u) => u.power === props.power).length > powers[props.power].units.length;
 const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power === props.power)?.at;
 </script>
 
@@ -60,6 +62,7 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
 
             <template v-else-if="ended">
                 <p class="lead">In a real game the other six are people. You write to them, make deals, and find out who keeps them. It goes on until someone owns 18 centers.</p>
+                <p v-if="!grew" class="lead">The more centers you own at the end of a year, the more units you can have. New ones are built in the centers you started with.</p>
                 <div class="next">
                     <Link v-if="page.props.user" class="button main" href="/">Go to your games</Link>
                     <Link v-else class="button main" href="/register">Create an account</Link>
@@ -75,8 +78,9 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
             </template>
 
             <template v-else>
-                <p v-if="first" class="lead">You play {{ powers[power].name }}, and the computer plays the other six powers. Win supply centers, the provinces with a dot, by standing in them after an autumn turn. The demo is one year: two rounds of orders.</p>
-                <p v-else-if="last" class="lead">This is the last round. End it in supply centers you do not own yet, and they are yours.</p>
+                <p v-if="first" class="lead">You play {{ powers[power].name }}, and the computer plays the other six powers. Win supply centers, the provinces with a dot or a star, by standing in them after an autumn turn. The demo is one year: two rounds of orders, then building.</p>
+                <p v-else-if="last" class="lead">This is the last round of orders. End it in supply centers you do not own yet, and they are yours. Each one lets you build a new unit.</p>
+                <p v-else-if="building" class="lead">You own more centers than you have units, so you can build. New units appear only in the centers you started with, marked with a star, and only where you still own them and they are empty.</p>
                 <p v-if="hint" class="note lead">{{ hint }}</p>
                 <OrdersForm v-model:orders="orders" v-model:selected="selected" :state :power :ready="false" :saved="false" dirty :busy :error lesson @save="seal" />
             </template>
