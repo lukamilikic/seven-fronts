@@ -3,9 +3,12 @@
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\RulesController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
+
+Route::get('/rules', RulesController::class);
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->defaults('mode', 'login')->name('login');

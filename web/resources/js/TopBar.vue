@@ -16,12 +16,16 @@ async function signOut() {
         <Link href="/" class="home">{{ page.props.appName }}</Link>
         <span class="title">{{ title }}</span>
         <nav v-if="page.props.user" aria-label="Site">
-            <Link v-if="page.component !== 'Lobby'" href="/">Games</Link>
+            <!-- The name on the left leads there too, which leaves a phone room for the rest. -->
+            <Link v-if="page.component !== 'Lobby'" href="/" class="wide">Games</Link>
+            <!-- A new tab, so orders that are not saved yet are not lost. -->
+            <a v-if="page.component !== 'Rules'" href="/rules" target="_blank">Rules</a>
             <Link v-if="page.component !== 'Settings'" href="/settings">Settings</Link>
             <span class="wide">{{ page.props.user.name }}</span>
             <!-- On a phone there is only room for this on the settings page. -->
             <button type="button" class="link" :class="{ wide: page.component !== 'Settings' }" @click="signOut">Sign out</button>
         </nav>
+        <nav v-else aria-label="Site"><Link href="/login">Sign in</Link></nav>
     </header>
 </template>
 

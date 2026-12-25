@@ -1,7 +1,5 @@
 # Seven Fronts: rules
 
-Working title. Map data: `data/map.json`. Section numbers are stable so tests can cite them.
-
 ## 1. Goal
 
 1.1 Seven powers compete for 34 supply centers. A power that owns 18 or more after an autumn turn wins alone.
@@ -130,7 +128,7 @@ Working title. Map data: `data/map.json`. Section numbers are stable so tests ca
 
 10.1 After the ownership update, each power compares its units with its centers.
 
-10.2 **More centers than units:** the power may build one unit per missing unit. A build goes in one of its own original home centers that it still owns and that is empty. Fleets need a coast. Unused builds are lost, but the power can build again next year if it is still short.
+10.2 **More centers than units:** the power may build one unit per missing unit. A build goes in one of its own original home centers that it still owns and that is empty. Fleets need a coast. If the owner orders too many, the first valid ones count. Unused builds are lost, but the power can build again next year if it is still short.
 
 10.3 **More units than centers:** the power must disband the difference. The owner chooses which.
 
@@ -146,7 +144,7 @@ Working title. Map data: `data/map.json`. Section numbers are stable so tests ca
 
 11.1 **Win.** A power that owns 18 or more centers after an autumn ownership update wins.
 
-11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Only "passed" or "not passed" is shown. Vacant seats have no vote.
+11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Everyone can see that a draw is proposed, but not by whom or how many agree. Open seats (12.5) have no vote.
 
 11.3 There is no year limit.
 
@@ -154,9 +152,9 @@ Working title. Map data: `data/map.json`. Section numbers are stable so tests ca
 
 12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds.
 
-12.2 A phase resolves at its deadline, or as soon as every player who has a decision has marked ready. A player can unmark ready until then. A private game waits for open seats (12.5) as well. A public game does not, unless only open seats have a decision.
+12.2 A phase resolves at its deadline, or as soon as every player who has a decision has sealed their orders. A player can break the seal until then. A private game waits for open seats (12.5) as well. A public game does not, unless only open seats have a decision.
 
-12.3 Saved orders count at the deadline even if the player never marked ready. If only some units have orders, the others hold.
+12.3 Saved orders count at the deadline even if the player never sealed them. If only some units have orders, the others hold.
 
 12.4 A player **misses** an order phase by having units but no saved orders at the deadline. Missed retreats disband the unit, missed builds are waived and missed disbands follow 10.4. None of these counts as a missed order phase.
 
@@ -166,25 +164,13 @@ Working title. Map data: `data/map.json`. Section numbers are stable so tests ca
 
 ## 13. Examples
 
-Each example becomes a resolver test in step 3.
-
-| # | Orders | Result |
+| Example | Orders | Result |
 |---|---|---|
-| E1 standoff | GB fleet London to North Sea. DE fleet Hamburg to North Sea. | 1 against 1. Both stay. |
-| E2 supported attack | DE army Rhineland to Low Countries, army Hamburg supports it. FR army Low Countries holds. | 2 against 1. The French army is dislodged. It cannot retreat to Rhineland. |
-| E3 cut support | As E2, and SU army Berlin to Hamburg. | The support is cut. 1 against 1, nothing moves. |
-| E4 ring | IT army Bavaria to Vienna, DE army Vienna to Berlin, SU army Berlin to Bavaria. | All three move. |
-| E5 convoy | GB army London to Norway by convoy, fleet North Sea convoys it. | The army lands in Norway. |
-| E6 broken convoy | As E5. DE fleet Hamburg to North Sea, fleet Denmark supports it. | The British fleet is dislodged and the army stays in London. |
-| E7 paradox | GB army London to Low Countries by convoy, fleet North Sea convoys it. DE fleet Hamburg to North Sea, fleet Low Countries supports it. | Two consistent results: the army lands and cuts the support that would break its convoy, or the convoy breaks and the army never lands. By 7.5 the army stays, the support stands and the British fleet is dislodged. |
-| E8 paradox | GB army London to Norway by convoy, fleet North Sea convoys it. US fleet Norway supports North Sea to hold. DE fleet Hamburg to North Sea, fleet Denmark supports it. | No consistent result: landing cuts the support that keeps the convoy alive. By 7.5 the army stays, the support stands, and 2 against 2 leaves the British fleet in place. |
-
-## 14. Interpretation notes
-
-These points have several reasonable answers. This spec picks one, so change it here first if you disagree.
-
-- **7.5** fails only the convoyed moves in the loop.
-- **4.7** makes convoys always explicit, so there is no guessing about intent.
-- **8.2** bans retreating to the attacker's origin even after a convoy.
-- **2.4** has no split coasts, which keeps orders and the interface simpler.
-- **10.2** allows builds only in original home centers.
+| 1. Standoff | British fleet London to North Sea. German fleet Hamburg to North Sea. | 1 against 1. Both stay. |
+| 2. Supported attack | German army Rhineland to Low Countries, army Hamburg supports it. French army Low Countries holds. | 2 against 1. The French army is dislodged. It cannot retreat to Rhineland. |
+| 3. Cut support | As example 2, and Soviet army Berlin to Hamburg. | The support is cut. 1 against 1, nothing moves. |
+| 4. Ring | Italian army Bavaria to Vienna, German army Vienna to Berlin, Soviet army Berlin to Bavaria. | All three move. |
+| 5. Convoy | British army London to Norway by convoy, fleet North Sea convoys it. | The army lands in Norway. |
+| 6. Broken convoy | As example 5. German fleet Hamburg to North Sea, fleet Denmark supports it. | The British fleet is dislodged and the army stays in London. |
+| 7. Paradox | British army London to Low Countries by convoy, fleet North Sea convoys it. German fleet Hamburg to North Sea, fleet Low Countries supports it. | Two consistent results: the army lands and cuts the support that would break its convoy, or the convoy breaks and the army never lands. By 7.5 the army stays, the support stands and the British fleet is dislodged. |
+| 8. Paradox | British army London to Norway by convoy, fleet North Sea convoys it. American fleet Norway supports North Sea to hold. German fleet Hamburg to North Sea, fleet Denmark supports it. | No consistent result: landing cuts the support that keeps the convoy alive. By 7.5 the army stays, the support stands, and 2 against 2 leaves the British fleet in place. |

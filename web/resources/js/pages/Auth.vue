@@ -25,7 +25,7 @@ const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map
         <div class="world" aria-hidden="true"><WorldMap :units :centers="startingCenters" still /></div>
         <div class="front">
         <h1>{{ page.props.appName }}</h1>
-        <p>Seven powers, one map. Promise what you like, then write your orders in secret. They all open at the same moment.</p>
+        <p>Seven powers, one map. Promise what you like, then write your orders in secret. They all open at the same moment. <a href="/rules" target="_blank">Read the rules</a></p>
         <form class="pad" @submit.prevent="submit">
             <h2 v-if="mode !== 'login'">{{ text.title }}</h2>
             <p v-if="page.props.status" role="status"><strong>{{ page.props.status }}</strong></p>

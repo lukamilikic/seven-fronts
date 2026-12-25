@@ -14,6 +14,14 @@ class PagesTest extends GameTestCase
 {
     use RefreshDatabase;
 
+    public function test_anyone_can_read_the_rules(): void
+    {
+        $this->get('/rules')->assertInertia(fn (Page $page) => $page->component('Rules')->has('sections', 13)
+            ->where('sections.0.title', '1. Goal')
+            ->where('sections.3.html', fn (string $html) => str_contains($html, '<table>') && ! str_contains($html, '|')));
+        $this->actingAs(User::factory()->create())->get('/rules')->assertOk();
+    }
+
     public function test_the_lobby_lists_the_right_games(): void
     {
         $mine = $this->lobby(['name' => 'Mine']);
