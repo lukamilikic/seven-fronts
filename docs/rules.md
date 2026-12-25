@@ -6,6 +6,8 @@
 
 1.2 Players may talk, promise and lie freely. Nothing said in chat binds anyone. Only orders count.
 
+1.3 **Intercepts.** Each power has 2 intercepts for the whole game. A player who uses one chooses another power and is shown one random message, with its writer and its readers, from the private conversations that power is in and the player is not. The same message never comes twice, and nobody is told. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
+
 ## 2. Map
 
 2.1 A province is **land** (inland), **coast** or **sea**. Only land and coast provinces can hold a supply center.
@@ -160,7 +162,7 @@
 
 12.5 After 2 missed order phases in a row, the seat is open. Its player keeps control until someone else takes the seat, and saving orders in an order phase closes it again.
 
-12.6 The first volunteer to take an open seat gets it. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages.
+12.6 The first volunteer to take an open seat gets it. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages or intercepted ones. Only the intercepts that are left (1.3) can still be used.
 
 ## 13. Examples
 

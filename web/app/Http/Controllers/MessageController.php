@@ -31,6 +31,14 @@ class MessageController extends Controller
         return back();
     }
 
+    public function intercept(Request $request, Game $game): RedirectResponse
+    {
+        abort_unless($game->visibleTo($request->user()), 404);
+        $this->messenger->intercept($request->user(), $game, $request->validate(['seat' => ['required', 'integer']])['seat']);
+
+        return back();
+    }
+
     public function read(Request $request, Conversation $conversation): RedirectResponse
     {
         $upTo = $request->validate(['up_to' => ['required', 'integer']])['up_to'];

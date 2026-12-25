@@ -146,6 +146,7 @@ class GameController extends Controller
             'mine' => $seat && $phase && $phase->resolved_at === null ? $this->mine($phase, $seat) : null,
             'chats' => $seat && $phase ? $this->messenger->list($seat) : null,
             'canWrite' => $seat && $phase && $this->messenger->canWrite($seat),
+            'intercepts' => $seat && $phase ? $this->messenger->intercepts($seat) : null,
             ...$chat,
         ]);
     }

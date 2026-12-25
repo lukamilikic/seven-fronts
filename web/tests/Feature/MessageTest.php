@@ -165,6 +165,84 @@ class MessageTest extends GameTestCase
         $this->assertSame([101, false, 'first'], [count($thread['messages']), $thread['earlier'], $thread['messages'][0]['body']]);
     }
 
+    private function intercept(Game $game, string $by, string $target)
+    {
+        return $this->actingAs($this->seat($game, $by)->user)->post("/games/{$game->id}/intercepts", ['seat' => $this->seat($game, $target)->id]);
+    }
+
+    private function intercepts(Game $game, string $power): array
+    {
+        return $this->actingAs($this->seat($game, $power)->user)->get("/games/{$game->id}/messages")->inertiaProps('intercepts');
+    }
+
+    public function test_two_intercepts_show_two_different_private_messages_of_the_chosen_power(): void
+    {
+        $game = $this->startedGame();
+        $this->write($game, 'DE', ['FR'], 'first secret');
+        $this->write($game, 'IT', ['DE', 'FR'], 'second secret');
+        // None of these may turn up: public, the spy is in it, the target is not, or older than intercepts.
+        $this->write($game, 'DE', ['US', 'SU', 'JP', 'IT', 'GB', 'FR'], 'public');
+        $this->write($game, 'DE', ['GB'], 'known');
+        $this->write($game, 'FR', ['IT'], 'not theirs');
+        $this->write($game, 'DE', ['JP'], 'old');
+        Message::where('body', 'old')->update(['interceptable' => false]);
+
+        $this->assertSame(['left' => 2, 'found' => []], $this->intercepts($game, 'GB'));
+        $this->intercept($game, 'GB', 'DE')->assertSessionHasNoErrors();
+        $this->assertSame(1, $this->intercepts($game, 'GB')['left']);
+        $this->intercept($game, 'GB', 'DE')->assertSessionHasNoErrors();
+        ['left' => $left, 'found' => $found] = $this->intercepts($game, 'GB');
+        $this->assertSame(0, $left);
+        $this->assertEqualsCanonicalizing(['first secret', 'second secret'], array_column($found, 'body'));
+        $group = collect($found)->firstWhere('body', 'second secret');
+        $this->assertSame('IT', $group['from']);
+        $this->assertEqualsCanonicalizing(['DE', 'FR'], $group['to']);
+
+        $this->intercept($game, 'GB', 'FR')->assertSessionHasErrors(['game' => 'You have used all your intercepts.']);
+        // Nobody else sees that it happened, and everyone has intercepts of their own.
+        $this->assertSame(['left' => 2, 'found' => []], $this->intercepts($game, 'DE'));
+    }
+
+    public function test_an_intercept_that_finds_nothing_is_not_used(): void
+    {
+        $game = $this->startedGame();
+        $this->intercept($game, 'GB', 'DE')->assertSessionHasErrors('game');
+        $this->write($game, 'DE', ['FR'], 'the only one');
+        $this->intercept($game, 'GB', 'DE')->assertSessionHasNoErrors();
+        $this->intercept($game, 'GB', 'FR')->assertSessionHasErrors('game');
+        $this->assertSame(1, $this->intercepts($game, 'GB')['left']);
+    }
+
+    public function test_only_powers_in_the_game_intercept_and_only_each_other(): void
+    {
+        $game = $this->position('orders', ['DE army BER', 'FR army PAR'], ['BER' => 'DE', 'PAR' => 'FR', 'MIL' => 'IT']);
+        $this->write($game, 'DE', ['FR'], 'secret');
+        $this->intercept($game, 'JP', 'DE')->assertSessionHasErrors('game');
+        $this->assertNull($this->intercepts($game, 'JP')['left']);
+        $this->intercept($game, 'IT', 'IT')->assertSessionHasErrors('game');
+        $other = $this->startedGame();
+        $this->actingAs($this->seat($other, 'IT')->user);
+        $this->post("/games/{$other->id}/intercepts", ['seat' => $this->seat($game, 'DE')->id])->assertSessionHasErrors('game');
+        $this->post("/games/{$game->id}/intercepts", ['seat' => $this->seat($game, 'DE')->id])->assertSessionHasErrors('game');
+        $game->update(['status' => 'drawn']);
+        $this->intercept($game, 'IT', 'DE')->assertSessionHasErrors('game');
+        $this->assertNull($this->intercepts($game, 'IT')['left']); // not 0, which reads as "all used"
+        $this->assertDatabaseCount('intercepts', 0);
+    }
+
+    public function test_a_replacement_gets_the_intercepts_that_are_left_but_not_what_was_found(): void
+    {
+        $game = $this->startedGame();
+        $seat = $game->seats()->where('user_id', '!=', $game->host_id)->first();
+        [$a, $b] = $game->seats()->whereKeyNot($seat->id)->pluck('power')->all();
+        $this->write($game, $a, [$b], 'secret');
+        $this->intercept($game, $seat->power, $a)->assertSessionHasNoErrors();
+        $seat->update(['flagged_at' => now()]);
+        $this->games->takeSeat(User::factory()->create(), $seat);
+        $this->assertSame(['left' => 1, 'found' => []], $this->intercepts($game, $seat->power));
+        $this->intercept($game, $seat->power, $a)->assertSessionHasErrors('game');
+    }
+
     public function test_only_the_people_in_it_hear_about_a_message(): void
     {
         $game = $this->startedGame();

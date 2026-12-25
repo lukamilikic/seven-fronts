@@ -2,7 +2,7 @@
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { isComplete, powers, type Order, type Report, type State } from '../board.ts';
-import Chat, { type Chat as ChatRow, type Thread } from '../Chat.vue';
+import Chat, { type Chat as ChatRow, type Intercepts, type Thread } from '../Chat.vue';
 import Dial from '../Dial.vue';
 import { useDrafting } from '../drafting.ts';
 import { echo } from '../echo.ts';
@@ -21,6 +21,7 @@ const props = defineProps<{
     mine: { power: string; decides: boolean; orders: Order[] | null; ready: boolean; canVote: boolean; voted: boolean; drawProposed: boolean } | null;
     chats: ChatRow[] | null;
     canWrite: boolean;
+    intercepts: Intercepts | null;
     chatting: boolean;
     thread: Thread | null;
 }>();
@@ -126,7 +127,7 @@ const ended = computed(() => props.game.status === 'won' ? `${powers[props.game.
                 <Link v-if="chats" :href="`/games/${game.id}/messages`" preserve-state preserve-scroll :aria-current="chatting ? 'page' : undefined">Messages<b v-if="unread">{{ unread }}<span class="hidden"> new</span></b></Link>
                 <button type="button" :aria-current="!chatting && sheet === 'powers' ? 'page' : undefined" @click="show('powers')">Powers<b v-if="waiting">{{ waiting }}<span class="hidden"> waiting for you</span></b></button>
             </nav>
-            <Chat v-if="chatting && chats" :game-id="game.id" :chats :thread :can-write="canWrite" :seats />
+            <Chat v-if="chatting && chats" :game-id="game.id" :chats :thread :can-write="canWrite" :intercepts="intercepts!" :seats />
 
             <template v-else-if="sheet === 'orders'">
                 <header>

@@ -57,6 +57,7 @@ Route::middleware('auth')->group(function () {
     Route::middleware('throttle:messages')->group(function () {
         Route::post('/games/{game}/messages', [MessageController::class, 'write']);
         Route::post('/conversations/{conversation}/messages', [MessageController::class, 'reply']);
+        Route::post('/games/{game}/intercepts', [MessageController::class, 'intercept']);
     });
     Route::put('/conversations/{conversation}/read', [MessageController::class, 'read']);
     Route::put('/conversations/{conversation}/mute', [MessageController::class, 'mute']);

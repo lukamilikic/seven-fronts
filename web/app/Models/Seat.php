@@ -26,4 +26,9 @@ class Seat extends Model
     {
         return $this->hasMany(Member::class);
     }
+
+    public function intercepts(): HasMany
+    {
+        return $this->hasMany(Intercept::class);
+    }
 }

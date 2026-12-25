@@ -7,6 +7,7 @@ use App\Events\MessagePosted;
 use App\Jobs\SendAlert;
 use App\Models\Conversation;
 use App\Models\Game;
+use App\Models\Intercept;
 use App\Models\Member;
 use App\Models\Message;
 use App\Models\Seat;
@@ -21,6 +22,8 @@ class Messenger
 
     /** Long enough for someone who is already looking at the conversation to be spared the alert. */
     private const ALERT_AFTER_SECONDS = 10;
+
+    private const INTERCEPTS = 2;
 
     /** The conversation between exactly these seats. */
     public function between(Game $game, Collection $seatIds): Conversation
@@ -121,6 +124,45 @@ class Messenger
                 'id' => $m->id, 'power' => $m->seat->power, 'player' => $m->user->name, 'mine' => $m->user_id === $seat->user_id,
                 'body' => $m->body, 'at' => $m->created_at->toIso8601String(),
             ]),
+        ];
+    }
+
+    /** Shows one random private message of another power, from a conversation this seat is not in (1.3). */
+    public function intercept(User $user, Game $game, int $targetId): void
+    {
+        $this->locked($game->id, function (Game $game) use ($user, $targetId) {
+            $seat = $this->seatOf($user, $game);
+            $this->require($game->status === GameStatus::Active && $this->canWrite($seat), 'Only a power that is still in the game can intercept messages.');
+            $this->require($this->interceptsLeft($seat), 'You have used all your intercepts.');
+            $this->require($targetId !== $seat->id && $game->seats()->whereKey($targetId)->exists(), 'Choose another power.');
+
+            $message = Message::where('interceptable', true)
+                ->whereNotIn('id', $seat->intercepts()->select('message_id'))
+                ->whereHas('conversation', fn (Builder $q) => $q->where('is_public', false)
+                    ->whereRelation('members', 'seat_id', $targetId)
+                    ->whereDoesntHave('members', fn (Builder $q) => $q->where('seat_id', $seat->id)))
+                ->inRandomOrder()->first();
+            $this->require($message, 'There is nothing to intercept there yet. You keep your intercept.');
+            $seat->intercepts()->create(['user_id' => $user->id, 'message_id' => $message->id]);
+        });
+    }
+
+    private function interceptsLeft(Seat $seat): int
+    {
+        return self::INTERCEPTS - $seat->intercepts()->count();
+    }
+
+    /** What this seat can still intercept (null once it is out or the game is over), and what its player has found. A replacement does not see the last player's finds (12.6). */
+    public function intercepts(Seat $seat): array
+    {
+        return [
+            'left' => $seat->game->status === GameStatus::Active && $this->canWrite($seat) ? $this->interceptsLeft($seat) : null,
+            'found' => $seat->intercepts()->where('user_id', $seat->user_id)->with('message.seat', 'message.conversation.members.seat')->oldest('id')->get()
+                ->map(fn (Intercept $i) => [
+                    'id' => $i->id, 'from' => $i->message->seat->power,
+                    'to' => $i->message->conversation->members->where('seat_id', '!=', $i->message->seat_id)->pluck('seat.power')->values(),
+                    'body' => $i->message->body, 'at' => $i->message->created_at->toIso8601String(),
+                ]),
         ];
     }
 

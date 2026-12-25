@@ -11,11 +11,13 @@ import { when } from './time.ts';
 
 export interface Chat { id: number; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
 export interface Thread { id: number; earlier: boolean; messages: { id: number; power: string; player: string; mine: boolean; body: string; at: string }[] }
-const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; seats: { id: number; power: string | null; player: string; mine: boolean; alive: boolean }[] }>();
+export interface Intercepts { left: number | null; found: { id: number; from: string; to: string[]; body: string; at: string }[] }
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; intercepts: Intercepts; seats: { id: number; power: string | null; player: string; mine: boolean; alive: boolean }[] }>();
 
 const base = `/games/${props.gameId}/messages`;
 const names = new Intl.ListFormat('en-US');
-const title = (c: Chat) => (c.isPublic ? 'Everyone' : names.format(c.powers.map((p) => powers[p].name)));
+const list = (ids: string[]) => names.format(ids.map((p) => powers[p].name));
+const title = (c: Chat) => (c.isPublic ? 'Everyone' : list(c.powers));
 const open = computed(() => props.chats.find((c) => c.id === props.thread?.id));
 
 // ---- writing ----
@@ -39,6 +41,10 @@ watch(draftKey, (now, before) => {
     form.clearErrors();
 });
 onUnmounted(() => { drafts[draftKey()] = form.body; });
+
+// ---- intercepting ----
+const spy = useForm({ seat: null as number | null });
+const intercept = () => spy.post(`/games/${props.gameId}/intercepts`, { preserveScroll: true, preserveState: true, onSuccess: () => spy.reset() });
 
 // ---- reading ----
 const box = ref<HTMLElement>();
@@ -80,7 +86,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <textarea v-model="form.body" rows="3" maxlength="2000" required :aria-label="`Message to ${title(open)}`" :placeholder="`Write to ${open.isPublic ? 'everyone' : title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
-            <span class="note">Nobody can edit or delete a message.</span>
+            <span class="note">Nobody can edit or delete a message.<template v-if="!open.isPublic"> Another power could intercept it.</template></span>
         </form>
         <p v-else class="note out">Your power is out of the game. You can still read.</p>
     </div>
@@ -107,9 +113,30 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
                 <textarea v-model="form.body" rows="3" maxlength="2000" required aria-label="Message" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
                 <button class="main" :disabled="form.processing || !form.seats.length || !form.body.trim()">Send</button>
                 <button type="button" @click="starting = false">Cancel</button>
+                <span v-if="intercepts.left !== null && form.seats.length < seats.length - 1" class="note">Another power could intercept this message.</span>
             </form>
         </template>
         <p v-else class="note">Your power is out of the game. You can still read.</p>
+
+        <section v-if="intercepts.left || intercepts.found.length" class="intercepts">
+            <h2>Intercepts</h2>
+            <form v-if="intercepts.left" @submit.prevent="intercept">
+                <p>You have {{ intercepts.left }} left for the whole game. Each one shows you a random private message to or from the power you choose. They are not told.</p>
+                <p v-if="spy.hasErrors" class="error" role="alert">{{ Object.values(spy.errors)[0] }}</p>
+                <select v-model="spy.seat" required aria-label="Whose messages">
+                    <option :value="null" disabled>Choose a power</option>
+                    <option v-for="s in seats.filter((s) => !s.mine)" :key="s.id" :value="s.id">{{ powers[s.power!].name }}</option>
+                </select>
+                <button :disabled="spy.processing || !spy.seat">Intercept a message</button>
+            </form>
+            <p v-else-if="intercepts.left === 0" class="note">You have used all your intercepts.</p>
+            <div aria-live="polite">
+                <article v-for="i in intercepts.found" :key="i.id" :style="{ '--owner': `var(--${i.from})` }">
+                    <h3>{{ powers[i.from].name }} to {{ list(i.to) }} <span class="note">{{ when(i.at) }}</span></h3>
+                    <p>{{ i.body }}</p>
+                </article>
+            </div>
+        </section>
     </div>
 </template>
 
@@ -132,6 +159,11 @@ legend { padding: 0 0 0.3rem; font: 600 1.15rem/1.2 var(--display); }
 fieldset label { padding: 0.4rem 0; font-weight: 500; }
 form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
 form fieldset, form .error, textarea { width: 100%; margin-top: 0; }
+.intercepts { display: grid; gap: 0.8rem; width: 100%; padding: 1.1rem 0 0; border-top: 1px solid var(--rule); }
+.intercepts form p { width: 100%; }
+.intercepts select { flex: 1 1 13rem; min-width: 0; margin: 0; }
+.intercepts article { margin: 0 calc(-1 * var(--gutter)); }
+.intercepts article + article { margin-top: 0.5rem; }
 .thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .thread header { --focus: var(--pencil); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; padding: 0.8rem var(--gutter) 0.9rem; color: #fff; background: var(--sea); }
 .thread header h2, .thread header p { width: 100%; }
