@@ -25,14 +25,22 @@ class GameController extends Controller
         $unread = $this->messenger->unreadByGame($request->user());
         $mine = fn (Builder $q) => $q->where('user_id', $request->user()->id);
         // Only who has sealed is loaded here, never what they ordered.
-        $list = fn (Builder $q) => $q->with(['seats', 'latestPhase.submissions:id,phase_id,seat_id,ready'])->latest('id')->limit(50)->get()
-            ->map(fn (Game $game) => $this->row($game, $request->user()->id) + ['unread' => $unread[$game->id] ?? 0]);
+        $list = function (string $name, Builder $q) use ($request, $unread) {
+            $show = max(20, $request->integer($name));
+            $games = $q->with(['seats', 'latestPhase.submissions:id,phase_id,seat_id,ready'])
+                ->orderByRaw("status in ('lobby', 'active') desc")->latest('id')->limit($show + 1)->get();
+
+            return [
+                'rows' => $games->take($show)->map(fn (Game $game) => $this->row($game, $request->user()->id) + ['unread' => $unread[$game->id] ?? 0]),
+                'more' => $games->count() > $show,
+            ];
+        };
 
         return Inertia::render('Lobby', [
             'tutorialPassed' => $request->user()->tutorial_passed,
-            'mine' => $list(Game::whereHas('seats', $mine)),
-            'open' => $list(Game::where('is_public', true)->where('status', GameStatus::Lobby)->whereDoesntHave('seats', $mine)),
-            'vacant' => $list(Game::where('is_public', true)->where('status', GameStatus::Active)
+            'mine' => fn () => $list('mine', Game::whereHas('seats', $mine)),
+            'open' => fn () => $list('open', Game::where('is_public', true)->where('status', GameStatus::Lobby)->whereDoesntHave('seats', $mine)),
+            'vacant' => fn () => $list('vacant', Game::where('is_public', true)->where('status', GameStatus::Active)
                 ->whereDoesntHave('seats', $mine)->whereHas('seats', fn (Builder $q) => $q->whereNotNull('flagged_at'))),
         ]);
     }

@@ -96,7 +96,7 @@ class SeatTest extends GameTestCase
         $game = $this->flagged();
         $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE']);
         $this->assertSame(3, $this->phase($game)->number);
-        $this->actingAs($this->seat($game, 'DE')->user)->get('/')->assertInertia(fn (Page $page) => $page->where('mine.0.mine.waiting', 1));
+        $this->actingAs($this->seat($game, 'DE')->user)->get('/')->assertInertia(fn (Page $page) => $page->where('mine.rows.0.mine.waiting', 1));
         $this->holdAll($game, ['GB']);
         $this->assertSame(4, $this->phase($game)->number);
 
@@ -113,7 +113,7 @@ class SeatTest extends GameTestCase
         $game = $this->flagged(['is_public' => false]);
         $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
         $this->assertSame(3, $this->phase($game)->number);
-        $this->actingAs($this->seat($game, 'DE')->user)->get('/')->assertInertia(fn (Page $page) => $page->where('mine.0.mine.waiting', 1));
+        $this->actingAs($this->seat($game, 'DE')->user)->get('/')->assertInertia(fn (Page $page) => $page->where('mine.rows.0.mine.waiting', 1));
         $this->expire($game);
         $this->assertSame(4, $this->phase($game)->number);
     }

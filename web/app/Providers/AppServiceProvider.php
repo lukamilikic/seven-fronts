@@ -19,5 +19,6 @@ class AppServiceProvider extends ServiceProvider
         ]);
         // Every message can wake up to six people.
         RateLimiter::for('messages', fn (Request $request) => Limit::perMinute(20)->by($request->user()->id));
+        RateLimiter::for('feedback', fn (Request $request) => Limit::perHour(10)->by($request->user()->id));
     }
 }

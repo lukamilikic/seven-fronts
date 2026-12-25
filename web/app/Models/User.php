@@ -21,6 +21,12 @@ class User extends Authenticatable
 
     protected $attributes = ['muted_alerts' => '[]', 'email_alerts' => true, 'timezone' => 'UTC', 'tutorial_passed' => false];
 
+    /** Whoever runs this server, by OWNER_ID. */
+    public function isOwner(): bool
+    {
+        return $this->id === config('game.owner_id');
+    }
+
     public function wants(string $alert): bool
     {
         return ! in_array($alert, $this->muted_alerts, true);

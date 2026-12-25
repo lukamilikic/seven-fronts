@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\GameStatus;
 use App\Events\GameUpdated;
 use App\Models\Game;
 use App\Models\User;
@@ -32,9 +33,22 @@ class PagesTest extends GameTestCase
         $flagged->seats()->first()->update(['flagged_at' => now()]);
 
         $this->actingAs(User::find($mine->host_id))->get('/')->assertInertia(fn (Page $page) => $page->component('Lobby')
-            ->has('mine', 1)->where('mine.0.name', 'Mine')
-            ->has('open', 1)->where('open.0.name', 'Open')
-            ->has('vacant', 1)->where('vacant.0.id', $flagged->id));
+            ->has('mine.rows', 1)->where('mine.rows.0.name', 'Mine')
+            ->has('open.rows', 1)->where('open.rows.0.name', 'Open')
+            ->has('vacant.rows', 1)->where('vacant.rows.0.id', $flagged->id));
+    }
+
+    public function test_long_lists_can_show_more_and_put_unfinished_games_first(): void
+    {
+        $user = User::factory()->create();
+        $settings = ['name' => 'Test', 'is_public' => true, 'order_hours' => 48, 'adjust_hours' => 12];
+        $running = $this->games->create($user, $settings);
+        for ($i = 0; $i < 21; $i++) {
+            $this->games->create($user, $settings)->update(['status' => GameStatus::Drawn]);
+        }
+        $this->actingAs($user)->get('/')->assertInertia(fn (Page $page) => $page
+            ->has('mine.rows', 20)->where('mine.more', true)->where('mine.rows.0.id', $running->id)->where('open.more', false));
+        $this->get('/?mine=40')->assertInertia(fn (Page $page) => $page->has('mine.rows', 22)->where('mine.more', false));
     }
 
     public function test_the_lobby_shows_who_is_waited_for_but_no_orders(): void
@@ -44,10 +58,10 @@ class PagesTest extends GameTestCase
         $url = "/phases/{$this->phase($game)->id}/orders";
         $this->actingAs($germany)->put($url, ['orders' => [['at' => 'BER', 'action' => 'move', 'to' => 'POL', 'convoy' => false]], 'ready' => true])->assertSessionHasNoErrors();
 
-        $this->get('/')->assertInertia(fn (Page $page) => $page->where('mine.0.centers.BER', 'DE')->where('mine.0.hours', $game->order_hours)
-            ->where('mine.0.mine', ['power' => 'DE', 'decides' => true, 'sealed' => true, 'waiting' => 6]));
+        $this->get('/')->assertInertia(fn (Page $page) => $page->where('mine.rows.0.centers.BER', 'DE')->where('mine.rows.0.hours', $game->order_hours)
+            ->where('mine.rows.0.mine', ['power' => 'DE', 'decides' => true, 'sealed' => true, 'waiting' => 6]));
         $response = $this->actingAs($this->seat($game, 'FR')->user)->get('/')->assertInertia(fn (Page $page) => $page
-            ->where('mine.0.mine', ['power' => 'FR', 'decides' => true, 'sealed' => false, 'waiting' => 6]));
+            ->where('mine.rows.0.mine', ['power' => 'FR', 'decides' => true, 'sealed' => false, 'waiting' => 6]));
         $this->assertStringNotContainsString('submissions', $response->getContent());
         $this->assertStringNotContainsString('"action"', html_entity_decode($response->getContent()));
     }

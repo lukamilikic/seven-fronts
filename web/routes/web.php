@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\RulesController;
@@ -29,6 +30,8 @@ Route::middleware('auth')->group(function () {
     Route::put('/settings', [SettingsController::class, 'update']);
     Route::post('/devices', [SettingsController::class, 'addDevice']);
     Route::delete('/devices', [SettingsController::class, 'removeDevice']);
+    Route::get('/feedback', [FeedbackController::class, 'index']);
+    Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('throttle:feedback');
     Route::post('/logout', [AuthController::class, 'logout']);
 
     Route::get('/tutorial/leave', [TutorialController::class, 'leave']);

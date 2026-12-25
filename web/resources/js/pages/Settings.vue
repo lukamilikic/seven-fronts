@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { Head, router, useForm, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { onMounted, ref } from 'vue';
 import { current, subscribe, supported } from '../push.ts';
 import TopBar from '../TopBar.vue';
 
-const props = defineProps<{ alerts: string[]; emailAlerts: boolean; quietFrom: string | null; quietTo: string | null; email: string; pushKey: string | null }>();
+const props = defineProps<{ alerts: string[]; emailAlerts: boolean; quietFrom: string | null; quietTo: string | null; email: string; owner: boolean; pushKey: string | null }>();
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 
 // ---- this device ----
@@ -48,6 +48,10 @@ const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const quiet = ref(!!props.quietFrom);
 const form = useForm({ alerts: props.alerts, email_alerts: props.emailAlerts, quiet_from: props.quietFrom ?? '23:00', quiet_to: props.quietTo ?? '08:00', timezone });
 const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from: null, quiet_to: null })).put('/settings', { preserveScroll: true });
+
+// ---- feedback ----
+const feedback = useForm({ body: '' });
+const sendFeedback = () => feedback.post('/feedback', { preserveScroll: true, preserveState: true, onSuccess: () => feedback.reset() });
 </script>
 
 <template>
@@ -96,6 +100,16 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
             <button class="main" :disabled="form.processing">Save settings</button>
             <span v-if="page.props.status && !form.isDirty" role="status">{{ page.props.status }}</span>
         </form>
+
+        <form class="feedback" @submit.prevent="sendFeedback">
+            <h2><label for="feedback">Send feedback</label></h2>
+            <p class="note">Tell us what is broken, confusing or missing. Only the owner of this site reads it, with your username.</p>
+            <textarea id="feedback" v-model="feedback.body" rows="4" maxlength="2000" required />
+            <p v-if="feedback.errors.body" class="error" role="alert">{{ feedback.errors.body }}</p>
+            <button class="main" :disabled="feedback.processing || !feedback.body.trim()">Send feedback</button>
+            <span v-if="feedback.wasSuccessful && !feedback.body" role="status">Sent. Thank you.</span>
+            <p v-if="owner" class="read"><Link href="/feedback">Read all feedback</Link></p>
+        </form>
         </div>
     </main>
 </template>
@@ -116,4 +130,7 @@ fieldset p { margin: 0.3rem 0 0; }
 .times label { display: block; font-weight: 600; }
 .times input { width: 9rem; }
 form > button { margin: 1.6rem 1rem 0 0; }
+.feedback { margin-top: 1.9rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); }
+.feedback > button { margin-top: 0.9rem; }
+.read { margin: 1.2rem 0 0; }
 </style>

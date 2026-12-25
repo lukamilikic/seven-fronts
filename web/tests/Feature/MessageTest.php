@@ -85,7 +85,7 @@ class MessageTest extends GameTestCase
         [$first, $second] = Message::orderBy('id')->pluck('id');
         $id = Message::first()->conversation_id;
         $unread = fn (string $power) => collect($this->chats($game, $power))->firstWhere('id', $id)['unread'];
-        $lobby = fn () => $this->actingAs($this->seat($game, 'FR')->user)->get('/')->inertiaProps('mine')[0]['unread'];
+        $lobby = fn () => $this->actingAs($this->seat($game, 'FR')->user)->get('/')->inertiaProps('mine.rows')[0]['unread'];
         $this->assertSame([0, 2, 2], [$unread('DE'), $unread('FR'), $lobby()]);
 
         // Opening the page does not count as reading. A hidden tab reloads too.

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { powers, startingCenters } from '../board.ts';
 import Dial from '../Dial.vue';
@@ -11,7 +11,9 @@ interface Row {
     id: number; name: string; status: string; players: number; orderHours: number; turn: string | null; deadline: string | null; hours: number; unread: number;
     centers: Record<string, string> | null; mine: { power: string; decides: boolean; sealed: boolean; waiting: number } | null;
 }
-defineProps<{ tutorialPassed: boolean; mine: Row[]; open: Row[]; vacant: Row[] }>();
+interface List { rows: Row[]; more: boolean }
+defineProps<{ tutorialPassed: boolean; mine: List; open: List; vacant: List }>();
+const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
 const form = useForm({ name: '', is_public: true, order_hours: 24, adjust_hours: 12 });
 const starting = ref(false);
 const first = useTemplateRef('first');
@@ -74,10 +76,10 @@ const status = (g: Row) => {
         </form>
 
         <section v-for="list in [
-            { title: '', rows: mine, empty: 'You are not in a game yet. Join one below, open an invite link, or start your own.' },
-            { title: 'Open games', rows: open, empty: 'No public game is waiting for players right now.' },
-            { title: 'Games that need a replacement', rows: vacant, empty: '' },
-        ].filter((l) => l.rows.length || l.empty)" :key="list.title">
+            { name: 'mine', title: '', ...mine, empty: 'You are not in a game yet. Join one below, open an invite link, or start your own.' },
+            { name: 'open', title: 'Open games', ...open, empty: 'No public game is waiting for players right now.' },
+            { name: 'vacant', title: 'Games that need a replacement', ...vacant, empty: '' },
+        ].filter((l) => l.rows.length || l.empty)" :key="list.name">
             <h2 v-if="list.title">{{ list.title }}</h2>
             <ul v-if="list.rows.length">
                 <li v-for="g in list.rows" :key="g.id">
@@ -96,6 +98,7 @@ const status = (g: Row) => {
                 </li>
             </ul>
             <p v-else>{{ list.empty }}</p>
+            <button v-if="list.more" type="button" class="light more" @click="showMore(list.name, list.rows.length)">Show more</button>
         </section>
     </main>
 </template>
@@ -105,6 +108,7 @@ main { --focus: var(--pencil); width: min(100% - 2.8rem, 72rem); margin: 1.75rem
 .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
 .head h1 { font-size: clamp(1.75rem, 4vw, 2.3rem); }
 .light { background: var(--paper); border-color: var(--paper); }
+.more { margin-top: 1.25rem; }
 .learn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.5rem; margin-top: 1.2rem; padding: 1.4rem 1.6rem 1.1rem; color: var(--ink); }
 .learn p { margin: 0; }
 section { margin-top: 1.4rem; }
