@@ -1,7 +1,7 @@
 {
     "id": "/",
-    "name": "Sealed Orders",
-    "short_name": "Sealed Orders",
+    "name": "Seven Fronts",
+    "short_name": "Seven Fronts",
     "description": "Seven powers, one map. Negotiate, then write your orders in secret.",
     "start_url": "/",
     "display": "standalone",

@@ -1,11 +1,11 @@
 # Local development. Run from Ubuntu: docker compose up -d
 # The app reads its settings from web/.env. Real environment variables here would override phpunit.xml
 # and point the tests at the development database.
-name: sealed-orders
+name: seven-fronts
 
 x-app: &app
   build: docker
-  image: sealed-orders-app
+  image: seven-fronts-app
   user: "1000:1000"
   # Libraries stay inside Docker: reading them from a Windows drive takes seconds per page.
   volumes: [".:/srv", "vendor:/srv/web/vendor"]

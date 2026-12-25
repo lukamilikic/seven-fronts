@@ -1,4 +1,4 @@
-# Sealed Orders (working title)
+# Seven Fronts
 
 A seven-player game of negotiation and simultaneous orders.
 

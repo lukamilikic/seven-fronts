@@ -1,4 +1,4 @@
-# Sealed Orders: rules
+# Seven Fronts: rules
 
 Working title. Map data: `data/map.json`. Section numbers are stable so tests can cite them.
 

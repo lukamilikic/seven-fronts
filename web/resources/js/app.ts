@@ -4,6 +4,6 @@ import type { DefineComponent } from 'vue';
 const pages = import.meta.glob<{ default: DefineComponent }>('./pages/*.vue', { eager: true });
 
 createInertiaApp({
-    title: (title) => `${title} | Sealed Orders`,
+    title: (title) => `${title} | Seven Fronts`,
     resolve: (name) => pages[`./pages/${name}.vue`],
 });
