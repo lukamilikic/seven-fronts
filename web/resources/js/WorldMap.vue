@@ -14,6 +14,8 @@ const props = defineProps<{
     targets?: string[];
     focus?: string;
     still?: boolean;
+    /** For a small scene: full names in these places, and nothing else written on the map. */
+    labels?: Record<string, number[]>;
 }>();
 const emit = defineEmits<{ pick: [province: string] }>();
 
@@ -89,8 +91,8 @@ async function setZoom(to: number, center?: number[]) {
 const step = (by: number) => setZoom(steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(zoom.value) + by))]);
 onMounted(() => {
     if (props.still) return;
-    // Open where names are readable: about 1.8 pixels per map unit.
-    const ideal = (1.8 * shapes.width) / box.value!.clientWidth;
+    // Open where names are readable: about 1.8 pixels per map unit. A small scene fills a wide screen better from closer by.
+    const ideal = ((props.labels && box.value!.clientWidth > 800 ? 3.4 : 1.8) * shapes.width) / box.value!.clientWidth;
     setZoom(steps.reduce((best, s) => (Math.abs(s - ideal) < Math.abs(best - ideal) ? s : best)), props.focus ? spot(props.focus) : [720, 330]);
 });
 /** Dragging with a mouse moves the map. Touch already scrolls it. */
@@ -112,7 +114,7 @@ const click = (id: string) => {
 <template>
     <div class="map" :class="{ still }">
         <div ref="box" class="scroll" @pointerdown="grab" @pointermove="drag">
-            <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'">
+            <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'">
                 <path :d="shapes.scenery.land" class="wild" fill-rule="evenodd" />
                 <path
                     v-for="a in areas" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area', a.type, { center: a.center, owned: centers[a.id], target: targets?.includes(a.id) }]"
@@ -124,7 +126,8 @@ const click = (id: string) => {
                     <template v-for="id in [...(targets ?? []), ...(selected ? [selected] : [])]" :key="id">
                         <path :d="shapeOf(id).path" class="ring under" /><path :d="shapeOf(id).path" :class="['ring', { chosen: id === selected }]" />
                     </template>
-                    <template v-if="!still">
+                    <text v-for="(at, id) in labels ?? {}" :key="id" :class="provinces[id].type" :x="at[0]" :y="at[1]">{{ provinces[id].name }}</text>
+                    <template v-if="!still && !labels">
                         <g v-for="a in areas.filter((x) => x.center)" :key="a.id" class="dot" :transform="`translate(${mark(a)})`">
                             <path v-if="startingCenters[a.id]" :d="star" /><circle v-else r="3" />
                         </g>
@@ -140,7 +143,7 @@ const click = (id: string) => {
                 </g>
             </svg>
         </div>
-        <div v-if="!still" class="tools">
+        <div v-if="!still && !labels" class="tools">
             <button type="button" aria-label="Zoom in" :disabled="zoom === steps.at(-1)" @click="step(1)">+</button>
             <button type="button" aria-label="Zoom out" :disabled="zoom === steps[0]" @click="step(-1)">−</button>
             <p v-if="info">{{ info }}</p>

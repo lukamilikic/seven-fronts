@@ -7,15 +7,19 @@ use App\Http\Controllers\GameController;
 use App\Http\Controllers\MessageController;
 use App\Http\Controllers\RulesController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\TrustController;
 use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/rules', RulesController::class);
 
-Route::get('/demo', [DemoController::class, 'show']);
+Route::get('/demo', [TrustController::class, 'show']);
+Route::get('/demo/year', [DemoController::class, 'show']);
 Route::middleware('throttle:demo')->group(function () {
-    Route::post('/demo', [DemoController::class, 'play']);
-    Route::post('/demo/restart', [DemoController::class, 'restart']);
+    Route::post('/demo', [TrustController::class, 'choose']);
+    Route::post('/demo/restart', [TrustController::class, 'restart']);
+    Route::post('/demo/year', [DemoController::class, 'play']);
+    Route::post('/demo/year/restart', [DemoController::class, 'restart']);
 });
 Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('throttle:feedback'); // demo players have no account
 

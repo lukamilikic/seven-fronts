@@ -32,19 +32,19 @@ class DemoController extends Controller
         $state = $this->state($request);
         // The Back button or a second tab can send orders for a board that is gone.
         if ($data['turn'] !== $this->turn($state) || $this->demo->ended($state)) {
-            return redirect('/demo');
+            return redirect('/demo/year');
         }
         $output = $this->demo->play($state, $data['orders']);
         $request->session()->put('demo', $output['state']);
 
-        return redirect('/demo')->with('played', ['state' => $state, 'results' => $output['results']]);
+        return redirect('/demo/year')->with('played', ['state' => $state, 'results' => $output['results']]);
     }
 
     public function restart(Request $request): RedirectResponse
     {
         $request->session()->forget('demo');
 
-        return redirect('/demo');
+        return redirect('/demo/year');
     }
 
     private function state(Request $request): array

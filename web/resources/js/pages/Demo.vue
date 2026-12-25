@@ -25,7 +25,7 @@ const send = (url: string, data = {}) => {
     // A new board needs a fresh page. After an error the drafted orders stay.
     router.post(url, data, { preserveState: 'errors', onFinish: () => { busy.value = false; } });
 };
-const seal = () => send('/demo', { turn: props.turn, orders: JSON.parse(JSON.stringify(orders.value)) });
+const seal = () => send('/demo/year', { turn: props.turn, orders: JSON.parse(JSON.stringify(orders.value)) });
 
 const label = computed(() => `${board.season === 'spring' ? 'Spring' : 'Autumn'} ${board.year}${board.phase === 'orders' ? '' : ` ${board.phase}`}`);
 const ranked = Object.keys(powers).map((power) => ({ power, centers: Object.values(props.state.centers).filter((p) => p === power).length })).sort((a, b) => b.centers - a.centers);
@@ -55,7 +55,7 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
             <template v-if="played">
                 <div ref="outcome" class="next" tabindex="-1" role="status">
                     <p>All orders are open. The map shows what everyone wrote.</p>
-                    <Link class="button main" href="/demo">Continue</Link>
+                    <Link class="button main" href="/demo/year">Continue</Link>
                 </div>
                 <Results :results="played.results" :mine="power" />
             </template>
@@ -85,7 +85,7 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
                 <OrdersForm v-model:orders="orders" v-model:selected="selected" :state :power :ready="false" :saved="false" dirty :busy :error lesson @save="seal" />
             </template>
 
-            <p v-if="!first" class="note again"><button type="button" class="link" :disabled="busy" @click="send('/demo/restart')">Start over</button></p>
+            <p v-if="!first" class="note again"><button type="button" class="link" :disabled="busy" @click="send('/demo/year/restart')">Start over</button></p>
         </aside>
     </main>
 </template>
