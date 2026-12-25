@@ -1,0 +1,8 @@
+Package {
+    name: "resolver"
+    version: "0.1.0"
+    toolchain: "0.0.22"
+    entry: "resolver.main"
+    caps: [.Stdio]
+    test_caps: [.Fs, .Stdio]
+}

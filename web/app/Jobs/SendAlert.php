@@ -1,0 +1,138 @@
+<?php
+
+namespace App\Jobs;
+
+use App\Enums\GameStatus;
+use App\Models\Message;
+use App\Models\Phase;
+use App\Models\Seat;
+use App\Notifications\Alert;
+use App\Services\GameService;
+use App\Services\Resolver;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+use NotificationChannels\WebPush\WebPushChannel;
+
+/**
+ * One alert for one seat. Everything is decided when it is delivered, not when it is queued:
+ * who sits there, what they want to hear, and whether it is still worth saying.
+ */
+class SendAlert implements ShouldQueue
+{
+    use Queueable;
+
+    /** Reminder => hours before the deadline, latest first. */
+    public const REMINDERS = ['missing' => 1, 'hours_left' => 2, 'day_left' => 24];
+
+    /** What a player can switch off. */
+    public const CHOICES = ['started', 'day_left', 'hours_left', 'missing', 'resolved', 'message'];
+
+    /** @param string $kind 'message', 'turn', 'ended' or a reminder. $about is the message's or the phase's id. */
+    public function __construct(public string $kind, public int $seatId, public int $about)
+    {
+        // The worker empties the default queue first, so alerts never hold up a turn.
+        $this->onQueue('alerts')->afterCommit();
+    }
+
+    public function handle(GameService $games, Resolver $resolver): void
+    {
+        $seat = Seat::with('user', 'game')->findOrFail($this->seatId);
+        $user = $seat->user;
+        $alert = match ($this->kind) {
+            'message' => $this->message($seat, $resolver->map()['powers']),
+            'turn' => $this->turn($seat, $games),
+            'ended' => $this->ended($seat, $resolver->map()['powers']),
+            default => $this->reminder($seat),
+        };
+        if (! $alert) {
+            return;
+        }
+        if ($until = $user->quietUntil()) {
+            self::dispatch($this->kind, $this->seatId, $this->about)->delay($until);
+
+            return;
+        }
+
+        // Email covers having no device, an expired one, and a push service that is down.
+        $reports = rescue(fn () => app(WebPushChannel::class)->send($user, $alert), []);
+        $pushed = collect($reports)->contains(fn ($report) => $report->isSuccess());
+        if (! $pushed && $user->email_alerts && $alert->mayEmail) {
+            $user->notifyNow($alert, ['mail']);
+        }
+    }
+
+    private function message(Seat $seat, array $powers): ?Alert
+    {
+        $message = Message::with('seat', 'conversation')->findOrFail($this->about);
+        $member = $seat->memberships()->where('conversation_id', $message->conversation_id)->firstOrFail();
+        if (! $seat->user->wants('message') || $member->muted || $member->read_to >= $message->id) {
+            return null;
+        }
+        $to = $message->conversation->is_public ? ' to everyone' : ($message->conversation->members()->count() > 2 ? ' to your group' : '');
+
+        return new Alert(
+            title: $powers[$message->seat->power]['name']."$to, {$seat->game->name}",
+            body: (string) str($message->body)->limit(160),
+            url: route('games.messages', [$seat->game_id, $message->conversation_id], false),
+            tag: "conversation-{$message->conversation_id}",
+            // One email per conversation until it is read, not one per message.
+            mayEmail: ! $message->conversation->messages()->where('id', '>', $member->read_to)->where('id', '<', $message->id)->exists(),
+        );
+    }
+
+    /** One alert covers both the phase that was resolved and the one that opened with it. */
+    private function turn(Seat $seat, GameService $games): ?Alert
+    {
+        $phase = Phase::findOrFail($this->about);
+        if ($phase->resolved_at) {
+            return null;
+        }
+        $before = $seat->game->phases()->where('number', $phase->number - 1)->first();
+        $lines = array_filter([
+            $before && $seat->user->wants('resolved') ? "{$before->label()}: resolved. See what happened." : null,
+            $seat->user->wants('started') && $games->deciders($phase->state)->contains($seat->power)
+                ? "{$phase->label()}: yours are due ".$this->due($phase, $seat).'.' : null,
+        ]);
+
+        return $lines ? $this->aboutGame($seat, $seat->game->name, implode(' ', $lines)) : null;
+    }
+
+    private function ended(Seat $seat, array $powers): ?Alert
+    {
+        $body = $seat->game->status === GameStatus::Won ? "{$powers[$seat->game->winner]['name']} won the game." : 'The survivors agreed to a draw.';
+
+        return $seat->user->wants('resolved') ? $this->aboutGame($seat, "{$seat->game->name} is over", $body) : null;
+    }
+
+    private function reminder(Seat $seat): ?Alert
+    {
+        $phase = Phase::findOrFail($this->about);
+        $saved = $phase->submissions()->where('seat_id', $seat->id)->first();
+        $minutes = (int) ceil(now()->diffInMinutes($phase->deadline_at));
+        if ($phase->resolved_at || $minutes <= 0 || $saved?->ready) {
+            return null;
+        }
+        // An empty list of builds is a choice. An empty list of anything else is not.
+        $nothing = ! $saved || ($saved->orders === [] && $phase->state['phase'] !== 'builds');
+        // After quiet hours several reminders can come due together. Only the most urgent one is sent.
+        $fits = collect(self::REMINDERS)->filter(fn (int $hours, string $kind) => $minutes <= $hours * 60
+            && $seat->user->wants($kind) && ($kind !== 'missing' || $nothing))->keys()->first();
+        if ($fits !== $this->kind) {
+            return null;
+        }
+        $left = $minutes >= 90 ? round($minutes / 60).' hours' : ($minutes > 55 ? '1 hour' : "$minutes minutes");
+        $state = $nothing ? 'You have not saved anything yet.' : 'You have a draft, but it is not sealed.';
+
+        return $this->aboutGame($seat, "$left left, {$seat->game->name}", "{$phase->label()}: due {$this->due($phase, $seat)}. $state", $minutes * 60);
+    }
+
+    private function due(Phase $phase, Seat $seat): string
+    {
+        return $phase->deadline_at->copy()->timezone($seat->user->timezone)->format('D j M, H:i T');
+    }
+
+    private function aboutGame(Seat $seat, string $title, string $body, int $ttl = 86400): Alert
+    {
+        return new Alert($title, $body, route('games.show', $seat->game_id, false), "game-{$seat->game_id}", ttl: $ttl);
+    }
+}

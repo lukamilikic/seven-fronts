@@ -1,0 +1,56 @@
+# Local development. Run from Ubuntu: docker compose up -d
+# The app reads its settings from web/.env. Real environment variables here would override phpunit.xml
+# and point the tests at the development database.
+name: sealed-orders
+
+x-app: &app
+  build: docker
+  image: sealed-orders-app
+  user: "1000:1000"
+  # Libraries stay inside Docker: reading them from a Windows drive takes seconds per page.
+  volumes: [".:/srv", "vendor:/srv/web/vendor"]
+  depends_on:
+    db: { condition: service_healthy }
+
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: game
+      POSTGRES_PASSWORD: local-only
+      POSTGRES_DB: game
+    volumes:
+      - db:/var/lib/postgresql
+      - ./docker/create-testing-db.sql:/docker-entrypoint-initdb.d/testing.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "game"]
+      interval: 2s
+      retries: 30
+
+  # One-off commands: docker compose run --rm cli php artisan test
+  cli:
+    <<: *app
+    profiles: [cli]
+
+  web:
+    <<: *app
+    command: php artisan serve --host=0.0.0.0 --port=8000 --no-reload
+    environment: { PHP_CLI_SERVER_WORKERS: 4 }
+    ports: ["127.0.0.1:8000:8000"]
+
+  reverb:
+    <<: *app
+    command: php artisan reverb:start
+    ports: ["127.0.0.1:8080:8080"]
+
+  queue:
+    <<: *app
+    command: php artisan queue:work --queue=default,alerts --tries=1 --timeout=60
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+
+volumes:
+  db:
+  vendor:

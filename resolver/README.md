@@ -1,0 +1,42 @@
+# Resolver
+
+A pure function as a program: one JSON document in on standard input, one out on standard output. It implements `docs/rules.md`, never touches files or the network, and keeps no state.
+
+```sh
+./build.sh                                  # check, lint, test, then build native and WASI
+build/resolver < input.json > output.json
+```
+
+Building needs Linux or WSL, Blood 0.0.22, clang 16+ and `wasm-ld`. `build.sh` writes `build/resolver` and `build/resolver.wasm`.
+
+## Input
+
+`{ "map": ..., "state": ..., "orders": [...] }`, where `map` is `data/map.json` as it is.
+
+```json
+{
+  "year": 1939, "season": "spring", "phase": "orders",
+  "units": [{ "power": "GB", "type": "fleet", "at": "LON" }],
+  "centers": { "LON": "GB" }
+}
+```
+
+`phase` is `orders`, `retreats`, `builds` or `finished`. Between phases, pass the returned `state` back unchanged.
+
+| Action | Fields besides `power`, `at` and `action` |
+|---|---|
+| `hold` | |
+| `move` | `to`, and `convoy: true` to go by convoy |
+| `support` | `from` (the supported unit), `to` (leave out to support a hold) |
+| `convoy` | `from` (the army), `to` |
+| `retreat` | `to` |
+| `build` | `unit`: `army` or `fleet` |
+| `disband` | |
+
+## Output
+
+`{ "state": ..., "results": [...] }`. The new state already points at the next phase that needs a decision. During retreats, each entry in `state.dislodged` lists its legal `options`. After a win, `phase` is `finished` and `winner` is set.
+
+Each result repeats the `order`, adds an `outcome`, and sets `dislodged` if the unit was driven out. Outcomes: `held`, `moved`, `bounced`, `supported`, `support_cut`, `convoyed`, `convoy_failed`, `convoy_paradox`, `no_match`, `retreated`, `built`, `disbanded`, `invalid`.
+
+Exit status 2 means the input was refused, with the reason on standard error.

@@ -1,0 +1,144 @@
+<script lang="ts">
+/** Unsent text per conversation, so looking at the map or another chat does not lose it. */
+const drafts: Record<string, string> = {};
+</script>
+
+<script setup lang="ts">
+import { Link, router, useForm } from '@inertiajs/vue3';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
+import { powers } from './board.ts';
+import { when } from './time.ts';
+
+export interface Chat { id: number; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
+export interface Thread { id: number; earlier: boolean; messages: { id: number; power: string; player: string; mine: boolean; body: string; at: string }[] }
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; seats: { id: number; power: string | null; player: string; mine: boolean; alive: boolean }[] }>();
+
+const base = `/games/${props.gameId}/messages`;
+const title = (c: Chat) => (c.isPublic ? 'Everyone' : c.powers.map((p) => powers[p].name).join(', '));
+const open = computed(() => props.chats.find((c) => c.id === props.thread?.id));
+
+// ---- writing ----
+const starting = ref(false);
+const draftKey = () => `${props.gameId}-${props.thread?.id ?? 'new'}`;
+const form = useForm({ body: '', seats: [] as number[] });
+form.body = drafts[draftKey()] ?? '';
+const others = computed(() => props.seats.filter((s) => !s.mine && s.alive));
+const error = computed(() => Object.values(form.errors)[0]);
+function send() {
+    if (!form.body.trim() || form.processing) return;
+    const key = draftKey();
+    form.post(props.thread ? `/conversations/${props.thread.id}/messages` : base, {
+        preserveScroll: true, preserveState: true,
+        onSuccess: () => { form.reset(); starting.value = false; delete drafts[key]; },
+    });
+}
+watch(draftKey, (now, before) => {
+    drafts[before] = form.body;
+    form.body = drafts[now] ?? '';
+    form.clearErrors();
+});
+onUnmounted(() => { drafts[draftKey()] = form.body; });
+
+// ---- reading ----
+const box = ref<HTMLElement>();
+const newest = computed(() => props.thread?.messages.at(-1)?.id);
+function markRead() {
+    // Only what is really on screen counts as read. A hidden tab keeps its unread count.
+    if (!open.value?.unread || !newest.value || document.visibilityState !== 'visible') return;
+    router.put(`/conversations/${open.value.id}/read`, { up_to: newest.value }, { async: true, showProgress: false, preserveScroll: true, preserveState: true, only: ['chats'] });
+}
+watch([() => props.thread?.id, newest], async () => {
+    markRead();
+    await nextTick();
+    box.value?.scrollTo(0, box.value.scrollHeight);
+}, { immediate: true });
+onMounted(() => { document.addEventListener('visibilitychange', markRead); box.value?.scrollTo(0, box.value.scrollHeight); });
+onUnmounted(() => document.removeEventListener('visibilitychange', markRead));
+
+const earlier = () => router.reload({ data: { show: props.thread!.messages.length + 100 }, only: ['thread'] });
+const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.muted }, { preserveScroll: true, preserveState: true });
+</script>
+
+<template>
+    <div v-if="thread && open" class="thread">
+        <header>
+            <Link :href="base" preserve-state preserve-scroll>All messages</Link>
+            <button type="button" class="link" @click="mute(open)">{{ open.muted ? 'Unmute' : 'Mute' }}</button>
+            <h2>{{ title(open) }}</h2>
+            <p v-if="open.muted" class="note">Muted: new messages here do not alert you.</p>
+        </header>
+        <div ref="box" class="messages" tabindex="0" role="log" :aria-label="`Messages with ${title(open)}`">
+            <button v-if="thread.earlier" type="button" @click="earlier">Show earlier messages</button>
+            <article v-for="m in thread.messages" :key="m.id" :class="{ mine: m.mine }">
+                <h3><i :style="{ background: `var(--${m.power})` }" />{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
+                <p>{{ m.body }}</p>
+            </article>
+            <p v-if="!thread.messages.length" class="note">Nothing has been said here yet.</p>
+        </div>
+        <form v-if="canWrite" @submit.prevent="send">
+            <p v-if="error" class="error" role="alert">{{ error }}</p>
+            <textarea v-model="form.body" rows="3" maxlength="2000" required :aria-label="`Message to ${title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
+            <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
+            <span class="note">Messages cannot be edited or deleted.</span>
+        </form>
+        <p v-else class="note out">Your power is out of the game. You can still read.</p>
+    </div>
+
+    <div v-else class="list">
+        <ul>
+            <li v-for="c in chats" :key="c.id">
+                <Link :href="`${base}/${c.id}`" preserve-state preserve-scroll :class="{ unread: c.unread && !c.muted }">
+                    <strong><i v-for="p in c.isPublic ? [] : c.powers" :key="p" :style="{ background: `var(--${p})` }" />{{ title(c) }}</strong>
+                    <b v-if="c.unread" class="count">{{ c.unread }}<span class="hidden"> unread</span></b>
+                    <span class="note">{{ c.last ? `${powers[c.last.power].name}: ${c.last.body}` : 'Nothing has been said here yet.' }}</span>
+                    <span v-if="c.muted" class="note">Muted</span>
+                </Link>
+            </li>
+        </ul>
+        <template v-if="canWrite">
+            <button v-if="!starting" type="button" @click="starting = true">Write to other powers</button>
+            <form v-else @submit.prevent="send">
+                <fieldset>
+                    <legend>Who should read this?</legend>
+                    <label v-for="s in others" :key="s.id"><input v-model="form.seats" type="checkbox" :value="s.id" /> <i :style="{ background: `var(--${s.power})` }" />{{ powers[s.power!].name }} <span class="note">{{ s.player }}</span></label>
+                </fieldset>
+                <p v-if="error" class="error" role="alert">{{ error }}</p>
+                <textarea v-model="form.body" rows="3" maxlength="2000" required aria-label="Message" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
+                <button class="main" :disabled="form.processing || !form.seats.length || !form.body.trim()">Send</button>
+                <button type="button" @click="starting = false">Cancel</button>
+            </form>
+        </template>
+        <p v-else class="note">Your power is out of the game. You can still read.</p>
+    </div>
+</template>
+
+<style scoped>
+i { display: inline-block; width: 0.85em; height: 0.85em; margin-right: 0.35em; border-radius: 2px; vertical-align: -0.05em; }
+p { margin: 0; }
+.list, .thread > header, .thread > form, .out { padding: 0.9rem 1.1rem; }
+.list { display: grid; gap: 1rem; justify-items: start; }
+.list ul, .list form { width: 100%; }
+.list li a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 0.75rem; padding: 0.65rem 0.4rem; border-top: 1px solid var(--sea); text-decoration: none; }
+.list li a:hover { background: color-mix(in oklab, var(--sea) 40%, var(--paper)); }
+.list li strong { font-weight: 500; }
+.list li .unread strong { font-weight: 700; }
+.list li .note { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { min-width: 1.6rem; padding: 0 0.4rem; text-align: center; color: #fff; background: var(--seal); border-radius: 999px; }
+a:not(.unread) .count { background: var(--line); }
+.hidden { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+fieldset { border: 0; margin: 0 0 0.6rem; padding: 0; }
+legend { padding: 0; font-weight: 700; }
+fieldset label { padding: 0.3rem 0; }
+form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+form fieldset, form .error, textarea { width: 100%; }
+.thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.thread header { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; border-bottom: 1px solid var(--line); }
+.thread header h2, .thread header p { width: 100%; }
+.thread form { border-top: 1px solid var(--line); }
+.messages { flex: 1; min-height: 8rem; overflow-y: auto; padding: 0.5rem 0; }
+.messages > button, .messages > p { margin: 0.5rem 1.1rem; }
+article { padding: 0.5rem 1.1rem; }
+article.mine { background: color-mix(in oklab, var(--sea) 45%, var(--paper)); }
+article h3 .note { font-weight: 400; }
+article p { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>

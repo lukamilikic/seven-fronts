@@ -1,0 +1,39 @@
+/* The page is the map's own sea. Paper white is for things to read, wax red for sealing and refusals. */
+:root {
+    --ink: #17303d; --sea: #cbdde3; --deep: #b3cad2; --land: #f3f4ee; --wild: #97a5a3; --line: #6d7f84;
+    --paper: #fff; --seal: #9c2434; --pick: #f6d67a;
+    --US: #2f5f9e; --SU: #b4472f; --JP: #cc8f1f; --IT: #4b8a48; --DE: #575e67; --GB: #cd6f93; --FR: #7a5aa6;
+    color: var(--ink); background: var(--deep);
+    font: 400 1.0625rem/1.45 'Alegreya Sans', 'Segoe UI', sans-serif;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3 { margin: 0; line-height: 1.15; font-weight: 700; text-wrap: balance; }
+h1 { font-size: 1.75rem; }
+h2 { font-size: 1.3rem; }
+h3 { font-size: 1.0625rem; }
+p { margin: 0 0 0.75rem; max-width: 65ch; }
+a { color: inherit; text-underline-offset: 0.15em; }
+ul { list-style: none; margin: 0; padding: 0; }
+:focus-visible { outline: 3px solid #1c6ea4; outline-offset: 2px; }
+
+label { display: block; font-weight: 500; }
+input:not([type='checkbox'], [type='radio']), select, textarea {
+    display: block; width: 100%; min-height: 2.6rem; padding: 0.35rem 0.6rem; margin-top: 0.15rem;
+    font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px;
+}
+button, .button {
+    display: inline-block; min-height: 2.6rem; padding: 0.4rem 1rem; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer;
+    color: var(--ink); background: var(--paper); border: 1px solid var(--ink); border-radius: 4px;
+}
+button:hover:not(:disabled), .button:hover { background: var(--sea); }
+button.main { color: #fff; background: var(--ink); }
+button.main:hover:not(:disabled) { background: #24495b; }
+button.link { min-height: 0; padding: 0; border: 0; background: none; text-decoration: underline; font-weight: 500; }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.top { display: flex; align-items: center; gap: 1rem; padding: 0.6rem 1rem; }
+.top a.home { font-weight: 700; font-size: 1.2rem; text-decoration: none; margin-right: auto; }
+textarea { resize: vertical; }
+.error { color: var(--seal); font-weight: 500; }
+.note { color: #40606d; }

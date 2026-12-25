@@ -1,0 +1,204 @@
+/// Retreats, ownership, builds, the calendar, and refused input.
+namespace resolver.tests
+
+fn run(move state: resolver.State, move orders: Vec<resolver.Order>) -> resolver.Output needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, resolver.BadInput } {
+    resolver.resolve(resolver.Input { map: world()?, state, orders })?
+}
+
+/// A state in the given phase with these units (`POWER TYPE AT H; ...`) and centers (`POWER X Y; ...`).
+fn setup(season: resolver.Season, phase: resolver.Phase, units: str, centers: str) -> resolver.State {
+    let s = blank(season)
+    s.phase = phase
+    if units != "" { parse(units, mut s) }
+    for part in centers.split(";") {
+        let w = part.trim().split(" ")
+        for i in 1..w.len() { s.centers.insert(w[i].clone(), w[0].clone()) }
+    }
+    s
+}
+
+fn build(power: str, at: str, kind: resolver.Kind) -> resolver.Order {
+    let o = order(power, at, .Build, .None)
+    o.unit = .Some(kind)
+    o
+}
+
+fn standing(s: resolver.State) -> str {
+    let out = ""
+    for u in s.units {
+        if out.len() > 0 { out.push(" ") }
+        out.push("${u.power}-${u.at}")
+    }
+    out
+}
+
+/// Two units dislodged at once: FR from LOW (by RHI) and GB from SCO's neighbor NOR (by SWE).
+fn two_dislodged() -> resolver.State needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, resolver.BadInput } {
+    let r = play("DE A RHI - LOW; DE A HAM S RHI - LOW; FR F LOW H; SU A SWE - NOR; SU A FIN S SWE - NOR; GB F NOR H")?
+    assert r.state.dislodged.len() == 2
+    r.state
+}
+
+// ---- retreats ----
+
+test "8.2 legal retreats leave out occupied, contested and attacker provinces" { provide { std.sys.Host } {
+    let s = two_dislodged()?
+    assert s.dislodged[0].options == ["PAR", "CHN", "NTH"]
+    assert s.dislodged[1].options == ["MUR", "NTH", "NWS", "ARC"]
+} }
+
+test "8.2 no retreat to where the attacker came from, even by convoy" { provide { std.sys.Host } {
+    let r = play("DE A BER - HAM via; DE F BLS C BER - HAM; DE A BAV S BER - HAM; GB A HAM H")?
+    assert show(r.results) == "BER moved, BLS convoyed, BAV supported, HAM held!"
+    assert r.state.dislodged[0].options == ["LOW", "RHI", "DEN"]
+} }
+
+test "8.1 a legal retreat keeps the unit" { provide { std.sys.Host } {
+    let r = run(two_dislodged()?, [order("FR", "LOW", .Retreat, .Some("PAR")), order("GB", "NOR", .Retreat, .Some("NWS"))])?
+    assert show(r.results) == "LOW retreated, NOR retreated"
+    assert standing(r.state) == "DE-LOW DE-HAM SU-NOR SU-FIN FR-PAR GB-NWS"
+    assert r.state.dislodged.is_empty()
+    assert r.state.season == resolver.Season.Autumn && r.state.phase == resolver.Phase.Orders
+} }
+
+test "8.3 two retreats to one province destroy both" { provide { std.sys.Host } {
+    let r = run(two_dislodged()?, [order("FR", "LOW", .Retreat, .Some("NTH")), order("GB", "NOR", .Retreat, .Some("NTH"))])?
+    assert show(r.results) == "LOW disbanded, NOR disbanded"
+    assert standing(r.state) == "DE-LOW DE-HAM SU-NOR SU-FIN"
+} }
+
+test "8.4 a missing or illegal retreat disbands" { provide { std.sys.Host } {
+    let r = run(two_dislodged()?, [order("FR", "LOW", .Retreat, .Some("RHI")), order("DE", "NOR", .Retreat, .Some("NWS"))])?
+    assert show(r.results) == "NOR invalid, LOW disbanded, NOR disbanded"
+} }
+
+test "3.3 no retreat phase when nobody can retreat" { provide { std.sys.Host } {
+    let r = play("GB A AUS H; US A EIN - AUS via; US F JAV C EIN - AUS; US F SIO S EIN - AUS")?
+    assert show(r.results) == "AUS held!, EIN moved, JAV convoyed, SIO supported"
+    assert r.state.phase == resolver.Phase.Orders && r.state.season == resolver.Season.Autumn
+    assert standing(r.state) == "US-AUS US-JAV US-SIO"
+} }
+
+// ---- ownership and calendar ----
+
+test "9.1 centers change hands only after autumn" { provide { std.sys.Host } {
+    let spring = run(setup(.Spring, .Orders, "DE A BER H; DE A POL H", "DE BER"), [])?
+    assert !spring.state.centers.contains("POL")
+    let autumn = run(setup(.Autumn, .Orders, "DE A BER H; DE A POL H", "DE BER; SU MOS"), [])?
+    assert autumn.state.centers.get_view("POL") is .Some(_)
+    assert autumn.state.centers.get("POL")? == "DE"
+    assert autumn.state.centers.get("MOS")? == "SU"
+} }
+
+test "3.2 autumn with nothing to build goes to next spring" { provide { std.sys.Host } {
+    let r = run(setup(.Autumn, .Orders, "DE A BER H", "DE BER"), [])?
+    assert r.state.year == 1940 && r.state.season == resolver.Season.Spring && r.state.phase == resolver.Phase.Orders
+} }
+
+test "3.3 an owed build without a free home center is not a decision" { provide { std.sys.Host } {
+    let r = run(setup(.Autumn, .Orders, "DE A BER H", "DE BER LOW"), [])?
+    assert r.state.year == 1940
+    let open = run(setup(.Autumn, .Orders, "DE A BER H", "DE BER HAM"), [])?
+    assert open.state.phase == resolver.Phase.Builds && open.state.year == 1939
+} }
+
+test "ownership waits for autumn retreats" { provide { std.sys.Host } {
+    let s = setup(.Autumn, .Orders, "DE A BER H; DE A VIE H; FR A POL H", "DE BER VIE; FR POL")
+    let r = run(s, [order("DE", "BER", .Move, .Some("POL")), supporting("DE", "VIE", "BER", "POL")])?
+    assert r.state.phase == resolver.Phase.Retreats && r.state.centers.get("POL")? == "FR"
+    let after = run(r.state, [order("FR", "POL", .Retreat, .Some("ROM"))])?
+    assert after.state.centers.get("POL")? == "DE"
+    assert after.state.phase == resolver.Phase.Builds
+} }
+
+fn supporting(power: str, at: str, origin: str, to: str) -> resolver.Order {
+    let o = order(power, at, .Support, .Some(to.clone()))
+    o.origin = .Some(origin.clone())
+    o
+}
+
+test "11.1 eighteen centers win, seventeen do not" { provide { std.sys.Host } {
+    let most = "DE BER HAM VIE LOW POL BAL NOR PAR AQU MIL RME LON SCO LEN MOS IBE EGY"
+    let r = run(setup(.Autumn, .Orders, "DE A TRI H", most), [])?
+    assert r.state.phase == resolver.Phase.Finished
+    assert r.state.winner == Option.Some("DE")
+    let s = run(setup(.Autumn, .Orders, "DE A TUN H", most), [])?
+    assert s.state.winner is .None
+    let spring = run(setup(.Spring, .Orders, "DE A TRI H", most), [])?
+    assert spring.state.winner is .None
+} }
+
+// ---- builds ----
+
+test "10.2 builds need an owned, empty home center that fits" { provide { std.sys.Host } {
+    let s = setup(.Autumn, .Builds, "DE A BER H", "DE BER HAM VIE LOW; SU LEN")
+    let r = run(s, [
+        build("DE", "LOW", .Army), build("DE", "BER", .Army), build("DE", "VIE", .Fleet), build("DE", "LEN", .Army),
+        build("DE", "HAM", .Fleet), build("DE", "HAM", .Army), build("DE", "VIE", .Army),
+    ])?
+    assert show(r.results) == "LOW invalid, BER invalid, VIE invalid, LEN invalid, HAM built, HAM invalid, VIE built"
+    assert standing(r.state) == "DE-BER DE-HAM DE-VIE"
+    assert r.state.units[1].kind == resolver.Kind.Fleet
+    assert r.state.year == 1940 && r.state.season == resolver.Season.Spring
+} }
+
+test "10.2 a power never builds more than it is owed" { provide { std.sys.Host } {
+    let r = run(setup(.Autumn, .Builds, "DE A LOW H", "DE BER HAM"), [build("DE", "HAM", .Army), build("DE", "BER", .Army)])?
+    assert show(r.results) == "HAM built, BER invalid"
+} }
+
+test "10.2 a home center held by someone else is no use" { provide { std.sys.Host } {
+    let r = run(setup(.Autumn, .Builds, "SU A MOS H", "SU BER MOS; DE HAM VIE"), [build("DE", "BER", .Army), build("SU", "BER", .Army)])?
+    assert show(r.results) == "BER invalid, BER invalid"
+} }
+
+test "10.3 the owner picks what to disband, up to the number owed" { provide { std.sys.Host } {
+    let s = setup(.Autumn, .Builds, "DE A BER H; DE A POL H; DE A UKR H", "DE BER HAM")
+    let r = run(s, [order("DE", "BER", .Disband, .None), order("DE", "POL", .Disband, .None)])?
+    assert show(r.results) == "BER disbanded, POL invalid"
+    assert standing(r.state) == "DE-POL DE-UKR"
+} }
+
+test "10.4 default disbands take the farthest, then fleets, then alphabetical" { provide { std.sys.Host } {
+    // UKR is 2 moves from BER by land. POL and DEN are both 1 move from home.
+    let far = run(setup(.Autumn, .Builds, "DE A POL H; DE A UKR H", "DE BER"), [])?
+    assert show(far.results) == "UKR disbanded"
+    let fleet = run(setup(.Autumn, .Builds, "DE A POL H; DE F DEN H", "DE BER"), [])?
+    assert show(fleet.results) == "DEN disbanded"
+    let name = run(setup(.Autumn, .Builds, "DE A POL H; DE A DEN H", "DE BER"), [])?
+    assert show(name.results) == "DEN disbanded"
+} }
+
+test "10.4 a unit cut off from home counts as farthest" { provide { std.sys.Host } {
+    let r = run(setup(.Autumn, .Builds, "DE A VOL H; DE A AUS H", "DE BER"), [])?
+    assert show(r.results) == "AUS disbanded"
+} }
+
+test "10.5 losing the last center removes every unit" { provide { std.sys.Host } {
+    let r = run(setup(.Autumn, .Builds, "DE A POL H; DE A UKR H", "SU BER"), [])?
+    assert r.state.units.is_empty()
+} }
+
+// ---- refused input ----
+
+fn refusal(move s: resolver.State) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    try { run(s, [])?; "accepted" } catch {
+        resolver.BadInput { message } => message
+        _ => ?
+    }
+}
+
+test "impossible states are refused with a reason" { provide { std.sys.Host } {
+    assert refusal(setup(.Spring, .Orders, "DE A XXX H", ""))? == "unknown province: XXX"
+    assert refusal(setup(.Spring, .Orders, "ZZ A BER H", ""))? == "unknown power: ZZ"
+    assert refusal(setup(.Spring, .Orders, "DE A NTH H", ""))? == "unit cannot stand in NTH"
+    assert refusal(setup(.Spring, .Orders, "DE A BER H; SU A BER H", ""))? == "two units in BER"
+    assert refusal(setup(.Spring, .Orders, "", "DE BAV"))? == "not a center: BAV"
+    assert refusal(setup(.Spring, .Finished, "", "DE BER"))? == "the game is finished"
+} }
+
+test "states survive a round trip through JSON" { provide { std.sys.Host } {
+    let s = two_dislodged()?
+    let text = std.json.encode<resolver.State>(s)
+    assert std.json.encode<resolver.State>(std.json.decode<resolver.State>(text)?) == text
+} }

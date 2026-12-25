@@ -1,0 +1,41 @@
+<?php
+
+namespace App\Models;
+
+use App\Enums\GameStatus;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+
+class Game extends Model
+{
+    protected $guarded = [];
+
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean'];
+
+    /** Public games are open to every account. Private ones need a seat or, for this session, the invite link. */
+    public function visibleTo(User $user): bool
+    {
+        return $this->is_public || session("invited.{$this->id}") || $this->seats()->where('user_id', $user->id)->exists();
+    }
+
+    public function seats(): HasMany
+    {
+        return $this->hasMany(Seat::class);
+    }
+
+    public function conversations(): HasMany
+    {
+        return $this->hasMany(Conversation::class);
+    }
+
+    public function phases(): HasMany
+    {
+        return $this->hasMany(Phase::class);
+    }
+
+    public function openPhase(): HasOne
+    {
+        return $this->hasOne(Phase::class)->whereNull('resolved_at');
+    }
+}

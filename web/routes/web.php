@@ -1,0 +1,46 @@
+<?php
+
+use App\Http\Controllers\AuthController;
+use App\Http\Controllers\GameController;
+use App\Http\Controllers\MessageController;
+use App\Http\Controllers\SettingsController;
+use Illuminate\Support\Facades\Route;
+
+Route::middleware('guest')->group(function () {
+    Route::get('/login', [AuthController::class, 'show'])->defaults('mode', 'login')->name('login');
+    Route::get('/register', [AuthController::class, 'show'])->defaults('mode', 'register');
+    Route::get('/forgot-password', [AuthController::class, 'show'])->defaults('mode', 'forgot');
+    Route::get('/reset-password/{token}', [AuthController::class, 'show'])->defaults('mode', 'reset')->name('password.reset');
+
+    Route::middleware('throttle:auth')->group(function () {
+        Route::post('/login', [AuthController::class, 'login']);
+        Route::post('/register', [AuthController::class, 'register']);
+        Route::post('/forgot-password', [AuthController::class, 'sendResetLink']);
+        Route::post('/reset-password', [AuthController::class, 'resetPassword']);
+    });
+});
+
+Route::middleware('auth')->group(function () {
+    Route::get('/settings', [SettingsController::class, 'show']);
+    Route::put('/settings', [SettingsController::class, 'update']);
+    Route::post('/devices', [SettingsController::class, 'addDevice']);
+    Route::delete('/devices', [SettingsController::class, 'removeDevice']);
+    Route::post('/logout', [AuthController::class, 'logout']);
+
+    Route::get('/', [GameController::class, 'index']);
+    Route::post('/games', [GameController::class, 'store']);
+    Route::get('/join/{code}', [GameController::class, 'invite'])->name('games.invite');
+    Route::get('/games/{game}/{number?}', [GameController::class, 'show'])->whereNumber(['game', 'number'])->name('games.show');
+    Route::get('/games/{game}/messages/{conversation?}', [GameController::class, 'messages'])->scopeBindings()->name('games.messages');
+    Route::middleware('throttle:messages')->group(function () {
+        Route::post('/games/{game}/messages', [MessageController::class, 'write']);
+        Route::post('/conversations/{conversation}/messages', [MessageController::class, 'reply']);
+    });
+    Route::put('/conversations/{conversation}/read', [MessageController::class, 'read']);
+    Route::put('/conversations/{conversation}/mute', [MessageController::class, 'mute']);
+    Route::post('/games/{game}/join', [GameController::class, 'join']);
+    Route::put('/phases/{phase}/orders', [GameController::class, 'saveOrders']);
+    Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
+    Route::post('/seats/{seat}/requests', [GameController::class, 'requestSeat']);
+    Route::post('/requests/{seatRequest}/approve', [GameController::class, 'approveRequest']);
+});

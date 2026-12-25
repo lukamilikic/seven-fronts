@@ -1,0 +1,210 @@
+/// The JSON shapes, and the map turned into indexes.
+namespace resolver
+
+@derive(std.Json, Copy, Eq)
+pub enum Kind { @std.Json(rename_all: "snake_case") Army, Fleet }
+
+@derive(std.Json, Copy, Eq)
+pub enum Terrain { @std.Json(rename_all: "snake_case") Land, Coast, Sea }
+
+@derive(std.Json, Copy, Eq)
+pub enum Season { @std.Json(rename_all: "snake_case") Spring, Autumn }
+
+@derive(std.Json, Copy, Eq)
+pub enum Phase { @std.Json(rename_all: "snake_case") Orders, Retreats, Builds, Finished }
+
+@derive(std.Json, Copy, Eq)
+pub enum Action { @std.Json(rename_all: "snake_case") Hold, Move, Support, Convoy, Retreat, Build, Disband }
+
+@derive(std.Json, Copy, Eq)
+pub enum Outcome {
+    @std.Json(rename_all: "snake_case") Held,
+    Moved,
+    Bounced,
+    Supported,
+    SupportCut,
+    Convoyed,
+    ConvoyFailed,
+    ConvoyParadox,
+    /// The support or convoy did not match what the other unit was ordered to do.
+    NoMatch,
+    Retreated,
+    Built,
+    Disbanded,
+    /// The order was not possible and was ignored.
+    Invalid,
+}
+
+@derive(std.Json, Copy)
+pub struct Province {
+    @std.Json(rename: "type") pub terrain: Terrain,
+    pub center: bool = false,
+}
+
+@derive(std.Json)
+pub struct Edges { pub army: Vec<Vec<str>>, pub fleet: Vec<Vec<str>> }
+
+@derive(std.Json)
+pub struct Power { pub home: Vec<str> }
+
+@derive(std.Json)
+pub struct WorldMap {
+    @std.Json(rename: "centersToWin") pub centers_to_win: u64,
+    pub powers: Map<str, Power>,
+    pub provinces: Map<str, Province>,
+    pub edges: Edges,
+}
+
+@derive(std.Json, Eq)
+pub struct Unit {
+    pub power: str,
+    @std.Json(rename: "type") pub kind: Kind,
+    pub at: str,
+}
+
+@derive(std.Json, Eq)
+pub struct Dislodged {
+    pub power: str,
+    @std.Json(rename: "type") pub kind: Kind,
+    pub at: str,
+    @std.Json(rename: "attackedFrom") pub attacked_from: str,
+    /// Legal retreats, for the interface. Always recomputed, never trusted as input.
+    @std.Json(default: true) pub options: Vec<str>,
+}
+
+@derive(std.Json)
+pub struct State {
+    pub year: u64,
+    pub season: Season,
+    pub phase: Phase,
+    pub units: Vec<Unit>,
+    /// Center to owner. Neutral centers are left out.
+    pub centers: Map<str, str>,
+    @std.Json(default: true) pub dislodged: Vec<Dislodged>,
+    /// Provinces left empty by a standoff this phase.
+    @std.Json(default: true) pub contested: Vec<str>,
+    pub winner: Option<str>,
+}
+
+/// `at` is the ordered unit's province. A support or convoy names the helped unit's province in
+/// `from`; a support to hold has no `to`. A build names the new unit's type in `unit`.
+@derive(std.Json)
+pub struct Order {
+    pub power: str,
+    pub at: str,
+    pub action: Action,
+    @std.Json(rename: "from") pub origin: Option<str>,
+    pub to: Option<str>,
+    pub convoy: bool = false,
+    pub unit: Option<Kind>,
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub order: Order,
+    pub outcome: Outcome,
+    pub dislodged: bool = false,
+}
+
+@derive(std.Json)
+pub struct Input { pub map: WorldMap, pub state: State, pub orders: Vec<Order> }
+
+@derive(std.Json)
+pub struct Output { pub state: State, pub results: Vec<Report> }
+
+pub struct BadInput { pub message: str }
+
+pub struct Board {
+    pub ids: Vec<str>,
+    pub terrain: Vec<Terrain>,
+    pub center: Vec<bool>,
+    pub army: Vec<Vec<u64>>,
+    pub fleet: Vec<Vec<u64>>,
+    pub powers: Vec<str>,
+    pub home: Vec<Vec<u64>>,
+    pub centers_to_win: u64,
+}
+
+pub fn Board.find(b: Board, id: str) -> Option<u64> { b.ids.find_index { x => x == id } }
+
+pub fn Board.power(b: Board, id: str) -> Option<u64> { b.powers.find_index { x => x == id } }
+
+pub fn Board.links(b: Board, kind: Kind, at: u64) -> [u64] {
+    match kind { .Army => b.army[at].view_of(), .Fleet => b.fleet[at].view_of() }
+}
+
+pub fn Board.linked(b: Board, kind: Kind, x: u64, y: u64) -> bool {
+    std.slice.any(b.links(kind, x), { n => n == y })
+}
+
+pub fn Board.can_stand(b: Board, kind: Kind, at: u64) -> bool {
+    match kind { .Army => b.terrain[at] != Terrain.Sea, .Fleet => b.terrain[at] != Terrain.Land }
+}
+
+priv fn need(b: Board, id: str) -> u64 fails { BadInput } {
+    let .Some(p) = b.find(id) else { fail BadInput { message: "unknown province: $id" } }
+    p
+}
+
+priv fn link(b: Board, pairs: Vec<Vec<str>>, kind: Kind) -> Vec<Vec<u64>> fails { BadInput } {
+    let out: Vec<Vec<u64>> = []
+    for _ in 0..b.ids.len() { out.push([]) }
+    for pair in pairs {
+        if pair.len() != 2 { fail BadInput { message: "an edge needs exactly two provinces" } }
+        let x = need(b, pair[0])?
+        let y = need(b, pair[1])?
+        if !b.can_stand(kind, x) || !b.can_stand(kind, y) {
+            fail BadInput { message: "edge does not fit the terrain: ${pair[0]}-${pair[1]}" }
+        }
+        out[x].push(y)
+        out[y].push(x)
+    }
+    out
+}
+
+pub fn Board.new(m: WorldMap) -> Board fails { BadInput } {
+    let b = Board {
+        ids: m.provinces.keys(), terrain: [], center: [], army: [], fleet: [],
+        powers: m.powers.keys(), home: [], centers_to_win: m.centers_to_win,
+    }
+    for p in m.provinces.values_view() {
+        b.terrain.push(p.terrain)
+        b.center.push(p.center)
+    }
+    let army = link(b, m.edges.army, .Army)?
+    let fleet = link(b, m.edges.fleet, .Fleet)?
+    b.army = army
+    b.fleet = fleet
+    for p in m.powers.values_view() {
+        let home: Vec<u64> = []
+        for id in p.home { home.push(need(b, id)?) }
+        b.home.push(move home)
+    }
+    b
+}
+
+/// Refuses a state that no game can produce, so a caller's bug never resolves into nonsense.
+pub fn check_state(b: Board, s: State) fails { BadInput } {
+    let used: Vec<u64> = []
+    for u in s.units {
+        let at = need(b, u.at)?
+        if b.power(u.power) is .None { fail BadInput { message: "unknown power: ${u.power}" } }
+        if !b.can_stand(u.kind, at) { fail BadInput { message: "unit cannot stand in ${u.at}" } }
+        if used.contains(at) { fail BadInput { message: "two units in ${u.at}" } }
+        used.push(at)
+    }
+    for d in s.dislodged {
+        let at = need(b, d.at)?
+        need(b, d.attacked_from)?
+        if b.power(d.power) is .None { fail BadInput { message: "unknown power: ${d.power}" } }
+        if !b.can_stand(d.kind, at) { fail BadInput { message: "unit cannot stand in ${d.at}" } }
+    }
+    for id in s.contested { need(b, id)? }
+    for id in s.centers.keys_view() {
+        if !b.center[need(b, id)?] { fail BadInput { message: "not a center: $id" } }
+    }
+    for id in s.centers.values_view() {
+        if b.power(id) is .None { fail BadInput { message: "unknown power: $id" } }
+    }
+    if s.phase == Phase.Finished { fail BadInput { message: "the game is finished" } }
+}

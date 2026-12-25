@@ -1,0 +1,356 @@
+/// Runs one phase and works out the next one. Section numbers refer to docs/rules.md.
+namespace resolver
+
+pub fn resolve(input: Input) -> Output fails { BadInput } {
+    let b = Board.new(input.map)?
+    check_state(b, input.state)?
+    let s = input.state.clone()
+    let results = match s.phase {
+        .Orders => run_orders(b, mut s, input.orders)
+        .Retreats => run_retreats(b, mut s, input.orders)
+        _ => run_builds(b, mut s, input.orders)
+    }
+    advance(b, mut s)
+    Output { state: s, results }
+}
+
+priv fn report(o: Order, outcome: Outcome) -> Report {
+    Report { order: o.clone(), outcome }
+}
+
+/// The order a unit follows when it has none.
+priv fn plain(power: str, at: str, action: Action) -> Order {
+    Order { power: power.clone(), at: at.clone(), action, origin: .None, to: .None, unit: .None }
+}
+
+priv fn place(b: Board, id: Option<str>) -> Option<u64> {
+    match id { .Some(x) => b.find(x), .None => .None }
+}
+
+// ---- orders ----
+
+/// The legal meaning of an order, or `.None` if the unit cannot do that (4.3, 4.5, 7.1, 7.2).
+priv fn legal(b: Board, units: Vec<Unit>, i: u64, o: Order) -> Option<resolver.adjudicate.Act> {
+    let u = units[i]
+    let .Some(at) = b.find(u.at) else { return .None }
+    let to = place(b, o.to)
+    let from = place(b, o.origin)
+    match o.action {
+        .Hold => .Some(.Hold)
+        .Move => {
+            let .Some(t) = to else { return .None }
+            let ok = if o.convoy {
+                u.kind == Kind.Army && t != at
+                    && b.terrain[at] == Terrain.Coast && b.terrain[t] == Terrain.Coast
+            } else {
+                b.linked(u.kind, at, t)
+            }
+            if ok { .Some(.Move { to: t, convoy: o.convoy }) } else { .None }
+        }
+        .Support => {
+            let .Some(f) = from else { return .None }
+            if f == at || !units.any({ x => b.find(x.at) == Option.Some(f) }) { return .None }
+            if o.to is .None {
+                return if b.linked(u.kind, at, f) { .Some(.SupportHold { target: f }) } else { .None }
+            }
+            let .Some(t) = to else { return .None }
+            if t != f && b.linked(u.kind, at, t) { .Some(.SupportMove { from: f, to: t }) } else { .None }
+        }
+        .Convoy => {
+            let .Some(f) = from else { return .None }
+            let .Some(t) = to else { return .None }
+            let army = units.any { x => x.kind == Kind.Army && b.find(x.at) == Option.Some(f) }
+            if army && u.kind == Kind.Fleet && b.terrain[at] == Terrain.Sea {
+                .Some(.Convoy { from: f, to: t })
+            } else { .None }
+        }
+        _ => .None
+    }
+}
+
+priv fn run_orders(b: Board, mut s: State, orders: Vec<Order>) -> Vec<Report> {
+    let n = s.units.len()
+    let results: Vec<Report> = []
+    // The first order for each unit counts. Orders for units the power does not have are refused.
+    let given: Vec<Option<u64>> = Vec.filled(n, Option<u64>.None)
+    for k in 0..orders.len() {
+        let o = orders[k]
+        match s.units.find_index({ u => u.at == o.at && u.power == o.power }) {
+            .Some(i) if given[i] is .None => given[i] = .Some(k)
+            _ => results.push(report(o, .Invalid))
+        }
+    }
+
+    let pieces: Vec<resolver.adjudicate.Piece> = []
+    let valid: Vec<bool> = []
+    for i in 0..n {
+        let act = match given[i] {
+            .Some(k) => legal(b, s.units, i, orders[k])
+            .None => Option<resolver.adjudicate.Act>.Some(.Hold)
+        }
+        valid.push(act.is_some())
+        pieces.push(resolver.adjudicate.Piece {
+            power: b.power(s.units[i].power) ?? 0,
+            at: b.find(s.units[i].at) ?? 0,
+            act: act ?? .Hold,
+        })
+    }
+    let v = resolver.adjudicate.adjudicate(pieces.clone(), b.fleet.clone())
+
+    let units: Vec<Unit> = []
+    let taken: Vec<u64> = []
+    for i in 0..n {
+        let me = pieces[i]
+        let attacker = arrival(pieces, v, me.at)
+        let beaten = !v.moved[i] && attacker is .Some(_)
+        let order = match given[i] {
+            .Some(k) => orders[k].clone()
+            .None => plain(s.units[i].power, s.units[i].at, .Hold)
+        }
+        let r = Report { order, outcome: outcome_of(pieces, v, i, valid[i]), dislodged: beaten }
+        results.push(r)
+        if beaten {
+            s.dislodged.push(Dislodged {
+                power: s.units[i].power.clone(), kind: s.units[i].kind, at: s.units[i].at.clone(),
+                attacked_from: b.ids[pieces[attacker ?? 0].at].clone(), options: [],
+            })
+        } else {
+            let u = s.units[i].clone()
+            let now = me.at
+            if v.moved[i] && me.act is .Move { to, .. } { now = to }
+            u.at = b.ids[now].clone()
+            taken.push(now)
+            units.push(move u)
+        }
+    }
+    s.units = units
+    s.contested = standoffs(b, pieces, v, taken)
+    for d in mut s.dislodged { d.options = retreats(b, s.units, s.contested, d) }
+    results
+}
+
+/// The unit that moved into a province.
+priv fn arrival(pieces: Vec<resolver.adjudicate.Piece>, v: resolver.adjudicate.Verdict, at: u64) -> Option<u64> {
+    for i in 0..pieces.len() {
+        if v.moved[i] && pieces[i].act is .Move { to, .. } { if to == at { return .Some(i) } }
+    }
+    .None
+}
+
+priv fn outcome_of(pieces: Vec<resolver.adjudicate.Piece>, v: resolver.adjudicate.Verdict, i: u64, valid: bool) -> Outcome {
+    if !valid { return .Invalid }
+    let matched = pieces.any { x => resolver.adjudicate.matches(pieces[i].act, x) }
+    match pieces[i].act {
+        .Hold => .Held
+        .Move { .. } => if v.moved[i] { .Moved } else if v.paradox[i] { .ConvoyParadox } else if !v.routed[i] { .ConvoyFailed } else { .Bounced }
+        .Convoy { .. } => if matched { .Convoyed } else { .NoMatch }
+        _ => if !matched { .NoMatch } else if v.cut[i] { .SupportCut } else { .Supported }
+    }
+}
+
+/// Empty provinces that somebody tried and failed to enter (5.4, 5.6, 7.4).
+priv fn standoffs(b: Board, pieces: Vec<resolver.adjudicate.Piece>, v: resolver.adjudicate.Verdict, taken: Vec<u64>) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..pieces.len() {
+        let .Move { to, .. } = pieces[i].act else { continue }
+        if v.moved[i] || !v.routed[i] || taken.contains(to) || out.contains(b.ids[to]) { continue }
+        // A unit beaten head-to-head has no effect on the province its attacker left.
+        let beaten = false
+        for j in 0..pieces.len() {
+            if v.moved[j] && resolver.adjudicate.head_to_head(pieces[i], pieces[j]) { beaten = true }
+        }
+        if !beaten { out.push(b.ids[to].clone()) }
+    }
+    out
+}
+
+// ---- retreats ----
+
+/// Section 8.2.
+priv fn retreats(b: Board, units: Vec<Unit>, contested: Vec<str>, d: Dislodged) -> Vec<str> {
+    let out: Vec<str> = []
+    let .Some(at) = b.find(d.at) else { return out }
+    for p in b.links(d.kind, at) {
+        let id = b.ids[p].clone()
+        if id == d.attacked_from || contested.contains(id) || units.any({ u => u.at == id }) { continue }
+        out.push(move id)
+    }
+    out
+}
+
+priv fn run_retreats(b: Board, mut s: State, orders: Vec<Order>) -> Vec<Report> {
+    let results: Vec<Report> = []
+    let given: Vec<Option<u64>> = Vec.filled(s.dislodged.len(), Option<u64>.None)
+    for k in 0..orders.len() {
+        let o = orders[k]
+        match s.dislodged.find_index({ d => d.at == o.at && d.power == o.power }) {
+            .Some(i) if given[i] is .None => given[i] = .Some(k)
+            _ => results.push(report(o, .Invalid))
+        }
+    }
+    let goals: Vec<Option<str>> = []
+    for i in 0..s.dislodged.len() {
+        let goal: Option<str> = .None
+        if given[i] is .Some(k) {
+            let open = retreats(b, s.units, s.contested, s.dislodged[i])
+            if orders[k].action == Action.Retreat && orders[k].to is .Some(t) {
+                if open.contains(t) { goal = .Some(t.clone()) }
+            }
+        }
+        goals.push(move goal)
+    }
+    for i in 0..goals.len() {
+        let d = s.dislodged[i]
+        let order = match given[i] { .Some(k) => orders[k].clone(), .None => plain(d.power, d.at, .Disband) }
+        if goals[i] is .Some(t) {
+            let same: u64 = 0
+            for g in goals { if g is .Some(x) { if x == t { same += 1 } } }
+            if same == 1 {
+                s.units.push(Unit { power: d.power.clone(), kind: d.kind, at: t.clone() })
+                results.push(Report { order, outcome: .Retreated })
+                continue
+            }
+        }
+        results.push(Report { order, outcome: .Disbanded })
+    }
+    results
+}
+
+// ---- builds ----
+
+priv fn owned(s: State, power: str) -> u64 {
+    let n: u64 = 0
+    for p in s.centers.values_view() { if p == power { n += 1 } }
+    n
+}
+
+priv fn fielded(s: State, power: str) -> u64 { s.units.count { u => u.power == power } }
+
+/// Home centers where a power may build: its own, still owned, empty (10.2).
+priv fn sites(b: Board, s: State, p: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in b.home[p] {
+        let id = b.ids[h].clone()
+        let mine = match s.centers.get_view(id) { .Some(o) => o == b.powers[p], .None => false }
+        if mine && !s.units.any({ u => u.at == id }) { out.push(move id) }
+    }
+    out
+}
+
+/// Moves from a unit to its nearest home center on an empty board (10.4). Unreachable counts as farthest.
+priv fn distance(b: Board, u: Unit) -> u64 {
+    let far = resolver.adjudicate.NOBODY
+    let .Some(p) = b.power(u.power) else { return far }
+    let .Some(at) = b.find(u.at) else { return far }
+    let queue: Vec<u64> = [at]
+    let steps: Vec<u64> = [0]
+    let next: u64 = 0
+    while next < queue.len() {
+        if b.home[p].contains(queue[next]) { return steps[next] }
+        for q in b.links(u.kind, queue[next]) {
+            if !queue.contains(q) { queue.push(q); steps.push(steps[next] + 1) }
+        }
+        next += 1
+    }
+    far
+}
+
+priv fn run_builds(b: Board, mut s: State, orders: Vec<Order>) -> Vec<Report> {
+    let results: Vec<Report> = []
+    for o in orders {
+        let done = false
+        if b.power(o.power) is .Some(p) {
+            let have = fielded(s, o.power)
+            let may = owned(s, o.power)
+            if o.action == Action.Build && have < may && o.unit is .Some(kind) {
+                let fits = match b.find(o.at) { .Some(at) => b.can_stand(kind, at), .None => false }
+                if fits && sites(b, s, p).contains(o.at) {
+                    s.units.push(Unit { power: o.power.clone(), kind, at: o.at.clone() })
+                    results.push(report(o, .Built))
+                    done = true
+                }
+            } else if o.action == Action.Disband && have > may {
+                if s.units.find_index({ u => u.power == o.power && u.at == o.at }) is .Some(i) {
+                    remove_unit(mut s, i)
+                    results.push(report(o, .Disbanded))
+                    done = true
+                }
+            }
+        }
+        if !done { results.push(report(o, .Invalid)) }
+    }
+    for power in b.powers {
+        while fielded(s, power) > owned(s, power) {
+            let i = first_to_go(b, s, power)
+            results.push(report(plain(power, s.units[i].at, .Disband), .Disbanded))
+            remove_unit(mut s, i)
+        }
+    }
+    results
+}
+
+priv fn remove_unit(mut s: State, i: u64) {
+    let at = s.units[i].at.clone()
+    s.units.retain { u => u.at != at }
+}
+
+/// The unit a power loses by default (10.4). The caller knows it has at least one.
+priv fn first_to_go(b: Board, s: State, power: str) -> u64 {
+    let best: Option<u64> = .None
+    for i in 0..s.units.len() {
+        let u = s.units[i]
+        if u.power != power { continue }
+        let goes = match best {
+            .None => true
+            .Some(j) => {
+                let v = s.units[j]
+                let du = distance(b, u)
+                let dv = distance(b, v)
+                if du != dv { du > dv } else if u.kind != v.kind { u.kind == Kind.Fleet } else { u.at < v.at }
+            }
+        }
+        if goes { best = .Some(i) }
+    }
+    best ?? 0
+}
+
+// ---- calendar ----
+
+/// Moves to the next phase in which somebody has a decision (3.2, 3.3).
+priv fn advance(b: Board, mut s: State) {
+    if s.phase == Phase.Orders && s.dislodged.any({ d => d.options.len() > 0 }) {
+        s.phase = .Retreats
+        return
+    }
+    s.dislodged = []
+    s.contested = []
+    if s.phase != Phase.Builds {
+        if s.season == Season.Spring {
+            s.season = .Autumn
+            s.phase = .Orders
+            return
+        }
+        for u in s.units {
+            let at = b.find(u.at) ?? 0
+            if b.center[at] { s.centers.insert(u.at.clone(), u.power.clone()) }
+        }
+        for p in b.powers {
+            if owned(s, p) >= b.centers_to_win {
+                s.winner = .Some(p.clone())
+                s.phase = .Finished
+                return
+            }
+        }
+        for p in 0..b.powers.len() {
+            let have = fielded(s, b.powers[p])
+            let may = owned(s, b.powers[p])
+            if have > may || (have < may && sites(b, s, p).len() > 0) {
+                s.phase = .Builds
+                return
+            }
+        }
+    }
+    s.year += 1
+    s.season = .Spring
+    s.phase = .Orders
+}

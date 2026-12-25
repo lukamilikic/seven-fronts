@@ -1,0 +1,368 @@
+/// Resolves one order phase (docs/rules.md sections 5 to 7). Provinces, powers and units are indexes.
+///
+/// Every unit has three yes/no questions: does its move have a route, does its move succeed, is its
+/// support cut. Each answer follows from others, so we fill in what is certain until nothing changes.
+/// What is left is a loop: circular movement (5.7) or a convoy paradox (7.5).
+namespace resolver.adjudicate
+
+@derive(Copy, Eq)
+pub enum Act {
+    Hold,
+    Move { to: u64, convoy: bool },
+    SupportHold { target: u64 },
+    SupportMove { from: u64, to: u64 },
+    Convoy { from: u64, to: u64 },
+}
+
+@derive(Copy)
+pub struct Piece { pub power: u64, pub at: u64, pub act: Act }
+
+@derive(Copy, Eq)
+enum Tri { Unknown, No, Yes }
+
+@derive(Copy)
+struct Span { lo: u64, hi: u64 }
+
+/// Three questions per unit, stored at `unit * 3 + question`.
+priv fn route(i: u64) -> u64 { i * 3 }
+priv fn win(i: u64) -> u64 { i * 3 + 1 }
+priv fn cut(i: u64) -> u64 { i * 3 + 2 }
+
+pub const NOBODY: u64 = 1_000_000
+
+struct Field {
+    pieces: Vec<Piece>,
+    /// Fleet edges between provinces, for convoy chains.
+    fleet: Vec<Vec<u64>>,
+    /// Unit standing in each province, or NOBODY.
+    occupant: Vec<u64>,
+    /// Units moving into each province.
+    into: Vec<Vec<u64>>,
+    /// Units whose support or convoy order matches this unit's order.
+    helpers: Vec<Vec<u64>>,
+}
+
+pub struct Verdict {
+    pub routed: Vec<bool>,
+    pub moved: Vec<bool>,
+    pub cut: Vec<bool>,
+    pub paradox: Vec<bool>,
+}
+
+/// Whether `helper` is ordered to support or convoy exactly what `unit` was ordered to do (4.6, 7.1).
+pub fn matches(helper: Act, unit: Piece) -> bool {
+    match helper {
+        .SupportHold { target } => target == unit.at && !is_move(unit.act),
+        .SupportMove { from, to } => from == unit.at && goes_to(unit.act, to),
+        .Convoy { from, to } => from == unit.at && unit.act == Act.Move { to, convoy: true },
+        _ => false,
+    }
+}
+
+priv fn is_move(a: Act) -> bool { a is .Move { .. } }
+
+priv fn goes_to(a: Act, p: u64) -> bool {
+    match a { .Move { to, .. } => to == p, _ => false }
+}
+
+priv fn by_convoy(a: Act) -> bool {
+    match a { .Move { convoy, .. } => convoy, _ => false }
+}
+
+priv fn is_support(a: Act) -> bool { a is .SupportHold { .. } | .SupportMove { .. } }
+
+/// Two units ordered into each other's provinces, neither by convoy (5.5).
+pub fn head_to_head(a: Piece, b: Piece) -> bool {
+    goes_to(a.act, b.at) && goes_to(b.act, a.at) && !by_convoy(a.act) && !by_convoy(b.act)
+}
+
+/// 1 plus uncut supports, leaving out supports given by `skip` (5.1, 5.9).
+priv fn strength(f: Field, known: Vec<Tri>, i: u64, skip: u64) -> Span {
+    let lo: u64 = 1
+    let hi: u64 = 1
+    for h in f.helpers[i] {
+        if !is_support(f.pieces[h].act) || f.pieces[h].power == skip { continue }
+        match known[cut(h)] {
+            .No => { lo += 1; hi += 1 }
+            .Unknown => hi += 1
+            .Yes => {}
+        }
+    }
+    Span { lo, hi }
+}
+
+priv fn beats(a: Span, b: Span) -> Tri {
+    if a.lo > b.hi { .Yes } else if a.hi <= b.lo { .No } else { .Unknown }
+}
+
+priv fn both(a: Tri, b: Tri) -> Tri {
+    if a == Tri.No || b == Tri.No { .No } else if a == Tri.Yes && b == Tri.Yes { .Yes } else { .Unknown }
+}
+
+/// Whether a unit that is not moving is dislodged.
+priv fn sunk(f: Field, known: Vec<Tri>, i: u64) -> Tri {
+    let worst = Tri.No
+    for a in f.into[f.pieces[i].at] {
+        match known[win(a)] {
+            .Yes => return .Yes
+            .Unknown => worst = .Unknown
+            .No => {}
+        }
+    }
+    worst
+}
+
+/// Whether an unbroken chain of convoying fleets links the army to its target (7.1, 7.3).
+priv fn chained(f: Field, known: Vec<Tri>, i: u64, to: u64, count_unknown: bool) -> bool {
+    let left: Vec<u64> = []
+    for h in f.helpers[i] {
+        if !(f.pieces[h].act is .Convoy { .. }) { continue }
+        let s = sunk(f, known, h)
+        if s == Tri.No || (count_unknown && s == Tri.Unknown) { left.push(f.pieces[h].at) }
+    }
+    let frontier: Vec<u64> = [f.pieces[i].at]
+    let next: u64 = 0
+    while next < frontier.len() {
+        let here = frontier[next]
+        next += 1
+        if next > 1 && f.fleet[here].contains(to) { return true }
+        for sea in left {
+            if f.fleet[here].contains(sea) && !frontier.contains(sea) { frontier.push(sea) }
+        }
+    }
+    false
+}
+
+priv fn eval_route(f: Field, known: Vec<Tri>, i: u64) -> Tri {
+    match f.pieces[i].act {
+        .Move { to, convoy: true } =>
+            if chained(f, known, i, to, false) { .Yes } else if !chained(f, known, i, to, true) { .No } else { .Unknown }
+        .Move { .. } => .Yes
+        _ => .No
+    }
+}
+
+/// Whether the move beats whoever stands in its target (5.2, 5.5, 5.9).
+priv fn eval_entry(f: Field, known: Vec<Tri>, i: u64, to: u64) -> Tri {
+    let o = f.occupant[to]
+    if o == NOBODY { return .Yes }
+    let me = f.pieces[i]
+    let them = f.pieces[o]
+    let mine = strength(f, known, i, them.power)
+    if head_to_head(me, them) {
+        return if me.power == them.power { .No } else { beats(mine, strength(f, known, o, NOBODY)) }
+    }
+    if !is_move(them.act) {
+        return if me.power == them.power { .No } else { beats(mine, strength(f, known, o, NOBODY)) }
+    }
+    let if_stays = if me.power == them.power { Tri.No } else { beats(mine, Span { lo: 1, hi: 1 }) }
+    match known[win(o)] {
+        .Yes => .Yes
+        .No => if_stays
+        .Unknown => if if_stays == Tri.Yes { .Yes } else { .Unknown }
+    }
+}
+
+/// Whether the move is stronger than every other move to the same province (5.3, 5.4, 5.6, 7.4).
+priv fn eval_rivals(f: Field, known: Vec<Tri>, i: u64, to: u64) -> Tri {
+    let mine = strength(f, known, i, NOBODY)
+    let result = Tri.Yes
+    let o = f.occupant[to]
+    for r in f.into[to] {
+        if r == i || known[route(r)] == Tri.No { continue }
+        let theirs = strength(f, known, r, NOBODY)
+        if known[route(r)] == Tri.Unknown { theirs.lo = 0 }
+        if o != NOBODY && head_to_head(f.pieces[r], f.pieces[o]) {
+            match known[win(o)] {
+                .Yes => continue
+                .Unknown => theirs.lo = 0
+                .No => {}
+            }
+        }
+        result = both(result, beats(mine, theirs))
+    }
+    result
+}
+
+priv fn eval_win(f: Field, known: Vec<Tri>, i: u64) -> Tri {
+    let .Move { to, .. } = f.pieces[i].act else { return .No }
+    both(known[route(i)], both(eval_entry(f, known, i, to), eval_rivals(f, known, i, to)))
+}
+
+/// Section 6.
+priv fn eval_cut(f: Field, known: Vec<Tri>, i: u64) -> Tri {
+    let me = f.pieces[i]
+    let aim = match me.act {
+        .SupportHold { target } => target
+        .SupportMove { to, .. } => to
+        _ => return .No
+    }
+    let worst = sunk(f, known, i)
+    for a in f.into[me.at] {
+        let them = f.pieces[a]
+        if them.power == me.power || them.at == aim { continue }
+        match known[route(a)] {
+            .Yes => return .Yes
+            .Unknown => if worst == Tri.No { worst = .Unknown }
+            .No => {}
+        }
+    }
+    worst
+}
+
+priv fn eval(f: Field, known: Vec<Tri>, d: u64) -> Tri {
+    let i = d / 3
+    match d % 3 {
+        0 => eval_route(f, known, i)
+        1 => eval_win(f, known, i)
+        _ => eval_cut(f, known, i)
+    }
+}
+
+/// Fills in every answer that is certain.
+priv fn settle(f: Field, mut known: Vec<Tri>) {
+    let changed = true
+    while changed {
+        changed = false
+        for d in 0..known.len() {
+            if known[d] != Tri.Unknown { continue }
+            let v = eval(f, known, d)
+            if v != Tri.Unknown {
+                known[d] = v
+                changed = true
+            }
+        }
+    }
+}
+
+/// The unknown answers that `d` directly depends on.
+priv fn reads(f: Field, known: Vec<Tri>, d: u64) -> Vec<u64> {
+    let i = d / 3
+    let me = f.pieces[i]
+    let out: Vec<u64> = []
+    if d % 3 == 0 {
+        for h in f.helpers[i] {
+            for a in f.into[f.pieces[h].at] { out.push(win(a)) }
+        }
+    } else if d % 3 == 2 {
+        for a in f.into[me.at] { out.push(route(a)); out.push(win(a)) }
+    } else if me.act is .Move { to, .. } {
+        for h in f.helpers[i] { out.push(cut(h)) }
+        for r in f.into[to] {
+            out.push(route(r))
+            for h in f.helpers[r] { out.push(cut(h)) }
+        }
+        let o = f.occupant[to]
+        if o != NOBODY {
+            out.push(win(o))
+            for h in f.helpers[o] { out.push(cut(h)) }
+        }
+    }
+    out.retain { x => known[x] == Tri.Unknown && x != d }
+    out
+}
+
+/// Everything unknown that `d` depends on, directly or not.
+priv fn reach(f: Field, known: Vec<Tri>, d: u64) -> Vec<u64> {
+    let seen: Vec<u64> = reads(f, known, d)
+    let next: u64 = 0
+    while next < seen.len() {
+        let more = reads(f, known, seen[next])
+        next += 1
+        for x in more { if !seen.contains(x) { seen.push(x) } }
+    }
+    seen
+}
+
+/// Breaks one loop that depends on nothing outside itself.
+priv fn break_loop(f: Field, mut known: Vec<Tri>, mut paradox: Vec<bool>) {
+    // The smallest dependency set belongs to a loop with nothing unknown outside it.
+    let members: Vec<u64> = []
+    let found = false
+    for d in 0..known.len() {
+        if known[d] != Tri.Unknown { continue }
+        let r = reach(f, known, d)
+        if !found || r.len() < members.len() { members = r; found = true }
+    }
+    let routes: Vec<u64> = []
+    for d in members { if d % 3 == 0 { routes.push(d) } }
+
+    if routes.is_empty() {
+        // Circular movement: all succeed if that is consistent (5.7).
+        for d in members {
+            if d % 3 != 1 { continue }
+            let trial = known.clone()
+            trial[d] = .Yes
+            settle(f, mut trial)
+            known[d] = if eval(f, trial, d) == Tri.Yes { .Yes } else { .No }
+            return
+        }
+    }
+
+    // Convoy paradox: keep the result only if exactly one is consistent (7.5).
+    // shortcut: tries every combination of the looped convoys, fine for the 1 to 3 seen in practice.
+    let consistent: u64 = 0
+    let answer: Vec<Tri> = []
+    for mask in 0..(1u64 << routes.len()) {
+        let trial = known.clone()
+        let guess: Vec<Tri> = []
+        for k in 0..routes.len() {
+            let v = if (mask >> k) & 1 == 1 { Tri.Yes } else { Tri.No }
+            guess.push(v)
+            trial[routes[k]] = v
+        }
+        settle(f, mut trial)
+        let ok = true
+        for k in 0..routes.len() { if eval(f, trial, routes[k]) != guess[k] { ok = false } }
+        if ok { consistent += 1; answer = guess }
+    }
+    for k in 0..routes.len() {
+        if consistent == 1 {
+            known[routes[k]] = answer[k]
+        } else {
+            known[routes[k]] = .No
+            paradox[routes[k] / 3] = true
+        }
+    }
+}
+
+/// `fleet` holds the fleet edges of every province. Orders must already be legal.
+pub fn adjudicate(move pieces: Vec<Piece>, move fleet: Vec<Vec<u64>>) -> Verdict {
+    let provinces = fleet.len()
+    let n = pieces.len()
+    let occupant = Vec.filled(provinces, NOBODY)
+    let into: Vec<Vec<u64>> = []
+    for _ in 0..provinces { into.push([]) }
+    let helpers: Vec<Vec<u64>> = []
+    for i in 0..n {
+        occupant[pieces[i].at] = i
+        if pieces[i].act is .Move { to, .. } { into[to].push(i) }
+        let mine: Vec<u64> = []
+        for h in 0..n { if h != i && matches(pieces[h].act, pieces[i]) { mine.push(h) } }
+        helpers.push(move mine)
+    }
+    let f = Field { pieces, fleet, occupant, into, helpers }
+    let known = Vec.filled(n * 3, Tri.Unknown)
+    let paradox = Vec.filled(n, false)
+    settle(f, mut known)
+    while known.contains(Tri.Unknown) {
+        break_loop(f, mut known, mut paradox)
+        settle(f, mut known)
+    }
+    let v = Verdict { routed: [], moved: [], cut: [], paradox }
+    for i in 0..n {
+        v.routed.push(known[route(i)] == Tri.Yes)
+        v.moved.push(known[win(i)] == Tri.Yes)
+        v.cut.push(known[cut(i)] == Tri.Yes)
+    }
+    v
+}
+
+test "a lone move succeeds and equal moves stand off" {
+    let edges: Vec<Vec<u64>> = [[], [], []]
+    let a = Piece { power: 0, at: 0, act: .Move { to: 2, convoy: false } }
+    let b = Piece { power: 1, at: 1, act: .Move { to: 2, convoy: false } }
+    assert adjudicate([a], edges.clone()).moved[0]
+    let v = adjudicate([a, b], edges)
+    assert !v.moved[0] && !v.moved[1]
+}

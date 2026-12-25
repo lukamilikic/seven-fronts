@@ -1,0 +1,190 @@
+# Sealed Orders: rules
+
+Working title. Map data: `data/map.json`. Section numbers are stable so tests can cite them.
+
+## 1. Goal
+
+1.1 Seven powers compete for 34 supply centers. A power that owns 18 or more after an autumn turn wins alone.
+
+1.2 Players may talk, promise and lie freely. Nothing said in chat binds anyone. Only orders count.
+
+## 2. Map
+
+2.1 A province is **land** (inland), **coast** or **sea**. Only land and coast provinces can hold a supply center.
+
+2.2 Armies stand in land and coast provinces and move along army edges. Fleets stand in sea and coast provinces and move along fleet edges. Two provinces can be linked for one type and not the other.
+
+2.3 A province holds at most one unit.
+
+2.4 A coast is one place. A fleet there may leave to any province its fleet edges allow. Egypt, Turkey, Denmark and Hamburg therefore work as canals or straits.
+
+2.5 The map is flat. The United States is at the left end and Japan is at the right end. The Soviet Union runs across the top between Europe and Japan. Nothing wraps around: no unit can leave one edge and appear on the other.
+
+## 3. Setup and calendar
+
+3.1 The game starts in spring 1939. Each power owns 3 home centers with one unit in each. The other 13 centers are neutral and empty.
+
+3.2 Each year runs in this order:
+
+1. Spring orders
+2. Spring retreats
+3. Autumn orders
+4. Autumn retreats
+5. Ownership update and victory check
+6. Builds and disbands
+
+3.3 A retreat or build phase in which nobody has a decision to make is skipped.
+
+## 4. Orders
+
+4.1 Every unit has strength 1. Each unit gets one order per order phase:
+
+| Order | Meaning |
+|---|---|
+| Hold | Stay. |
+| Move to X | Enter X along an edge of the unit's own type. |
+| Move to X by convoy | An army on a coast travels to another coast province over sea fleets. |
+| Support Y to hold | Add 1 to the defense of the unit in Y. |
+| Support Y to X | Add 1 to the move of the unit in Y to X. |
+| Convoy Y to X | A fleet in a sea province carries the army in Y to X. |
+
+4.2 Orders are secret until the phase resolves. Then all orders are revealed and resolved at once. Submission time never matters.
+
+4.3 A unit can support only into a province it could itself enter by a normal move. Convoys do not extend support.
+
+4.4 A power may support or convoy units of any other power.
+
+4.5 An impossible order counts as a hold. A unit with no order holds. Either way, the unit can be supported to hold.
+
+4.6 A support must match what the supported unit was ordered to do. "Support to hold" matches any unit that was not ordered to move. "Support Y to X" matches only a move from Y to X, by land or by convoy. A support that does not match has no effect, and the supporter counts as holding.
+
+4.7 A move travels by convoy only if its order says so. If the convoy fails, the army stays put. It never switches to a land route.
+
+## 5. Resolving moves
+
+5.1 **Attack strength** of a move is 1 plus its valid, uncut supports.
+
+5.2 **Defense strength** of a province is:
+
+- 0 if it is empty, or if its unit leaves successfully;
+- 1 if its unit was ordered to move and failed;
+- 1 plus valid, uncut hold supports if its unit was not ordered to move.
+
+5.3 A move succeeds only if its attack strength is greater than both the defense strength of the target and the strength of every other move to the same target. Otherwise the unit stays where it was.
+
+5.4 **Standoff.** If the strongest moves into a province are tied, none of them succeeds. A unit already there stays, even if the tied moves are each stronger than its defense.
+
+5.5 **Head-to-head.** If two units are ordered into each other's provinces and neither travels by convoy, they cannot swap. A move succeeds only if its attack strength beats the opposing move's attack strength, as well as meeting 5.3. If at least one of the two travels by convoy, they may swap and this rule does not apply.
+
+5.6 A unit dislodged by the unit it was fighting head-to-head has no effect on the province its attacker came from. It cannot cause a standoff there.
+
+5.7 **Circular movement.** Three or more units moving in a closed ring all succeed, unless a move in the ring loses to, or ties with, a move from outside it. Two units may form a ring when at least one goes by convoy.
+
+5.8 **Dislodgement.** A unit is dislodged when another unit successfully moves into its province and it did not leave.
+
+5.9 **Own units.** A power cannot dislodge its own unit. Such a move fails. A support given by the power that owns the defending unit does not count towards dislodging it. These supports still count when comparing the move with other moves to the same province. If the unit in the target leaves successfully, none of this applies.
+
+## 6. Cutting support
+
+6.1 A support is cut when the supporting unit is attacked, whether or not the attack succeeds, with three exceptions:
+
+- An attack by a unit of the same power never cuts support.
+- An attack from the province the support is aimed at does not cut it, unless it dislodges the supporter.
+- An army whose convoy fails (7.3, 7.5) does not cut support.
+
+6.2 A dislodged unit's support is always cut.
+
+6.3 Attacks do not stop a move, a hold or a convoy. Only dislodgement stops a convoy.
+
+## 7. Convoys
+
+7.1 An army convoys from one coast to another through one or more fleets in sea provinces. Each fleet must be ordered to convoy that exact army to that exact destination. The fleets must form an unbroken chain of fleet edges from the army's province to the destination.
+
+7.2 A fleet in a coast province cannot convoy. A fleet carries at most one army per phase. An army cannot stop on the way.
+
+7.3 A convoy fails if, after dislodged fleets are removed, no complete chain is left. Losing a spare fleet does no harm while another complete chain exists.
+
+7.4 An army whose convoy fails stays put and can be attacked there with defense strength 1. It has no effect on its destination: it cuts no support, causes no standoff and dislodges nobody.
+
+7.5 **Paradox rule.** Sometimes a convoyed army's arrival would decide whether its own convoy survives, directly or through other convoys. If that leaves the orders with no consistent result, or with more than one, every convoyed move in that loop fails as in 7.4. Everything else is then resolved normally. Ordinary circular movement (5.7) is not a paradox.
+
+## 8. Retreats
+
+8.1 A dislodged unit must retreat or disband. Its owner chooses in secret, and all retreats resolve together.
+
+8.2 A unit retreats one step along an edge of its own type to a province that:
+
+- is empty after the moves,
+- was not left empty by a standoff in the same phase, and
+- is not the province its attacker came from, even if the attacker came by convoy.
+
+8.3 If two or more units retreat to the same province, all of them disband.
+
+8.4 Retreats cannot be supported or convoyed. A unit with no legal retreat disbands, and so does one with no order or an illegal order.
+
+## 9. Ownership
+
+9.1 After autumn retreats, each center belongs to the power whose unit stands in it. An empty center keeps its previous owner. Passing through a center in spring changes nothing.
+
+## 10. Builds and disbands
+
+10.1 After the ownership update, each power compares its units with its centers.
+
+10.2 **More centers than units:** the power may build one unit per missing unit. A build goes in one of its own original home centers that it still owns and that is empty. Fleets need a coast. Unused builds are lost, but the power can build again next year if it is still short.
+
+10.3 **More units than centers:** the power must disband the difference. The owner chooses which.
+
+10.4 **Default disbands.** If the owner orders too few, units are removed one at a time in this order:
+
+1. the unit with the most moves to the nearest of its power's original home centers, whoever owns them now, counted along edges of its own type on an empty board (a unit that cannot reach any counts as farthest);
+2. on a tie, fleets before armies;
+3. on a tie, alphabetically by province code.
+
+10.5 A power with no units and no centers is eliminated. Its player can still read messages but not write any until the game ends.
+
+## 11. Ending the game
+
+11.1 **Win.** A power that owns 18 or more centers after an autumn ownership update wins.
+
+11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Only "passed" or "not passed" is shown. Vacant seats have no vote.
+
+11.3 There is no year limit.
+
+## 12. Deadlines, missed turns and replacements
+
+12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds.
+
+12.2 A phase resolves at its deadline, or as soon as every player who has a decision has marked ready. A player can unmark ready until then.
+
+12.3 Saved orders count at the deadline even if the player never marked ready. If only some units have orders, the others hold.
+
+12.4 A player **misses** an order phase by having units but no saved orders at the deadline. Missed retreats disband the unit, missed builds are waived and missed disbands follow 10.4. None of these counts as a missed order phase.
+
+12.5 After 2 missed order phases in a row, the seat is flagged for replacement. Its player keeps control until someone else takes the seat, and saving orders clears the flag.
+
+12.6 Any volunteer may ask to take a flagged seat. The host approves. The new player takes over the position as it stands and does not see the previous player's private messages.
+
+## 13. Examples
+
+Each example becomes a resolver test in step 3.
+
+| # | Orders | Result |
+|---|---|---|
+| E1 standoff | GB fleet London to North Sea. DE fleet Hamburg to North Sea. | 1 against 1. Both stay. |
+| E2 supported attack | DE army Rhineland to Low Countries, army Hamburg supports it. FR army Low Countries holds. | 2 against 1. The French army is dislodged. It cannot retreat to Rhineland. |
+| E3 cut support | As E2, and SU army Berlin to Hamburg. | The support is cut. 1 against 1, nothing moves. |
+| E4 ring | IT army Bavaria to Vienna, DE army Vienna to Berlin, SU army Berlin to Bavaria. | All three move. |
+| E5 convoy | GB army London to Norway by convoy, fleet North Sea convoys it. | The army lands in Norway. |
+| E6 broken convoy | As E5. DE fleet Hamburg to North Sea, fleet Denmark supports it. | The British fleet is dislodged and the army stays in London. |
+| E7 paradox | GB army London to Low Countries by convoy, fleet North Sea convoys it. DE fleet Hamburg to North Sea, fleet Low Countries supports it. | Two consistent results: the army lands and cuts the support that would break its convoy, or the convoy breaks and the army never lands. By 7.5 the army stays, the support stands and the British fleet is dislodged. |
+| E8 paradox | GB army London to Norway by convoy, fleet North Sea convoys it. US fleet Norway supports North Sea to hold. DE fleet Hamburg to North Sea, fleet Denmark supports it. | No consistent result: landing cuts the support that keeps the convoy alive. By 7.5 the army stays, the support stands, and 2 against 2 leaves the British fleet in place. |
+
+## 14. Interpretation notes
+
+These points have several reasonable answers. This spec picks one, so change it here first if you disagree.
+
+- **7.5** fails only the convoyed moves in the loop.
+- **4.7** makes convoys always explicit, so there is no guessing about intent.
+- **8.2** bans retreating to the attacker's origin even after a convoy.
+- **2.4** has no split coasts, which keeps orders and the interface simpler.
+- **10.2** allows builds only in original home centers.

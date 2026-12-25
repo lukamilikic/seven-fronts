@@ -1,0 +1,132 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Events\GameUpdated;
+use App\Models\Game;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use Inertia\Testing\AssertableInertia as Page;
+use Tests\GameTestCase;
+
+class PagesTest extends GameTestCase
+{
+    use RefreshDatabase;
+
+    public function test_the_lobby_lists_the_right_games(): void
+    {
+        $mine = $this->lobby(['name' => 'Mine']);
+        $this->lobby(['name' => 'Open']);
+        $this->lobby(['name' => 'Hidden', 'is_public' => false]);
+        $flagged = $this->startedGame();
+        $this->startedGame();
+        $flagged->seats()->first()->update(['flagged_at' => now()]);
+
+        $this->actingAs(User::find($mine->host_id))->get('/')->assertInertia(fn (Page $page) => $page->component('Lobby')
+            ->has('mine', 1)->where('mine.0.name', 'Mine')
+            ->has('open', 1)->where('open.0.name', 'Open')
+            ->has('vacant', 1)->where('vacant.0.id', $flagged->id));
+    }
+
+    public function test_a_game_can_be_created_and_shown(): void
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user)->post('/games', ['name' => 'New', 'is_public' => false, 'order_hours' => 72, 'adjust_hours' => 24])->assertRedirect();
+        $game = Game::firstOrFail();
+        $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->component('Game')
+            ->where('phase', null)->where('game.inviteUrl', url("/join/{$game->invite_code}")));
+    }
+
+    public function test_private_games_are_hidden_without_the_link(): void
+    {
+        $game = $this->lobby(['is_public' => false]);
+        $this->actingAs(User::factory()->create());
+        $this->get("/games/{$game->id}")->assertNotFound();
+        $this->post("/games/{$game->id}/join")->assertNotFound();
+        $this->get('/join/wrong')->assertNotFound();
+        $this->get("/join/{$game->invite_code}")->assertRedirect();
+        $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->where('game.inviteUrl', null));
+    }
+
+    public function test_a_page_never_contains_another_players_secrets(): void
+    {
+        $game = $this->startedGame();
+        $germany = $this->seat($game, 'DE')->user;
+        $france = $this->seat($game, 'FR')->user;
+        $this->actingAs($germany)->put("/phases/{$this->phase($game)->id}/orders", [
+            'orders' => [['at' => 'BER', 'action' => 'move', 'to' => 'POL', 'convoy' => false]], 'ready' => true,
+        ])->assertSessionHasNoErrors();
+        $this->put("/phases/{$this->phase($game)->id}/draw", ['agree' => true])->assertSessionHasNoErrors();
+
+        $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page
+            ->where('mine.orders.0.to', 'POL')->where('mine.ready', true)->where('mine.voted', true));
+        foreach ([$france, User::factory()->create()] as $i => $other) {
+            $response = $this->actingAs($other)->get("/games/{$game->id}");
+            $response->assertDontSee('"to":"POL"', false)->assertDontSee('"action"', false);
+            $response->assertInertia(fn (Page $page) => $i === 0
+                ? $page->where('mine.orders', null)->where('mine.voted', false)->where('mine.drawProposed', true)->where('phase.results', null)
+                : $page->where('mine', null)->where('phase.results', null)->where('game.inviteUrl', null));
+        }
+
+        $this->expire($game);
+        $this->actingAs($france)->get("/games/{$game->id}/1")->assertInertia(fn (Page $page) => $page
+            ->where('mine', null)->has('phase.results')->has('history', 2)->where('phase.label', 'Spring 1939, orders'));
+        $this->get("/games/{$game->id}/9")->assertNotFound();
+    }
+
+    public function test_a_support_to_hold_saved_by_the_form_is_understood(): void
+    {
+        $game = $this->startedGame();
+        $this->actingAs($this->seat($game, 'FR')->user)->put("/phases/{$this->phase($game)->id}/orders", [
+            'orders' => [['at' => 'PAR', 'action' => 'support', 'from' => 'AQU', 'to' => null], ['at' => 'AQU', 'action' => 'hold']], 'ready' => false,
+        ])->assertSessionHasNoErrors();
+        $results = collect($this->expire($game)->results);
+        $this->assertSame('supported', $results->first(fn ($r) => $r['order']['at'] === 'PAR')['outcome']);
+    }
+
+    public function test_a_replacement_goes_through_the_pages(): void
+    {
+        $game = $this->startedGame();
+        $seat = $game->seats()->where('user_id', '!=', $game->host_id)->first();
+        $seat->update(['flagged_at' => now()]);
+        $volunteer = User::factory()->create(['name' => 'Volunteer']);
+        $this->actingAs($volunteer)->post("/seats/{$seat->id}/requests")->assertSessionHasNoErrors();
+        $request = $seat->requests()->firstOrFail();
+        $this->post("/requests/{$request->id}/approve")->assertSessionHasErrors('game');
+
+        $other = $game->seats()->whereNotIn('user_id', [$game->host_id, $seat->user_id])->first()->user;
+        $this->actingAs($other)->get("/games/{$game->id}")->assertDontSee('Volunteer');
+        $this->actingAs(User::find($game->host_id))->get("/games/{$game->id}")->assertSee('Volunteer');
+        $this->post("/requests/{$request->id}/approve")->assertSessionHasNoErrors();
+        $this->assertSame($volunteer->id, $seat->refresh()->user_id);
+    }
+
+    public function test_outsiders_cannot_listen_to_a_private_game(): void
+    {
+        config(['broadcasting.default' => 'reverb']);
+        require base_path('routes/channels.php');
+        $game = $this->lobby(['is_public' => false]);
+        $listen = fn (User $user) => $this->actingAs($user)->post('/broadcasting/auth', ['channel_name' => "private-games.{$game->id}", 'socket_id' => '1.1']);
+        $listen(User::factory()->create())->assertForbidden();
+        $listen(User::find($game->host_id))->assertOk();
+    }
+
+    public function test_live_updates_say_nothing_secret(): void
+    {
+        $game = $this->startedGame();
+        Event::fake([GameUpdated::class]);
+        $this->holdAll($game, ['DE', 'FR'], ready: false);
+        Event::assertNotDispatched(GameUpdated::class);
+
+        $vote = fn (string $power) => $this->games->voteDraw($this->seat($game, $power)->user, $this->phase($game), true);
+        $vote('DE');
+        Event::assertDispatchedTimes(GameUpdated::class, 1);
+        $vote('FR');
+        Event::assertDispatchedTimes(GameUpdated::class, 1);
+        $this->expire($game);
+        Event::assertDispatchedTimes(GameUpdated::class, 2);
+        $this->assertSame([], (new GameUpdated($game->id))->broadcastWith());
+        $this->assertSame("private-games.{$game->id}", (string) (new GameUpdated($game->id))->broadcastOn());
+    }
+}

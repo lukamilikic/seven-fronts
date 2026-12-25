@@ -1,0 +1,266 @@
+/// Order phase tests on the real map. One case is a list of `POWER TYPE AT ORDER`:
+/// `H` holds, `- X` moves, `- X via` convoys, `S X` and `S X - Y` support, `C X - Y` convoys.
+/// The answer lists each unit's outcome; `!` marks a dislodged unit.
+namespace resolver.tests
+
+pub fn world() -> resolver.WorldMap needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    std.json.decode<resolver.WorldMap>(std.sys.Fs.read_text("../data/map.json")?)?
+}
+
+pub fn blank(season: resolver.Season) -> resolver.State {
+    resolver.State { year: 1939, season, phase: .Orders, units: [], centers: Map.new(), dislodged: [], contested: [], winner: .None }
+}
+
+pub fn order(power: str, at: str, action: resolver.Action, to: Option<str>) -> resolver.Order {
+    resolver.Order { power: power.clone(), at: at.clone(), action, origin: .None, to: to.clone(), unit: .None }
+}
+
+/// Reads a case into units and orders.
+pub fn parse(text: str, mut s: resolver.State) -> Vec<resolver.Order> {
+    let orders: Vec<resolver.Order> = []
+    for part in text.split(";") {
+        let w = part.trim().split(" ")
+        let kind = if w[1] == "A" { resolver.Kind.Army } else { resolver.Kind.Fleet }
+        s.units.push(resolver.Unit { power: w[0].clone(), kind, at: w[2].clone() })
+        let o = order(w[0], w[2], .Hold, .None)
+        if w[3] == "-" {
+            o.action = .Move
+            o.to = .Some(w[4].clone())
+            o.convoy = w.len() > 5
+        } else if w[3] != "H" {
+            o.action = if w[3] == "S" { resolver.Action.Support } else { resolver.Action.Convoy }
+            o.origin = .Some(w[4].clone())
+            if w.len() > 5 { o.to = .Some(w[6].clone()) }
+        }
+        orders.push(move o)
+    }
+    orders
+}
+
+pub fn show(r: Vec<resolver.Report>) -> str {
+    let out = ""
+    for x in r {
+        if out.len() > 0 { out.push(", ") }
+        out.push(x.order.at)
+        out.push(" ")
+        out.push(std.json.encode<resolver.Outcome>(x.outcome).replace("\"", ""))
+        if x.dislodged { out.push("!") }
+    }
+    out
+}
+
+pub fn play(text: str) -> resolver.Output needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, resolver.BadInput } {
+    let state = blank(.Spring)
+    let orders = parse(text, mut state)
+    resolver.resolve(resolver.Input { map: world()?, state, orders })?
+}
+
+fn outcomes(text: str) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed, std.json.Bad, resolver.BadInput } {
+    show(play(text)?.results)
+}
+
+// ---- the examples in docs/rules.md section 13 ----
+
+test "E1 standoff" { provide { std.sys.Host } {
+    let r = play("GB F LON - NTH; DE F HAM - NTH")?
+    assert show(r.results) == "LON bounced, HAM bounced"
+} }
+
+test "E2 supported attack" { provide { std.sys.Host } {
+    let r = play("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW H")?
+    assert show(r.results) == "RHI moved, HAM supported, LOW held!"
+    assert r.state.phase == resolver.Phase.Retreats
+    assert r.state.dislodged[0].options == ["PAR"]
+} }
+
+test "E3 cut support" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW H; SU A BER - HAM")?
+        == "RHI bounced, HAM support_cut, LOW held, BER bounced"
+} }
+
+test "E4 ring" { provide { std.sys.Host } {
+    assert outcomes("IT A BAV - VIE; DE A VIE - BER; SU A BER - BAV")? == "BAV moved, VIE moved, BER moved"
+} }
+
+test "E5 convoy" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - NOR via; GB F NTH C LON - NOR")? == "LON moved, NTH convoyed"
+} }
+
+test "E6 broken convoy" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - NOR via; GB F NTH C LON - NOR; DE F HAM - NTH; DE F DEN S HAM - NTH")?
+        == "LON convoy_failed, NTH convoyed!, HAM moved, DEN supported"
+} }
+
+test "E7 paradox with two answers" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; DE F HAM - NTH; DE F LOW S HAM - NTH")?
+        == "LON convoy_paradox, NTH convoyed!, HAM moved, LOW supported"
+} }
+
+test "E8 paradox with no answer" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - NOR via; GB F NTH C LON - NOR; US F NOR S NTH; DE F HAM - NTH; DE F DEN S HAM - NTH")?
+        == "LON convoy_paradox, NTH convoyed, NOR supported, HAM bounced, DEN supported"
+} }
+
+// ---- standoffs and strength ----
+
+test "5.2 a support to hold saves the defender" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW H; FR A PAR S LOW")?
+        == "RHI bounced, HAM supported, LOW held, PAR supported"
+} }
+
+test "5.4 two equal attacks leave the defender in place" { provide { std.sys.Host } {
+    assert outcomes("IT A BAV - VIE; IT A BER S BAV - VIE; SU A POL - VIE; SU A ROM S POL - VIE; DE A VIE H")?
+        == "BAV bounced, BER supported, POL bounced, ROM supported, VIE held"
+} }
+
+test "5.5 equal units cannot swap" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - POL; SU A POL - BER")? == "BER bounced, POL bounced"
+} }
+
+test "5.6 a unit beaten head-to-head has no effect behind its attacker" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - POL; DE A VIE S BER - POL; SU A POL - BER; FR A HAM - BER")?
+        == "BER moved, VIE supported, POL bounced!, HAM moved"
+} }
+
+test "a unit dislodged from elsewhere still causes a standoff" { provide { std.sys.Host } {
+    let r = play("DE A BER - POL; DE A VIE S BER - POL; SU A POL - LEN; FR F FIN - LEN")?
+    assert show(r.results) == "BER moved, VIE supported, POL bounced!, FIN bounced"
+    assert r.state.contested == ["LEN"]
+    assert !r.state.dislodged[0].options.contains("LEN")
+} }
+
+test "a column moves together or stops together" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - POL; DE A POL - UKR; DE A UKR - VOL")? == "BER moved, POL moved, UKR moved"
+    assert outcomes("DE A BER - POL; DE A POL - UKR; DE A UKR - VOL; SU A VOL H")?
+        == "BER bounced, POL bounced, UKR bounced, VOL held"
+} }
+
+test "5.9 a power never dislodges its own unit" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - POL; DE A VIE S BER - POL; DE A POL H")? == "BER bounced, VIE supported, POL held"
+    assert outcomes("DE A BER - POL; DE A VIE S BER - POL; DE A POL - BER")? == "BER bounced, VIE supported, POL bounced"
+} }
+
+test "5.9 support against your own unit does not dislodge it" { provide { std.sys.Host } {
+    assert outcomes("IT A BAV - VIE; DE A BER S BAV - VIE; DE A VIE H")? == "BAV bounced, BER supported, VIE held"
+} }
+
+test "5.9 that support still counts against other movers" { provide { std.sys.Host } {
+    assert outcomes("IT A BAV - VIE; SU A POL S BAV - VIE; DE A BER S BAV - VIE; DE A VIE H; FR A ROM - VIE; FR A BAL S ROM - VIE")?
+        == "BAV moved, POL supported, BER supported, VIE held!, ROM bounced, BAL supported"
+} }
+
+// ---- circular movement ----
+
+test "5.7 an outside tie stops the ring" { provide { std.sys.Host } {
+    assert outcomes("IT A BAV - VIE; DE A VIE - BER; SU A BER - BAV; FR A RHI - BAV")?
+        == "BAV bounced, VIE bounced, BER bounced, RHI bounced"
+} }
+
+test "5.7 a supported ring beats an outside move" { provide { std.sys.Host } {
+    assert outcomes("IT A BAV - VIE; DE A VIE - BER; SU A BER - BAV; FR A RHI - BAV; SU A HAM S BER - BAV")?
+        == "BAV moved, VIE moved, BER moved, RHI bounced, HAM supported"
+} }
+
+test "5.7 two units swap when one goes by convoy" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - HAM via; DE F BLS C BER - HAM; GB A HAM - BER")? == "BER moved, BLS convoyed, HAM moved"
+    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; FR A LOW - LON via; FR F CHN C LOW - LON")?
+        == "LON moved, NTH convoyed, LOW moved, CHN convoyed"
+} }
+
+// ---- support ----
+
+test "6.1 your own attack does not cut your support" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW H; DE A BER - HAM")?
+        == "RHI moved, HAM supported, LOW held!, BER bounced"
+} }
+
+test "6.1 the attacked unit cannot cut support against itself" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW - HAM")? == "RHI moved, HAM supported, LOW bounced!"
+} }
+
+test "6.1 unless it dislodges the supporter" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW - HAM; FR A BER S LOW - HAM; GB F NTH - LOW")?
+        == "RHI bounced, HAM support_cut!, LOW moved, BER supported, NTH bounced"
+} }
+
+test "4.6 a support must match the order" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI H; DE A HAM S RHI - LOW")? == "RHI held, HAM no_match"
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI")? == "RHI moved, HAM no_match"
+} }
+
+test "4.3 a unit supports only where it could go" { provide { std.sys.Host } {
+    assert outcomes("DE A RHI - LOW; DE A BER S RHI - LOW")? == "RHI moved, BER invalid"
+    assert outcomes("DE A RHI - BAV; DE F HAM S RHI - BAV")? == "RHI moved, HAM invalid"
+} }
+
+// ---- convoys ----
+
+test "7.1 a convoy needs an unbroken chain" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - IBE via; GB F CHN C LON - IBE; FR F NEA C LON - IBE")?
+        == "LON moved, CHN convoyed, NEA convoyed"
+    assert outcomes("GB A LON - IBE via; GB F CHN C LON - IBE; FR F NEA H")? == "LON convoy_failed, CHN convoyed, NEA held"
+} }
+
+test "7.2 a fleet on a coast cannot convoy" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - LOW via; GB F SCO C LON - LOW")? == "LON convoy_failed, SCO invalid"
+} }
+
+test "7.3 a spare route keeps the convoy alive" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; GB F CHN C LON - LOW; DE F HAM - NTH; DE F DEN S HAM - NTH")?
+        == "LON moved, NTH convoyed!, CHN convoyed, HAM moved, DEN supported"
+} }
+
+test "7.4 a failed convoy causes no standoff" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - NOR via; GB F NTH C LON - NOR; DE F HAM - NTH; DE F DEN S HAM - NTH; SU A SWE - NOR")?
+        == "LON convoy_failed, NTH convoyed!, HAM moved, DEN supported, SWE moved"
+} }
+
+test "4.7 a failed convoy never becomes a land move" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - HAM via")? == "BER convoy_failed"
+} }
+
+test "a convoyed attack cuts support even when it bounces" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; FR A LOW S PAR - RHI; FR A PAR - RHI; DE A RHI H")?
+        == "LON bounced, NTH convoyed, LOW support_cut, PAR bounced, RHI held"
+} }
+
+test "6.3 an attack that fails does not stop a convoy" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - NOR via; GB F NTH C LON - NOR; DE F HAM - NTH")? == "LON moved, NTH convoyed, HAM bounced"
+} }
+
+test "7.5 a paradox through two convoys fails both" { provide { std.sys.Host } {
+    assert outcomes("GB A NOR - LON via; GB F NTH C NOR - LON; FR A PAR - LOW via; FR F CHN C PAR - LOW; DE F HAM - NTH; DE F LOW S HAM - NTH; IT F NEA - CHN; IT F LON S NEA - CHN")?
+        == "NOR convoy_paradox, NTH convoyed!, PAR convoy_paradox, CHN convoyed!, HAM moved, LOW supported, NEA moved, LON supported"
+} }
+
+test "7.5 a paradox leaves unrelated convoys alone" { provide { std.sys.Host } {
+    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; DE F HAM - NTH; DE F LOW S HAM - NTH; IT A TUN - PRO via; IT F WME C TUN - PRO")?
+        == "LON convoy_paradox, NTH convoyed!, HAM moved, LOW supported, TUN moved, WME convoyed"
+} }
+
+// ---- orders that cannot be followed ----
+
+test "4.5 impossible orders hold" { provide { std.sys.Host } {
+    assert outcomes("DE A BER - LON; DE A HAM - NTH; GB F LON - XXX; GB F SCO - LON via")?
+        == "BER invalid, HAM invalid, LON invalid, SCO invalid"
+    assert outcomes("DE A RHI - LOW; DE A HAM S RHI - LOW; FR A LOW - MOS; FR A PAR S LOW")?
+        == "RHI bounced, HAM supported, LOW invalid, PAR supported"
+} }
+
+test "only the owner's first order counts" { provide { std.sys.Host } {
+    let state = blank(.Spring)
+    let orders = parse("GB F LON - NTH", mut state)
+    orders.push(order("DE", "LON", .Move, .Some("CHN")))
+    orders.push(order("GB", "LON", .Move, .Some("CHN")))
+    orders.push(order("GB", "PAR", .Hold, .None))
+    let r = resolver.resolve(resolver.Input { map: world()?, state, orders })?
+    assert show(r.results) == "LON invalid, LON invalid, PAR invalid, LON moved"
+    assert r.state.units[0].at == "NTH"
+} }
+
+test "4.5 a unit without an order holds" { provide { std.sys.Host } {
+    let state = blank(.Spring)
+    parse("GB F LON H", mut state)
+    let r = resolver.resolve(resolver.Input { map: world()?, state, orders: [] })?
+    assert show(r.results) == "LON held"
+} }

@@ -1,0 +1,123 @@
+// What a player may order, worked out from the map. The server's resolver has the final say:
+// this only keeps the menus and highlights to orders that can make sense.
+import data from '../../../data/map.json' with { type: 'json' };
+
+export type Kind = 'army' | 'fleet';
+export interface Unit { power: string; type: Kind; at: string }
+export interface Dislodged extends Unit { attackedFrom: string; options: string[] }
+export interface State {
+    year: number; season: string; phase: 'orders' | 'retreats' | 'builds' | 'finished';
+    units: Unit[]; centers: Record<string, string>; dislodged?: Dislodged[]; winner?: string | null;
+}
+/** While drafting, `to` is undefined until chosen. For a support, null means "to hold". */
+export interface Order {
+    at: string; action: 'hold' | 'move' | 'support' | 'convoy' | 'retreat' | 'disband' | 'build';
+    from?: string | null; to?: string | null; convoy?: boolean | null; unit?: Kind | null;
+}
+export interface Report { order: Order & { power: string }; outcome: string; dislodged?: boolean }
+
+interface Province { name: string; type: 'land' | 'coast' | 'sea'; center?: boolean }
+export const provinces = data.provinces as Record<string, Province>;
+export const powers = data.powers as unknown as Record<string, { name: string; home: string[]; units: [Kind, string][] }>;
+
+const links = { army: new Map<string, string[]>(), fleet: new Map<string, string[]>() };
+for (const kind of ['army', 'fleet'] as const)
+    for (const [a, b] of data.edges[kind])
+        for (const [p, q] of [[a, b], [b, a]]) links[kind].set(p, [...(links[kind].get(p) ?? []), q]);
+
+const byName = (a: string, b: string) => provinces[a].name.localeCompare(provinces[b].name);
+export const neighbors = (kind: Kind, at: string) => links[kind].get(at) ?? [];
+
+/** The coasts that a chain of fleets, starting from these sea provinces, can connect. */
+function coastsAlong(start: string[], units: Unit[]): string[] {
+    const fleets = new Set(units.filter((u) => provinces[u.at].type === 'sea').map((u) => u.at));
+    const seas = new Set(start.filter((p) => fleets.has(p)));
+    const coasts = new Set<string>();
+    for (const sea of seas)
+        for (const next of neighbors('fleet', sea))
+            if (fleets.has(next)) seas.add(next);
+            else if (provinces[next].type === 'coast') coasts.add(next);
+    return [...coasts].sort(byName);
+}
+
+export interface Options {
+    move: string[];
+    convoyTo: string[];
+    /** Unit to help -> where to. null means "to hold". */
+    support: Record<string, (string | null)[]>;
+    convoy: Record<string, string[]>;
+}
+
+export function optionsFor(unit: Unit, units: Unit[]): Options {
+    const move = [...neighbors(unit.type, unit.at)].sort(byName);
+    const byConvoy = (u: Unit) =>
+        u.type === 'army' && provinces[u.at].type === 'coast' ? coastsAlong(neighbors('fleet', u.at), units).filter((p) => p !== u.at) : [];
+    const support: Options['support'] = {};
+    const convoy: Options['convoy'] = {};
+    const carried = unit.type === 'fleet' && provinces[unit.at].type === 'sea' ? coastsAlong([unit.at], units) : [];
+    for (const other of [...units].sort((a, b) => byName(a.at, b.at))) {
+        if (other.at === unit.at) continue;
+        const reach = new Set([...neighbors(other.type, other.at), ...byConvoy(other)]);
+        const into: (string | null)[] = move.filter((p) => reach.has(p));
+        if (move.includes(other.at)) into.unshift(null);
+        if (into.length) support[other.at] = into;
+        if (other.type === 'army' && carried.includes(other.at)) {
+            const to = carried.filter((p) => p !== other.at);
+            if (to.length) convoy[other.at] = to;
+        }
+    }
+    return { move, convoyTo: byConvoy(unit), support, convoy };
+}
+
+export function isComplete(o: Order): boolean {
+    if (o.action === 'move' || o.action === 'retreat') return !!o.to;
+    if (o.action === 'support') return !!o.from && o.to !== undefined;
+    if (o.action === 'convoy') return !!o.from && !!o.to;
+    return true;
+}
+
+/** Provinces that mean something if picked on the map next. */
+export function targets(draft: Order, options: Options): string[] {
+    if (draft.action === 'support' || draft.action === 'convoy') {
+        const table = options[draft.action];
+        if (draft.from && !isComplete(draft)) return table[draft.from]?.map((p) => p ?? draft.from!) ?? [];
+        return Object.keys(table);
+    }
+    return [...new Set([...options.move, ...options.convoyTo])];
+}
+
+export function choose(draft: Order, province: string, options: Options): Order {
+    if (!targets(draft, options).includes(province)) return draft;
+    if (draft.action === 'support' || draft.action === 'convoy')
+        return draft.from && !isComplete(draft)
+            ? { ...draft, to: province === draft.from ? null : province }
+            : { at: draft.at, action: draft.action, from: province };
+    return { at: draft.at, action: 'move', to: province, convoy: !options.move.includes(province) };
+}
+
+/** What a power may do in a build phase. `owed` is negative when it must disband. */
+export function builds(state: State, power: string) {
+    const owed = Object.values(state.centers).filter((p) => p === power).length - state.units.filter((u) => u.power === power).length;
+    const sites = powers[power].home.filter((h) => state.centers[h] === power && !state.units.some((u) => u.at === h));
+    return { owed, sites, most: Math.min(owed, sites.length) };
+}
+
+const name = (id?: string | null) => (id ? provinces[id].name : '?');
+export function describe(o: Order): string {
+    switch (o.action) {
+        case 'move': return `move to ${name(o.to)}${o.convoy ? ' by convoy' : ''}`;
+        case 'support': return o.to ? `support ${name(o.from)} to ${name(o.to)}` : `support ${name(o.from)} to hold`;
+        case 'convoy': return `convoy ${name(o.from)} to ${name(o.to)}`;
+        case 'retreat': return `retreat to ${name(o.to)}`;
+        case 'build': return `build ${o.unit === 'army' ? 'an army' : 'a fleet'}`;
+        default: return o.action;
+    }
+}
+
+const outcomes: Record<string, string> = {
+    held: 'held', moved: 'moved', bounced: 'blocked', supported: 'support given', support_cut: 'support cut', convoyed: 'convoy sailed',
+    convoy_failed: 'convoy failed', convoy_paradox: 'convoy failed (paradox)', no_match: 'did not match an order', retreated: 'retreated',
+    built: 'built', disbanded: 'disbanded', invalid: 'not possible',
+};
+export const outcomeText = (r: Report) => (outcomes[r.outcome] ?? r.outcome) + (r.dislodged ? ', then driven out' : '');
+export const failed = (r: Report) => ['bounced', 'support_cut', 'convoy_failed', 'convoy_paradox', 'no_match', 'invalid'].includes(r.outcome);

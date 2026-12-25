@@ -1,0 +1,25 @@
+/// Reads one JSON document from standard input and writes the resolved one to standard output.
+/// Exit status 2 means the input was refused; the reason is on standard error.
+namespace resolver
+
+pub fn main() -> u8 needs { std.sys.Stdio } {
+    let bytes = std.bytes.Bytes.new()
+    try {
+        while std.sys.Stdio.read_in(mut bytes)? > 0 {}
+        let input = std.json.decode<Input>(bytes.to_str()?)?
+        let out = std.json.encode<Output>(resolve(input)?)
+        out.push("\n")
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        BadInput { message } => refuse(message)
+        std.json.Bad { field, expected, .. } => refuse("bad JSON: expected $expected at ${field ?? "the top level"}")
+        std.Malformed { .. } => refuse("input is not UTF-8")
+        std.sys.IoError { .. } => refuse("cannot read or write")
+    }
+}
+
+priv fn refuse(why: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("resolver: $why")
+    2
+}
