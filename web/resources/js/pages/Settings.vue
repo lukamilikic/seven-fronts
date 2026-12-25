@@ -2,6 +2,7 @@
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { onMounted, ref } from 'vue';
 import { current, subscribe, supported } from '../push.ts';
+import { sound } from '../sound.ts';
 import TopBar from '../TopBar.vue';
 
 const props = defineProps<{ alerts: string[]; emailAlerts: boolean; quietFrom: string | null; quietTo: string | null; email: string; pushKey: string | null }>();
@@ -71,6 +72,11 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
             <p v-else>This browser cannot show notifications. On an iPhone or iPad, use Share, then Add to Home Screen, and open the game from there.</p>
             <p v-if="problem || page.props.errors.endpoint" class="error" role="alert">{{ problem || page.props.errors.endpoint }}</p>
         </section>
+
+        <fieldset>
+            <legend>Sound on this device</legend>
+            <label><input v-model="sound" type="checkbox" />Play a typewriter sound when I press a button</label>
+        </fieldset>
 
         <form @submit.prevent="submit">
             <fieldset>
