@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\DemoController;
 use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\MessageController;
@@ -10,6 +11,12 @@ use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/rules', RulesController::class);
+
+Route::get('/demo', [DemoController::class, 'show']);
+Route::middleware('throttle:demo')->group(function () {
+    Route::post('/demo', [DemoController::class, 'play']);
+    Route::post('/demo/restart', [DemoController::class, 'restart']);
+});
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->defaults('mode', 'login')->name('login');

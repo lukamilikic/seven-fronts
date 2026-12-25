@@ -26,6 +26,7 @@ const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map
         <div class="front">
         <h1>{{ page.props.appName }}</h1>
         <p>Seven powers, one map. Promise what you like, then write your orders in secret. They all open at the same moment. <a href="/rules" target="_blank">Read the rules</a></p>
+        <Link v-if="mode === 'login' || mode === 'register'" class="button demo" href="/demo">Play a demo, no account needed</Link>
         <form class="pad" @submit.prevent="submit">
             <h2 v-if="mode !== 'login'">{{ text.title }}</h2>
             <p v-if="page.props.status" role="status"><strong>{{ page.props.status }}</strong></p>
@@ -59,7 +60,9 @@ main { --focus: var(--pencil); position: relative; display: grid; align-items: c
 main::before { content: ''; position: absolute; z-index: 1; inset: 0; background: linear-gradient(90deg, var(--deep) 30%, transparent 64%); }
 .front { position: relative; z-index: 2; width: min(100%, 25rem); color: #fff; }
 h1 { font-size: clamp(3rem, 9vw, 4.1rem); line-height: 0.98; letter-spacing: -0.02em; }
-.front > p { margin: 1.1rem 0 1.7rem; font-size: 1.1rem; }
+.front > p { margin: 1.1rem 0 1.4rem; font-size: 1.1rem; }
+.demo { margin-bottom: 1.4rem; color: #fff; border-color: #fff; }
+.demo:hover { color: var(--ink); background: #fff; }
 form { --focus: #1c6ea4; display: grid; gap: 0.95rem; padding: 1.8rem 1.5rem 1.5rem; color: var(--ink); }
 form p { margin: 0; }
 .go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }

@@ -79,12 +79,19 @@ class GameService
 
     private function start(Game $game): void
     {
-        $map = $this->resolver->map();
-        $powers = array_keys($map['powers']);
+        $powers = array_keys($this->resolver->map()['powers']);
         foreach ($game->seats()->get()->shuffle()->values() as $i => $seat) {
             $seat->update(['power' => $powers[$i]]);
         }
+        $game->update(['status' => GameStatus::Active]);
+        $this->messenger->between($game, $game->seats()->pluck('id'));
+        $this->openPhase($game, $this->opening());
+    }
 
+    /** The board before the first turn. */
+    public function opening(): array
+    {
+        $map = $this->resolver->map();
         $units = [];
         $centers = [];
         foreach ($map['powers'] as $power => $setup) {
@@ -95,12 +102,11 @@ class GameService
                 $centers[$center] = $power;
             }
         }
-        $game->update(['status' => GameStatus::Active]);
-        $this->messenger->between($game, $game->seats()->pluck('id'));
-        $this->openPhase($game, [
+
+        return [
             'year' => $map['startYear'], 'season' => 'spring', 'phase' => 'orders',
             'units' => $units, 'centers' => $centers,
-        ]);
+        ];
     }
 
     // ---- playing ----
