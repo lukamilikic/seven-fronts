@@ -35,7 +35,7 @@ Before players sign up on a real server:
 
 - Serve the site over HTTPS. Browsers allow push only there and on localhost, and iPhones only after the site is added to the Home Screen.
 - Set `VAPID_SUBJECT` to your real address (Apple checks it), and never change the two VAPID keys afterwards: every device would have to sign up again.
-- Set `OWNER_ID` to the number of your own account. It alone can open `/feedback`, where players' feedback is listed.
+- Set `OWNER_ID` to the number of your own account. It alone sees what players sent on `/feedback`.
 - Set up real mail (`MAIL_*`) and `APP_URL`, which the links in emails use.
 - Run the worker with `queue:work --queue=default,alerts`. Without `alerts`, nobody is told anything.
 - PHP needs the `bcmath` extension. Composer refuses to install without it.

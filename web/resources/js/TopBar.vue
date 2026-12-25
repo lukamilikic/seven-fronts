@@ -22,6 +22,8 @@ async function signOut() {
             <Link v-if="page.component !== 'Lobby'" href="/" class="wide">Games</Link>
             <!-- A new tab, so orders that are not saved yet are not lost. -->
             <a v-if="page.component !== 'Rules'" href="/rules" target="_blank">Rules</a>
+            <!-- No room for this on a phone, where the end of the games list has it. -->
+            <a v-if="page.component !== 'Feedback'" href="/feedback" target="_blank" class="wide">Feedback</a>
             <Link v-if="page.component !== 'Settings'" href="/settings">Settings</Link>
             <span class="wide name">{{ page.props.user.name }}</span>
             <!-- On a phone there is only room for this on the settings page. -->

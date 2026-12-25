@@ -24,7 +24,6 @@ class SettingsController extends Controller
             'quietFrom' => $user->quiet_from,
             'quietTo' => $user->quiet_to,
             'email' => $user->email,
-            'owner' => $user->isOwner(),
             'pushKey' => config('webpush.vapid.public_key'),
         ]);
     }

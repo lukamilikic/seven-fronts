@@ -100,6 +100,7 @@ const status = (g: Row) => {
             <p v-else>{{ list.empty }}</p>
             <button v-if="list.more" type="button" class="light more" @click="showMore(list.name, list.rows.length)">Show more</button>
         </section>
+        <p class="feedback"><Link href="/feedback">Send feedback</Link></p>
     </main>
 </template>
 
@@ -108,6 +109,8 @@ main { --focus: var(--pencil); width: min(100% - 2.8rem, 72rem); margin: 1.75rem
 .head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
 .head h1 { font-size: clamp(1.75rem, 4vw, 2.3rem); }
 .light { background: var(--paper); border-color: var(--paper); }
+/* Wider screens have it in the top bar. */
+.feedback { display: none; margin-top: 2.6rem; }
 .more { margin-top: 1.25rem; }
 .learn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.5rem; margin-top: 1.2rem; padding: 1.4rem 1.6rem 1.1rem; color: var(--ink); }
 .learn p { margin: 0; }
@@ -145,6 +148,7 @@ fieldset label { font-weight: 400; padding: 0.35rem 0; }
     .time { padding: 1rem 1.2rem 0 0; }
 }
 @media (max-width: 40rem) {
+    .feedback { display: block; }
     form { grid-template-columns: minmax(0, 1fr); }
     li { grid-template-columns: minmax(0, 1fr); }
     .what { padding-right: 1.2rem; }

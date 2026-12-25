@@ -22,12 +22,11 @@ class FeedbackTest extends TestCase
         $this->post('/feedback', ['body' => 'More maps', 'user_id' => $owner->id])->assertSessionHasNoErrors();
         $this->assertSame([$player->id], Feedback::pluck('user_id')->all());
 
-        $this->get('/feedback')->assertNotFound(); // nobody is the owner until OWNER_ID is set
+        $form = fn (Page $page) => $page->component('Feedback')->where('rows', null);
+        $this->get('/feedback')->assertInertia($form); // nobody is the owner until OWNER_ID is set
         config(['game.owner_id' => $owner->id]);
-        $this->get('/feedback')->assertNotFound();
-        $this->get('/settings')->assertInertia(fn (Page $page) => $page->where('owner', false));
-        $this->actingAs($owner)->get('/settings')->assertInertia(fn (Page $page) => $page->where('owner', true));
-        $this->get('/feedback')->assertInertia(fn (Page $page) => $page->component('Feedback')
+        $this->get('/feedback')->assertInertia($form)->assertDontSee('More maps');
+        $this->actingAs($owner)->get('/feedback')->assertInertia(fn (Page $page) => $page->component('Feedback')
             ->has('rows', 1)->where('rows.0.player', $player->name)->where('rows.0.body', 'More maps')->where('more', false));
     }
 

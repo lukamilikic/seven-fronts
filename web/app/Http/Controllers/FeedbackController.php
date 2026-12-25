@@ -12,7 +12,9 @@ class FeedbackController extends Controller
 {
     public function index(Request $request): Response
     {
-        abort_unless($request->user()->isOwner(), 404);
+        if (! $request->user()->isOwner()) {
+            return Inertia::render('Feedback', ['rows' => null, 'more' => false]);
+        }
         $show = max(50, $request->integer('show'));
         $feedback = Feedback::with('user')->latest('id')->limit($show + 1)->get();
 
