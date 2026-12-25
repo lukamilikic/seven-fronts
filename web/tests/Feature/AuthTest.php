@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Page;
 use Tests\GameTestCase;
 
 class AuthTest extends GameTestCase
@@ -54,7 +55,8 @@ class AuthTest extends GameTestCase
             return $token = $mail->token;
         });
         $reset = ['token' => $token, 'email' => $user->email, 'password' => 'brand new one', 'password_confirmation' => 'brand new one'];
-        $this->get("/reset-password/$token?email={$user->email}")->assertOk();
+        $this->get("/reset-password/$token?email={$user->email}")->assertInertia(fn (Page $page) => $page->component('Auth')
+            ->where('mode', 'reset')->where('token', $token)->where('email', $user->email));
         $this->post('/reset-password', $reset)->assertRedirect('/login');
         $this->post('/reset-password', $reset)->assertSessionHasErrors('email');
         $this->post('/login', ['email' => $user->email, 'password' => 'brand new one'])->assertRedirect('/');

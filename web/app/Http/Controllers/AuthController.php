@@ -16,9 +16,10 @@ use Inertia\Response;
 
 class AuthController extends Controller
 {
-    public function show(string $mode, Request $request, ?string $token = null): Response
+    public function show(Request $request): Response
     {
-        return Inertia::render('Auth', ['mode' => $mode, 'token' => $token, 'email' => (string) $request->query('email')]);
+        // Read by name: as arguments they arrive by position, and the token comes before the mode.
+        return Inertia::render('Auth', ['mode' => $request->route('mode'), 'token' => $request->route('token'), 'email' => (string) $request->query('email')]);
     }
 
     public function register(Request $request): RedirectResponse
@@ -69,7 +70,7 @@ class AuthController extends Controller
         Password::sendResetLink(['email' => Str::lower($data['email'])]);
 
         // The same answer either way, so nobody can test which addresses have accounts.
-        return back()->with('status', 'If that address has an account, a reset link is on its way.');
+        return back()->with('status', 'If that address has an account, a reset link is on its way. It may land in your spam folder.');
     }
 
     public function resetPassword(Request $request): RedirectResponse
