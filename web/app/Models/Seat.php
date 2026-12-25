@@ -26,9 +26,4 @@ class Seat extends Model
     {
         return $this->hasMany(Member::class);
     }
-
-    public function requests(): HasMany
-    {
-        return $this->hasMany(SeatRequest::class);
-    }
 }

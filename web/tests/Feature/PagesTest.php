@@ -102,19 +102,18 @@ class PagesTest extends GameTestCase
 
     public function test_a_replacement_goes_through_the_pages(): void
     {
-        $game = $this->startedGame();
-        $seat = $game->seats()->where('user_id', '!=', $game->host_id)->first();
-        $seat->update(['flagged_at' => now()]);
-        $volunteer = User::factory()->create(['name' => 'Volunteer']);
-        $this->actingAs($volunteer)->post("/seats/{$seat->id}/requests")->assertSessionHasNoErrors();
-        $request = $seat->requests()->firstOrFail();
-        $this->post("/requests/{$request->id}/approve")->assertSessionHasErrors('game');
-
-        $other = $game->seats()->whereNotIn('user_id', [$game->host_id, $seat->user_id])->first()->user;
-        $this->actingAs($other)->get("/games/{$game->id}")->assertDontSee('Volunteer');
-        $this->actingAs(User::find($game->host_id))->get("/games/{$game->id}")->assertSee('Volunteer');
-        $this->post("/requests/{$request->id}/approve")->assertSessionHasNoErrors();
-        $this->assertSame($volunteer->id, $seat->refresh()->user_id);
+        foreach ([true, false] as $public) {
+            $game = $this->startedGame(['is_public' => $public]);
+            $seat = $this->seat($game, 'FR');
+            $seat->update(['flagged_at' => now()]);
+            $this->actingAs($volunteer = User::factory()->create());
+            if (! $public) {
+                $this->post("/seats/{$seat->id}/take")->assertNotFound();
+                $this->get("/join/{$game->invite_code}")->assertRedirect();
+            }
+            $this->post("/seats/{$seat->id}/take")->assertSessionHasNoErrors();
+            $this->assertSame($volunteer->id, $seat->refresh()->user_id);
+        }
     }
 
     public function test_outsiders_cannot_listen_to_a_private_game(): void

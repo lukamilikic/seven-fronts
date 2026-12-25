@@ -29,11 +29,11 @@ abstract class GameTestCase extends TestCase
         ]);
     }
 
-    protected function startedGame(): Game
+    protected function startedGame(array $settings = []): Game
     {
-        $game = $this->lobby();
+        $game = $this->lobby($settings);
         foreach (User::factory()->count(6)->create() as $user) {
-            $this->games->join($user, $game);
+            $this->games->join($user, $game, $game->invite_code);
         }
 
         return $game->refresh();

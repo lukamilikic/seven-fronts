@@ -7,7 +7,6 @@ use App\Models\Conversation;
 use App\Models\Game;
 use App\Models\Phase;
 use App\Models\Seat;
-use App\Models\SeatRequest;
 use App\Services\GameService;
 use App\Services\Messenger;
 use Illuminate\Database\Eloquent\Builder;
@@ -61,7 +60,7 @@ class GameController extends Controller
                 'power' => $seat->power,
                 'decides' => $deciders->contains($seat->power),
                 'sealed' => $sealed->contains($seat->id),
-                'waiting' => $game->seats->whereIn('power', $deciders)->whereNotIn('id', $sealed)->count(),
+                'waiting' => $this->games->awaited($game, $open->state)->whereNotIn('id', $sealed)->count(),
             ] : null,
         ];
     }
@@ -101,13 +100,12 @@ class GameController extends Controller
     private function page(Request $request, Game $game, ?int $number, array $chat = ['chatting' => false, 'thread' => null]): Response
     {
         abort_unless($game->visibleTo($request->user()), 404);
-        $game->load(['seats' => fn ($q) => $q->orderBy('id'), 'seats.user', 'seats.requests.user']);
+        $game->load(['seats' => fn ($q) => $q->orderBy('id'), 'seats.user']);
         $phases = $game->phases()->orderBy('number')->get();
         $phase = $number === null ? $phases->last() : $phases->firstWhere('number', $number);
         abort_if($number !== null && ! $phase, 404);
         $user = $request->user();
         $seat = $game->seats->firstWhere('user_id', $user->id);
-        $isHost = $game->host_id === $user->id;
 
         return Inertia::render('Game', [
             'game' => [
@@ -117,7 +115,6 @@ class GameController extends Controller
                 'orderHours' => $game->order_hours,
                 'adjustHours' => $game->adjust_hours,
                 'winner' => $game->winner,
-                'isHost' => $isHost,
                 'inviteUrl' => $seat ? route('games.invite', $game->invite_code) : null,
             ],
             'seats' => $game->seats->map(fn (Seat $s) => [
@@ -127,8 +124,6 @@ class GameController extends Controller
                 'mine' => $s->id === $seat?->id,
                 'open' => $s->flagged_at !== null,
                 'alive' => $phases->last()?->fields((string) $s->power) ?? true,
-                'asked' => $s->requests->contains('user_id', $user->id),
-                'requests' => $isHost ? $s->requests->map(fn (SeatRequest $r) => ['id' => $r->id, 'player' => $r->user->name]) : [],
             ]),
             'phase' => $phase ? [
                 'id' => $phase->id,
@@ -187,17 +182,10 @@ class GameController extends Controller
         return back();
     }
 
-    public function requestSeat(Request $request, Seat $seat): RedirectResponse
+    public function takeSeat(Request $request, Seat $seat): RedirectResponse
     {
         abort_unless($seat->game->visibleTo($request->user()), 404);
-        $this->games->requestSeat($request->user(), $seat);
-
-        return back();
-    }
-
-    public function approveRequest(Request $request, SeatRequest $seatRequest): RedirectResponse
-    {
-        $this->games->approveRequest($request->user(), $seatRequest);
+        $this->games->takeSeat($request->user(), $seat);
 
         return back();
     }

@@ -112,8 +112,7 @@ class MessageTest extends GameTestCase
         $id = Message::firstOrFail()->conversation_id;
 
         $seat->update(['flagged_at' => now()]);
-        $request = $this->games->requestSeat($new = User::factory()->create(), $seat);
-        $this->games->approveRequest(User::find($game->host_id), $request);
+        $this->games->takeSeat($new = User::factory()->create(), $seat);
 
         $chats = $this->chats($game, $seat->power);
         $this->assertSame(['old public'], array_column(array_column($chats, 'last'), 'body'));

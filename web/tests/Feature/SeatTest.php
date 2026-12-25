@@ -6,6 +6,7 @@ use App\Enums\GameStatus;
 use App\Models\Game;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Inertia\Testing\AssertableInertia as Page;
 use Tests\GameTestCase;
 
 /** Missed turns, replacements and draw votes. */
@@ -14,9 +15,9 @@ class SeatTest extends GameTestCase
     use RefreshDatabase;
 
     /** France has missed two order phases in a row. Nobody else has. */
-    private function flagged(): Game
+    private function flagged(array $settings = []): Game
     {
-        $game = $this->startedGame();
+        $game = $this->startedGame($settings);
         foreach ([1, 2] as $_) {
             $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
             $this->expire($game);
@@ -50,37 +51,80 @@ class SeatTest extends GameTestCase
         $this->assertSame(1, $this->seat($game, 'DE')->missed_phases);
     }
 
-    public function test_the_host_approves_a_replacement(): void
+    public function test_the_first_volunteer_takes_an_open_seat(): void
     {
         $game = $this->flagged();
         $seat = $this->seat($game, 'FR');
         $quitter = $seat->user;
-        $host = User::find($game->host_id);
         $volunteer = User::factory()->create();
-        $rival = User::factory()->create();
 
-        $this->assertRefused('not open', fn () => $this->games->requestSeat($volunteer, $this->seat($game, 'DE')));
-        $this->assertRefused('already in this game', fn () => $this->games->requestSeat($this->seat($game, 'DE')->user, $seat));
-        $request = $this->games->requestSeat($volunteer, $seat);
-        $late = $this->games->requestSeat($rival, $seat);
-        $this->assertRefused('Only the host', fn () => $this->games->approveRequest($volunteer, $request));
+        $this->assertRefused('not open', fn () => $this->games->takeSeat($volunteer, $this->seat($game, 'DE')));
+        $this->assertRefused('already in this game', fn () => $this->games->takeSeat($this->seat($game, 'DE')->user, $seat));
+        $late = $seat->fresh();
+        $this->games->takeSeat($volunteer, $seat);
+        $this->assertRefused('not open', fn () => $this->games->takeSeat(User::factory()->create(), $late));
 
-        $this->games->approveRequest($host, $request);
         $seat->refresh();
         $this->assertSame($volunteer->id, $seat->user_id);
         $this->assertNull($seat->flagged_at);
+        $this->assertSame(0, $seat->missed_phases);
         $this->assertTrue($seat->taken_at->isAfter($game->created_at));
-        $this->assertRefused('', fn () => $this->games->approveRequest($host, $late));
         $this->assertRefused('not in this game', fn () => $this->games->saveOrders($quitter, $this->phase($game), [], false));
         $this->holdAll($game, ['FR'], ready: false);
+    }
+
+    public function test_a_host_who_quits_can_be_replaced(): void
+    {
+        $game = $this->startedGame();
+        $seat = $game->seats()->where('user_id', $game->host_id)->firstOrFail();
+        foreach ([1, 2] as $_) {
+            $this->expire($game);
+        }
+        $this->games->takeSeat($volunteer = User::factory()->create(), $seat);
+        $this->assertSame($volunteer->id, $seat->refresh()->user_id);
     }
 
     public function test_the_player_can_return_before_being_replaced(): void
     {
         $game = $this->flagged();
-        $request = $this->games->requestSeat(User::factory()->create(), $this->seat($game, 'FR'));
         $this->holdAll($game, ['FR'], ready: false);
-        $this->assertRefused('', fn () => $this->games->approveRequest(User::find($game->host_id), $request));
+        $this->assertRefused('not open', fn () => $this->games->takeSeat(User::factory()->create(), $this->seat($game, 'FR')));
+    }
+
+    public function test_a_public_game_does_not_wait_for_an_open_seat(): void
+    {
+        $game = $this->flagged();
+        $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE']);
+        $this->assertSame(3, $this->phase($game)->number);
+        $this->actingAs($this->seat($game, 'DE')->user)->get('/')->assertInertia(fn (Page $page) => $page->where('mine.0.mine.waiting', 1));
+        $this->holdAll($game, ['GB']);
+        $this->assertSame(4, $this->phase($game)->number);
+
+        // Someone who takes the seat, or comes back to it, is waited for again.
+        $this->games->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
+        $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
+        $this->assertSame(4, $this->phase($game)->number);
+        $this->holdAll($game, ['FR']);
+        $this->assertSame(5, $this->phase($game)->number);
+    }
+
+    public function test_a_private_game_waits_for_an_open_seat(): void
+    {
+        $game = $this->flagged(['is_public' => false]);
+        $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
+        $this->assertSame(3, $this->phase($game)->number);
+        $this->actingAs($this->seat($game, 'DE')->user)->get('/')->assertInertia(fn (Page $page) => $page->where('mine.0.mine.waiting', 1));
+        $this->expire($game);
+        $this->assertSame(4, $this->phase($game)->number);
+    }
+
+    public function test_a_phase_only_open_seats_decide_runs_to_its_deadline(): void
+    {
+        $game = $this->position('builds', ['FR army PAR'], ['PAR' => 'FR', 'AQU' => 'FR']);
+        $this->seat($game, 'FR')->update(['flagged_at' => now()]);
+        $this->assertFalse($this->games->resolve($this->phase($game)->id));
+        $this->expire($game);
+        $this->assertSame('orders', $this->phase($game)->state['phase']);
     }
 
     public function test_a_unanimous_vote_draws_the_game(): void

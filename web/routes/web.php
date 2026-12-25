@@ -46,6 +46,5 @@ Route::middleware('auth')->group(function () {
     Route::post('/games/{game}/join', [GameController::class, 'join']);
     Route::put('/phases/{phase}/orders', [GameController::class, 'saveOrders']);
     Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
-    Route::post('/seats/{seat}/requests', [GameController::class, 'requestSeat']);
-    Route::post('/requests/{seatRequest}/approve', [GameController::class, 'approveRequest']);
+    Route::post('/seats/{seat}/take', [GameController::class, 'takeSeat']);
 });

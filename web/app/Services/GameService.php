@@ -9,7 +9,6 @@ use App\Jobs\SendAlert;
 use App\Models\Game;
 use App\Models\Phase;
 use App\Models\Seat;
-use App\Models\SeatRequest;
 use App\Models\User;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -120,7 +119,7 @@ class GameService
         ])->validate()['orders'] ?? [];
     }
 
-    /** Replaces the player's orders for the phase. Resolves early once everyone is ready (12.2). */
+    /** Replaces the player's orders for the phase. Resolves early once everyone awaited is ready (12.2). */
     public function saveOrders(User $user, Phase $phase, array $orders, bool $ready): void
     {
         $this->locked($phase->game_id, function (Game $game) use ($user, $phase, $orders, $ready) {
@@ -135,7 +134,6 @@ class GameService
             if ($clean !== [] && $kind === 'orders') {
                 $returned = $seat->flagged_at !== null;
                 $seat->update(['missed_phases' => 0, 'flagged_at' => null]); // 12.5
-                $seat->requests()->delete();
                 if ($returned) {
                     GameUpdated::dispatch($game->id);
                 }
@@ -230,31 +228,16 @@ class GameService
 
     // ---- replacements (12.6) ----
 
-    public function requestSeat(User $user, Seat $seat): SeatRequest
+    /** The first volunteer gets the seat. A private game is only visible to people with its invite link. */
+    public function takeSeat(User $user, Seat $seat): void
     {
-        return $this->locked($seat->game_id, function (Game $game) use ($user, $seat) {
+        $this->locked($seat->game_id, function (Game $game) use ($user, $seat) {
             $seat->refresh();
             $this->require($game->status === GameStatus::Active && $seat->flagged_at, 'This seat is not open.');
             $this->require(! $game->seats()->where('user_id', $user->id)->exists(), 'You are already in this game.');
 
-            GameUpdated::dispatch($game->id);
-
-            return $seat->requests()->firstOrCreate(['user_id' => $user->id]);
-        });
-    }
-
-    public function approveRequest(User $host, SeatRequest $request): void
-    {
-        $this->locked($request->seat->game_id, function (Game $game) use ($host, $request) {
-            $seat = $request->seat()->firstOrFail();
-            $this->require($game->host_id === $host->id, 'Only the host can approve this.');
-            $this->require($game->status === GameStatus::Active && $seat->flagged_at, 'This seat is not open.');
-            $this->require($seat->requests()->whereKey($request->id)->exists(), 'This request is gone.');
-            $this->require(! $game->seats()->where('user_id', $request->user_id)->exists(), 'This player is already in the game.');
-
-            $seat->update(['user_id' => $request->user_id, 'taken_at' => now(), 'missed_phases' => 0, 'flagged_at' => null]);
+            $seat->update(['user_id' => $user->id, 'taken_at' => now(), 'missed_phases' => 0, 'flagged_at' => null]);
             $this->messenger->handOver($seat);
-            $seat->requests()->delete();
             if ($phase = $game->openPhase()->first()) {
                 $phase->submissions()->where('seat_id', $seat->id)->delete();
                 $phase->drawVotes()->where('seat_id', $seat->id)->delete();
@@ -302,7 +285,16 @@ class GameService
         }
         $ready = $phase->submissions()->where('ready', true)->pluck('seat_id');
 
-        return ! $phase->game->seats()->whereIn('power', $this->deciders($phase->state))->whereNotIn('id', $ready)->exists();
+        return $this->awaited($phase->game, $phase->state)->whereNotIn('id', $ready)->isEmpty();
+    }
+
+    /** Seats that hold up the phase until they seal (12.2). A public game waits for open ones only if nobody else decides. */
+    public function awaited(Game $game, array $state): Collection
+    {
+        $deciding = $game->seats->whereIn('power', $this->deciders($state));
+        $active = $deciding->whereNull('flagged_at');
+
+        return $game->is_public && $active->isNotEmpty() ? $active : $deciding;
     }
 
     /** Survivors vote. A flagged seat counts as vacant (11.2). */

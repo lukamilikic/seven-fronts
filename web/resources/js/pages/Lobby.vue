@@ -66,6 +66,7 @@ const status = (g: Row) => {
                 <label><input v-model="form.is_public" type="radio" :value="false" />Only people with the invite link</label>
             </fieldset>
             <p class="note">It begins when seven players have joined. Powers are dealt at random.</p>
+            <p class="note">If a player stops sending orders, their seat opens, and the first person to take it gets it. {{ form.is_public ? 'The game does not wait for an open seat.' : 'The game still waits for an open seat until each deadline.' }}</p>
             <div class="buttons">
                 <button class="main" :disabled="form.processing">Start game</button>
                 <button type="button" @click="starting = false">Cancel</button>

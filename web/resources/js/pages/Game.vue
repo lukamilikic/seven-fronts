@@ -12,9 +12,9 @@ import { left, when } from '../time.ts';
 import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 
-interface Seat { id: number; power: string | null; player: string; mine: boolean; open: boolean; alive: boolean; asked: boolean; requests: { id: number; player: string }[] }
+interface Seat { id: number; power: string | null; player: string; mine: boolean; open: boolean; alive: boolean }
 const props = defineProps<{
-    game: { id: number; name: string; status: 'lobby' | 'active' | 'won' | 'drawn'; orderHours: number; adjustHours: number; winner: string | null; isHost: boolean; inviteUrl: string | null };
+    game: { id: number; name: string; status: 'lobby' | 'active' | 'won' | 'drawn'; orderHours: number; adjustHours: number; winner: string | null; inviteUrl: string | null };
     seats: Seat[];
     phase: { id: number; number: number; label: string; state: State; results: Report[] | null; deadline: string; open: boolean } | null;
     history: { number: number; label: string }[];
@@ -57,7 +57,7 @@ function save(ready: boolean) {
 }
 
 // ---- which sheet is on top ----
-const waiting = computed(() => props.seats.reduce((sum, s) => sum + s.requests.length, 0) + (props.mine?.drawProposed && props.mine.canVote && !props.mine.voted ? 1 : 0));
+const waiting = computed(() => props.mine?.drawProposed && props.mine.canVote && !props.mine.voted ? 1 : 0);
 // Someone who is not playing has come to watch, or to take over an open seat.
 const sheet = ref<'orders' | 'powers'>(!seat.value && props.seats.some((s) => s.open) ? 'powers' : 'orders');
 function show(name: 'orders' | 'powers') {
@@ -163,9 +163,7 @@ const ended = computed(() => props.game.status === 'won' ? `${powers[props.game.
                                 </tr>
                                 <tr v-if="s.open && game.status === 'active'"><td colspan="3" class="vacant">
                                     <p>This player has stopped sending orders, so the seat is open.</p>
-                                    <button v-if="!seat && !s.asked" type="button" @click="post(`/seats/${s.id}/requests`)">Ask to take over</button>
-                                    <p v-if="s.asked">You have asked for this seat. The host decides.</p>
-                                    <button v-for="r in s.requests" :key="r.id" type="button" @click="post(`/requests/${r.id}/approve`)">Give the seat to {{ r.player }}</button>
+                                    <button v-if="!seat" type="button" @click="post(`/seats/${s.id}/take`)">Take this seat</button>
                                 </td></tr>
                             </template>
                         </tbody>

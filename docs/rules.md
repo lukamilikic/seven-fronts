@@ -154,15 +154,15 @@ Working title. Map data: `data/map.json`. Section numbers are stable so tests ca
 
 12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds.
 
-12.2 A phase resolves at its deadline, or as soon as every player who has a decision has marked ready. A player can unmark ready until then.
+12.2 A phase resolves at its deadline, or as soon as every player who has a decision has marked ready. A player can unmark ready until then. A private game waits for open seats (12.5) as well. A public game does not, unless only open seats have a decision.
 
 12.3 Saved orders count at the deadline even if the player never marked ready. If only some units have orders, the others hold.
 
 12.4 A player **misses** an order phase by having units but no saved orders at the deadline. Missed retreats disband the unit, missed builds are waived and missed disbands follow 10.4. None of these counts as a missed order phase.
 
-12.5 After 2 missed order phases in a row, the seat is flagged for replacement. Its player keeps control until someone else takes the seat, and saving orders clears the flag.
+12.5 After 2 missed order phases in a row, the seat is open. Its player keeps control until someone else takes the seat, and saving orders in an order phase closes it again.
 
-12.6 Any volunteer may ask to take a flagged seat. The host approves. The new player takes over the position as it stands and does not see the previous player's private messages.
+12.6 The first volunteer to take an open seat gets it. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages.
 
 ## 13. Examples
 
