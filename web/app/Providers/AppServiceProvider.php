@@ -21,6 +21,9 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('messages', fn (Request $request) => Limit::perMinute(20)->by($request->user()->id));
         // Anyone can play the demo, and every turn runs the resolver a few times.
         RateLimiter::for('demo', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));
-        RateLimiter::for('feedback', fn (Request $request) => Limit::perHour(10)->by($request->user()->id));
+        // People showing the demo to a group share one address, so visitors get more room.
+        RateLimiter::for('feedback', fn (Request $request) => $request->user()
+            ? Limit::perHour(10)->by($request->user()->id)
+            : Limit::perHour(30)->by($request->ip()));
     }
 }

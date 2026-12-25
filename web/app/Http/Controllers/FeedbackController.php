@@ -20,7 +20,7 @@ class FeedbackController extends Controller
 
         return Inertia::render('Feedback', [
             'rows' => $feedback->take($show)->map(fn (Feedback $f) => [
-                'id' => $f->id, 'player' => $f->user->name, 'body' => $f->body, 'at' => $f->created_at->toIso8601String(),
+                'id' => $f->id, 'player' => $f->user?->name, 'body' => $f->body, 'at' => $f->created_at->toIso8601String(),
             ]),
             'more' => $feedback->count() > $show,
         ]);
@@ -28,7 +28,7 @@ class FeedbackController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        Feedback::create($request->validate(['body' => ['required', 'string', 'max:2000']]) + ['user_id' => $request->user()->id]);
+        Feedback::create($request->validate(['body' => ['required', 'string', 'max:2000']]) + ['user_id' => $request->user()?->id]);
 
         return back();
     }

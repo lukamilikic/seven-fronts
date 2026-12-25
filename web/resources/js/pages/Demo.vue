@@ -3,6 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
+import FeedbackForm from '../FeedbackForm.vue';
 import OrdersForm from '../OrdersForm.vue';
 import Results from '../Results.vue';
 import TopBar from '../TopBar.vue';
@@ -63,6 +64,10 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
                     <Link v-if="page.props.user" class="button main" href="/">Go to your games</Link>
                     <Link v-else class="button main" href="/register">Create an account</Link>
                 </div>
+                <section>
+                    <h2>What did you think?</h2>
+                    <FeedbackForm />
+                </section>
                 <section>
                     <h2>Supply centers</h2>
                     <ol><li v-for="r in ranked" :key="r.power" :class="{ you: r.power === power }"><span><i class="swatch" :style="{ background: `var(--${r.power})` }" />{{ powers[r.power].name }}{{ r.power === power ? ' (you)' : '' }}</span>{{ r.centers }}</li></ol>

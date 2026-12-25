@@ -16,7 +16,7 @@ class FeedbackTest extends TestCase
     {
         $this->withoutVite();
         [$owner, $player] = User::factory()->count(2)->create();
-        $this->post('/feedback', ['body' => 'Hello'])->assertRedirect('/login');
+        $this->get('/feedback')->assertRedirect('/login');
         $this->actingAs($player)->post('/feedback', ['body' => ' '])->assertSessionHasErrors('body');
         $this->post('/feedback', ['body' => str_repeat('a', 2001)])->assertSessionHasErrors('body');
         $this->post('/feedback', ['body' => 'More maps', 'user_id' => $owner->id])->assertSessionHasNoErrors();
@@ -28,6 +28,19 @@ class FeedbackTest extends TestCase
         $this->get('/feedback')->assertInertia($form)->assertDontSee('More maps');
         $this->actingAs($owner)->get('/feedback')->assertInertia(fn (Page $page) => $page->component('Feedback')
             ->has('rows', 1)->where('rows.0.player', $player->name)->where('rows.0.body', 'More maps')->where('more', false));
+    }
+
+    public function test_demo_players_send_feedback_without_an_account(): void
+    {
+        $this->withoutVite();
+        $owner = User::factory()->create();
+        config(['game.owner_id' => $owner->id]);
+        for ($i = 0; $i < 30; $i++) {
+            $this->from('/demo')->post('/feedback', ['body' => 'Fun', 'user_id' => $owner->id])->assertRedirect('/demo');
+        }
+        $this->post('/feedback', ['body' => 'Fun'])->assertTooManyRequests();
+        $this->assertSame(30, Feedback::whereNull('user_id')->count());
+        $this->actingAs($owner)->get('/feedback')->assertInertia(fn (Page $page) => $page->has('rows', 30)->where('rows.0.player', null));
     }
 
     public function test_feedback_has_an_hourly_limit(): void

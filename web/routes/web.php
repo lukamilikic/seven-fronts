@@ -17,6 +17,7 @@ Route::middleware('throttle:demo')->group(function () {
     Route::post('/demo', [DemoController::class, 'play']);
     Route::post('/demo/restart', [DemoController::class, 'restart']);
 });
+Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('throttle:feedback'); // demo players have no account
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [AuthController::class, 'show'])->defaults('mode', 'login')->name('login');
@@ -38,7 +39,6 @@ Route::middleware('auth')->group(function () {
     Route::post('/devices', [SettingsController::class, 'addDevice']);
     Route::delete('/devices', [SettingsController::class, 'removeDevice']);
     Route::get('/feedback', [FeedbackController::class, 'index']);
-    Route::post('/feedback', [FeedbackController::class, 'store'])->middleware('throttle:feedback');
     Route::post('/logout', [AuthController::class, 'logout']);
 
     Route::get('/tutorial/leave', [TutorialController::class, 'leave']);
