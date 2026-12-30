@@ -65,9 +65,9 @@ class PagesTest extends GameTestCase
     {
         $user = User::factory()->create();
         $settings = ['name' => 'Test', 'is_public' => true, 'order_hours' => 48, 'adjust_hours' => 12];
-        $running = $this->games->create($user, $settings);
+        $running = $this->lobbies->create($user, $settings);
         for ($i = 0; $i < 21; $i++) {
-            $this->games->create($user, $settings)->update(['status' => GameStatus::Drawn]);
+            $this->lobbies->create($user, $settings)->update(['status' => GameStatus::Drawn]);
         }
         $this->actingAs($user)->get('/')->assertInertia(fn (Page $page) => $page
             ->has('mine.rows', 20)->where('mine.more', true)->where('mine.rows.0.id', $running->id)->where('open.more', false));

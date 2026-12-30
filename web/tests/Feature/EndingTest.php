@@ -124,27 +124,27 @@ class EndingTest extends GameTestCase
     {
         $game = $this->startedGame(['last_year' => 1946]);
         [$first, $second] = $game->seats->map->user->all();
-        $this->assertRefused('not over', fn () => $this->games->rematch($first, $game));
+        $this->assertRefused('not over', fn () => $this->lobbies->rematch($first, $game));
         $game->update(['status' => GameStatus::Drawn]);
-        $this->assertRefused('not in this game', fn () => $this->games->rematch(User::factory()->create(), $game));
+        $this->assertRefused('not in this game', fn () => $this->lobbies->rematch(User::factory()->create(), $game));
 
-        $next = $this->games->rematch($first, $game);
-        $this->assertSame($next->id, $this->games->rematch($second, $game->refresh())->id);
-        $this->assertSame($next->id, $this->games->rematch($second, $game->refresh())->id);
+        $next = $this->lobbies->rematch($first, $game);
+        $this->assertSame($next->id, $this->lobbies->rematch($second, $game->refresh())->id);
+        $this->assertSame($next->id, $this->lobbies->rematch($second, $game->refresh())->id);
         $this->assertSame([2, 1946, false], [$next->seats()->count(), $next->last_year, $next->is_public]);
     }
 
     public function test_a_guest_leaves_the_lobby_and_a_host_closes_it(): void
     {
         $game = $this->lobby();
-        $this->games->join($guest = User::factory()->create(), $game);
+        $this->lobbies->join($guest = User::factory()->create(), $game);
         $this->actingAs($guest)->post("/games/{$game->id}/leave")->assertRedirect('/');
         $this->assertSame(1, $game->seats()->count());
         $this->actingAs(User::find($game->host_id))->post("/games/{$game->id}/leave");
         $this->assertDatabaseCount('games', 0);
 
         $running = $this->startedGame();
-        $this->assertRefused('already started', fn () => $this->games->leave($this->seat($running, 'DE')->user, $running));
+        $this->assertRefused('already started', fn () => $this->lobbies->leave($this->seat($running, 'DE')->user, $running));
     }
 
     public function test_giving_up_opens_the_seat_at_once(): void
@@ -156,7 +156,7 @@ class EndingTest extends GameTestCase
         $this->actingAs($quitter)->post("/games/{$game->id}/resign")->assertSessionHasNoErrors();
         $this->assertSame(2, $this->phase($game)->number); // nobody waits for the one who left
 
-        $this->games->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
+        $this->lobbies->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
         $this->assertSame(1, $quitter->refresh()->seats_left);
     }
 
@@ -195,9 +195,9 @@ class EndingTest extends GameTestCase
         $user = User::factory()->unverified()->create();
         $game = $this->lobby();
         $settings = ['name' => 'Mine', 'order_hours' => 24, 'adjust_hours' => 12];
-        $this->assertRefused('Confirm your email', fn () => $this->games->join($user, $game));
-        $this->assertRefused('Confirm your email', fn () => $this->games->create($user, $settings + ['is_public' => true]));
-        $this->games->create($user, $settings + ['is_public' => false]);
+        $this->assertRefused('Confirm your email', fn () => $this->lobbies->join($user, $game));
+        $this->assertRefused('Confirm your email', fn () => $this->lobbies->create($user, $settings + ['is_public' => true]));
+        $this->lobbies->create($user, $settings + ['is_public' => false]);
 
         $this->actingAs($user)->post('/verify-email');
         Notification::assertSentTo($user, VerifyEmail::class, function ($mail) use ($user) {
@@ -205,7 +205,7 @@ class EndingTest extends GameTestCase
 
             return true;
         });
-        $this->games->join($user->refresh(), $game);
+        $this->lobbies->join($user->refresh(), $game);
         $this->assertSame(2, $game->seats()->count());
     }
 

@@ -40,6 +40,21 @@ test('sealing the last orders shows how the turn went', async ({ browser }) => {
     await expect(page.getByRole('button', { name: 'Seal orders' })).toBeVisible();
 });
 
+test('watching a turn again saves no orders for the next one', async ({ browser }) => {
+    const page = await signIn(browser, 1);
+    const saved: string[] = [];
+    page.on('request', (r) => { if (r.method() === 'PUT' && r.url().endsWith('/orders')) saved.push(r.url()); });
+    await page.getByRole('button', { name: 'Practice against the computer' }).click();
+    await page.getByRole('button', { name: 'Seal orders' }).click();
+    await expect(page.getByText('All orders are open')).toBeVisible();
+    const sealed = saved.length;
+    await page.getByRole('button', { name: 'Play it again' }).click();
+    await page.getByRole('button', { name: 'Continue to Autumn 1939' }).click();
+    await expect(page.getByRole('button', { name: 'Seal orders' })).toBeVisible();
+    await page.waitForTimeout(2500); // longer than a draft waits before it is saved
+    expect(saved.length).toBe(sealed);
+});
+
 test('a page that lost its connection catches up when it is back', async ({ browser }) => {
     const [host, guest] = await Promise.all([signIn(browser, 2), signIn(browser, 3)]);
     let down = false;

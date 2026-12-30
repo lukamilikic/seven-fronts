@@ -7,6 +7,7 @@ use App\Models\Phase;
 use App\Models\Seat;
 use App\Models\User;
 use App\Services\GameService;
+use App\Services\Lobby;
 use Closure;
 use Illuminate\Validation\ValidationException;
 
@@ -15,16 +16,19 @@ abstract class GameTestCase extends TestCase
 {
     protected GameService $games;
 
+    protected Lobby $lobbies;
+
     protected function setUp(): void
     {
         parent::setUp();
         $this->withoutVite();
         $this->games = app(GameService::class);
+        $this->lobbies = app(Lobby::class);
     }
 
     protected function lobby(array $settings = []): Game
     {
-        return $this->games->create(User::factory()->create(), $settings + [
+        return $this->lobbies->create(User::factory()->create(), $settings + [
             'name' => 'Test', 'is_public' => true, 'order_hours' => 48, 'adjust_hours' => 12,
         ]);
     }
@@ -33,7 +37,7 @@ abstract class GameTestCase extends TestCase
     {
         $game = $this->lobby($settings);
         foreach (User::factory()->count(6)->create() as $user) {
-            $this->games->join($user, $game, $game->invite_code);
+            $this->lobbies->join($user, $game, $game->invite_code);
         }
 
         return $game->refresh();

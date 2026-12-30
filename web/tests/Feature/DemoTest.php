@@ -37,7 +37,7 @@ class DemoTest extends GameTestCase
 
     public function test_a_new_center_lets_the_visitor_build_at_home_and_then_the_demo_ends(): void
     {
-        $state = $this->games->opening();
+        $state = app(Resolver::class)->opening();
         $state = ['season' => 'autumn', 'phase' => 'builds', 'centers' => ['LOW' => 'FR'] + $state['centers'],
             'units' => array_map(fn (array $u) => $u['at'] === 'PAR' ? ['at' => 'LOW'] + $u : $u, $state['units'])] + $state;
         $this->withSession(['demo' => $state])->get('/demo/year')->assertInertia(fn (Page $page) => $page->where('turn', 'autumn 1939 builds')->where('ended', false));
@@ -56,7 +56,7 @@ class DemoTest extends GameTestCase
         $computer = app(ComputerPlayer::class);
         $powers = array_keys($resolver->map()['powers']);
         for ($game = 0; $game < 5; $game++) {
-            $state = $this->games->opening();
+            $state = app(Resolver::class)->opening();
             while ($state['phase'] !== 'finished' && $state['year'] < 1945) {
                 $orders = array_merge(...array_map(fn (string $power) => $computer->orders($state, $power), $powers));
                 $output = $resolver->resolve($state, $orders);

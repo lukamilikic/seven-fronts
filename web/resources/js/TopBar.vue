@@ -53,6 +53,7 @@ header { --focus: var(--pencil); position: relative; z-index: 5; display: flex; 
 header > nav { display: flex; align-items: center; gap: 1.2rem; min-width: 0; white-space: nowrap; }
 .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 a, button.link { font-weight: 500; color: #fff; }
+header > nav > :is(a, button.link) { padding: 0.35rem 0; }
 nav a:not(:hover), button.link:not(:hover) { text-decoration: none; }
 button.link:hover:not(:disabled) { background: none; }
 .narrow { display: none; }

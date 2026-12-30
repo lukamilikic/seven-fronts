@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Game;
+use App\Models\Phase;
 use App\Models\Seat;
 use App\Models\User;
 use Closure;
@@ -31,5 +32,13 @@ trait ChangesGames
         $this->require($seat, 'You are not in this game.');
 
         return $seat;
+    }
+
+    private function mustBeOpen(Phase $phase): Phase
+    {
+        $phase = $phase->fresh();
+        $this->require(! $phase->resolved_at && $phase->deadline_at->isFuture(), 'This turn is over. The board has changed since you opened it.');
+
+        return $phase;
     }
 }

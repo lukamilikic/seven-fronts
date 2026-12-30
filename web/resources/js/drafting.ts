@@ -72,6 +72,14 @@ export function useDrafting(turn: () => Turn | null) {
             notice.value = draft.value.action === 'support' ? `${The(draft.value.at)} cannot help there.` : draft.value.action === 'convoy' ? `${The(draft.value.at)} cannot carry an army there.` : `${The(draft.value.at)} cannot reach ${the(id)}.`;
         }
     }
+    /** Units that still hold because nobody has told them anything else. */
+    const idle = computed(() => (phase.value === 'orders' && turn()!.power !== '*' ? orders.value.filter((o) => o.action === 'hold' || !isComplete(o)).map((o) => o.at) : []));
+    /** The one after the picked unit, round and round. */
+    function next() {
+        const list = orders.value.map((o) => o.at);
+        const from = list.indexOf(selected.value ?? '') + 1;
+        selected.value = [...list.slice(from), ...list.slice(0, from)].find((at) => idle.value.includes(at)) ?? selected.value;
+    }
     /** Each pick goes one further: nothing, an army, a fleet, nothing. */
     function pickBuild(id: string) {
         const { owed, most } = plan.value!;
@@ -95,16 +103,17 @@ export function useDrafting(turn: () => Turn | null) {
     });
     watch(selected, () => { notice.value = ''; });
 
-    /** H, M, S and C choose what the picked unit does. In a menu or a text field, letters belong to that. */
+    /** H, M, S and C choose what the picked unit does, and N goes to the next one without an order. In a menu or a text field, letters belong to that. */
     const escape = (e: KeyboardEvent) => {
         if (phase.value !== 'orders') return;
         if (e.key === 'Escape') selected.value = null;
         if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('input, select, textarea')) return;
+        if (e.key.toLowerCase() === 'n' && idle.value.length) { next(); return; }
         const action = { h: 'hold', m: 'move', s: 'support', c: 'convoy' }[e.key.toLowerCase()];
         if (actions.value.some((a) => a.id === action && !a.off)) act(action!);
     };
     onMounted(() => document.addEventListener('keydown', escape));
     onUnmounted(() => document.removeEventListener('keydown', escape));
 
-    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, actions, act, reset };
+    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, idle, next, actions, act, reset };
 }

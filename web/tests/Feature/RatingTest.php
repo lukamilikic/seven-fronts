@@ -45,9 +45,9 @@ class RatingTest extends GameTestCase
 
         $few = $this->lobby();
         foreach (User::factory()->count(2)->create() as $user) {
-            $this->games->join($user, $few);
+            $this->lobbies->join($user, $few);
         }
-        $this->games->fill($few->seats()->first()->user, $few);
+        $this->lobbies->fill($few->seats()->first()->user, $few);
         $people = $few->seats()->whereNotNull('user_id')->pluck('power')->all();
         $this->draw($few, $people);
         $this->assertSame(GameStatus::Drawn, $few->refresh()->status);
@@ -60,30 +60,65 @@ class RatingTest extends GameTestCase
         $left = $this->seat($game, 'FR')->user;
         $this->games->resign($left, $game);
         $new = User::factory()->create(['rating' => 1600]);
-        $this->games->takeSeat($new, $this->seat($game, 'FR'));
-        $this->assertSame(985, $left->refresh()->rating);
+        $this->lobbies->takeSeat($new, $this->seat($game, 'FR'));
+        $this->assertSame(971, $left->refresh()->rating); // 14 for the lost game, and 15 for the seat
         $this->draw($game);
         $this->assertSame(1600, $new->refresh()->rating); // a seventh is less than was expected of them
         $this->assertGreaterThan(1000, $this->seat($game, 'DE')->user->rating);
+    }
+
+    public function test_a_narrow_lead_when_time_runs_out_is_no_full_win(): void
+    {
+        $game = $this->position('orders', ['DE army BER', 'FR army PAR', 'GB fleet LON'],
+            ['BER' => 'DE', 'HAM' => 'DE', 'VIE' => 'DE', 'PAR' => 'FR', 'AQU' => 'FR', 'LON' => 'GB']);
+        $game->update(['last_year' => 1940]);
+        $this->expire($game->refresh());
+        $this->assertSame('DE', $game->refresh()->winner);
+        $changes = $game->seats()->pluck('rating_change', 'power');
+        // Nine, four and one of fourteen parts, less the seventh that was expected of each.
+        $this->assertSame([50, 14, -7, -14], [$changes['DE'], $changes['FR'], $changes['GB'], $changes['US']]);
+    }
+
+    public function test_whoever_takes_over_gains_only_what_they_add(): void
+    {
+        $game = $this->position('orders', ['DE army BER', 'FR army PAR'], ['BER' => 'DE', 'HAM' => 'DE', 'VIE' => 'DE', 'PAR' => 'FR']);
+        $this->games->resign($this->seat($game, 'DE')->user, $game);
+        $this->lobbies->takeSeat($new = User::factory()->create(), $this->seat($game, 'DE'));
+        $game->update(['last_year' => 1940]);
+        $this->expire($game->refresh());
+        $this->assertSame([GameStatus::Won, 'DE'], [$game->refresh()->status, $game->winner]);
+        $this->assertSame([1000, 1], [$new->refresh()->rating, $new->rated_games]);
+    }
+
+    public function test_a_deleted_account_stays_out_of_the_list(): void
+    {
+        $game = $this->startedGame();
+        $gone = $this->seat($game, 'FR')->user;
+        $this->actingAs($gone)->delete('/account', ['current_password' => 'password'])->assertRedirect('/login');
+        $this->draw($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
+        $this->assertSame(GameStatus::Drawn, $game->refresh()->status);
+        $this->assertSame([1000, 0], [$gone->refresh()->rating, $gone->rated_games]);
+        $this->actingAs($this->seat($game, 'DE')->user)->get('/players')->assertInertia(fn (Assert $page) => $page->has('players', 6)
+            ->has('powers', 7)->where('powers.0.games', 1));
     }
 
     public function test_two_accounts_from_one_address_cannot_share_a_public_game(): void
     {
         [$one, $two] = User::factory()->count(2)->create(['address_hash' => 'same']);
         $game = $this->lobby();
-        $this->games->join($one, $game);
-        $this->assertRefused('same address', fn () => $this->games->join($two, $game));
+        $this->lobbies->join($one, $game);
+        $this->assertRefused('same address', fn () => $this->lobbies->join($two, $game));
 
         $private = $this->lobby(['is_public' => false]);
-        $this->games->join($one, $private, $private->invite_code);
-        $this->games->join($two, $private, $private->invite_code);
+        $this->lobbies->join($one, $private, $private->invite_code);
+        $this->lobbies->join($two, $private, $private->invite_code);
         $this->assertSame(3, $private->seats()->count());
 
         $started = $this->startedGame();
         $this->seat($started, 'US')->user->update(['name' => 'Someone']);
         $this->seat($started, 'US')->user->forceFill(['address_hash' => 'same'])->save();
         $this->games->resign($this->seat($started, 'FR')->user, $started);
-        $this->assertRefused('same address', fn () => $this->games->takeSeat($two, $this->seat($started, 'FR')));
+        $this->assertRefused('same address', fn () => $this->lobbies->takeSeat($two, $this->seat($started, 'FR')));
     }
 
     public function test_the_game_waits_a_day_for_each_player_but_only_once(): void
@@ -143,7 +178,7 @@ class RatingTest extends GameTestCase
         $before = $game->seats()->pluck('power', 'user_id');
         $this->draw($game);
         foreach ($game->seats()->with('user')->get() as $seat) {
-            $next = $this->games->rematch($seat->user, $game);
+            $next = $this->lobbies->rematch($seat->user, $game);
         }
         $this->assertSame(GameStatus::Active, $next->refresh()->status);
         foreach ($next->seats()->get() as $seat) {

@@ -7,7 +7,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
-/** A fixed set of seats that share messages. The public channel is the one with every seat. */
+/**
+ * A fixed set of seats that share messages. The public channel is the one with every seat.
+ *
+ * @property-read ?int $messages_max_id the newest message, where a query asked for it
+ */
 class Conversation extends Model
 {
     protected $guarded = [];

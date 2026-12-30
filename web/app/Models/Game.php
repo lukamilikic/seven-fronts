@@ -9,6 +9,9 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Game extends Model
 {
+    /** A practice game waits for its only player, so its deadline is far away. */
+    public const PRACTICE_HOURS = 720;
+
     protected $guarded = [];
 
     protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'sharers' => 'array'];

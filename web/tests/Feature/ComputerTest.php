@@ -8,6 +8,8 @@ use App\Models\Game;
 use App\Models\Seat;
 use App\Models\User;
 use App\Services\ComputerPlayer;
+use App\Services\Deciding;
+use App\Services\Resolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Page;
@@ -29,7 +31,7 @@ class ComputerTest extends GameTestCase
 
         for ($i = 0; $i < 8 && $game->refresh()->status === GameStatus::Active; $i++) {
             $phase = $this->phase($game);
-            if (! $this->games->deciders($phase->state)->contains($mine->power)) {
+            if (! app(Deciding::class)->deciders($phase->state)->contains($mine->power)) {
                 $this->fail('The game waits, although only computer players have something to decide.');
             }
             $orders = $phase->state['phase'] === 'orders' ? [['at' => collect($phase->state['units'])->firstWhere('power', $mine->power)['at'], 'action' => 'hold']] : [];
@@ -42,19 +44,19 @@ class ComputerTest extends GameTestCase
     public function test_only_the_host_fills_the_seats_that_are_left(): void
     {
         $game = $this->lobby();
-        $this->games->join($guest = User::factory()->create(), $game);
-        $this->assertRefused('Only the host', fn () => $this->games->fill($guest, $game));
+        $this->lobbies->join($guest = User::factory()->create(), $game);
+        $this->assertRefused('Only the host', fn () => $this->lobbies->fill($guest, $game));
         $this->actingAs(User::find($game->host_id))->post("/games/{$game->id}/fill")->assertSessionHasNoErrors();
         $this->assertSame([GameStatus::Active, 7, 5], [$game->refresh()->status, $game->seats()->count(), $game->seats()->whereNull('user_id')->count()]);
-        $this->assertRefused('already started', fn () => $this->games->fill(User::find($game->host_id), $game));
+        $this->assertRefused('already started', fn () => $this->lobbies->fill(User::find($game->host_id), $game));
     }
 
     public function test_a_person_can_take_a_computers_place(): void
     {
         $game = $this->lobby();
-        $this->games->fill(User::find($game->host_id), $game);
+        $this->lobbies->fill(User::find($game->host_id), $game);
         $seat = $game->seats()->whereNull('user_id')->first();
-        $this->games->takeSeat($user = User::factory()->create(), $seat);
+        $this->lobbies->takeSeat($user = User::factory()->create(), $seat);
         $this->assertSame($user->id, $seat->refresh()->user_id);
         // Its orders were the computer's, so the new player writes their own.
         $this->assertFalse($this->phase($game)->submissions()->where('seat_id', $seat->id)->exists());
@@ -64,7 +66,7 @@ class ComputerTest extends GameTestCase
     {
         $game = $this->lobby();
         $host = User::find($game->host_id);
-        $this->games->fill($host, $game);
+        $this->lobbies->fill($host, $game);
         $computer = $game->seats()->whereNull('user_id')->first();
         $this->actingAs($host)->post("/games/{$game->id}/messages", ['seats' => [$computer->id], 'body' => 'hello'])->assertSessionHasErrors(['game' => 'Computer players do not read messages.']);
         $this->games->voteDraw($host, $this->phase($game), true);
@@ -92,7 +94,7 @@ class ComputerTest extends GameTestCase
     {
         $game = $this->lobby(['computers' => true]);
         $host = User::find($game->host_id);
-        $this->games->fill($host, $game);
+        $this->lobbies->fill($host, $game);
         $this->actingAs($host)->post("/games/{$game->id}/resign")->assertSessionHasNoErrors();
         $this->assertSame(GameStatus::Ended, $game->refresh()->status);
         $this->assertNull($game->openPhase);
@@ -117,7 +119,7 @@ class ComputerTest extends GameTestCase
     {
         $game = $this->lobby(['is_public' => true, 'computers' => false]);
         $host = User::find($game->host_id);
-        $this->games->fill($host, $game);
+        $this->lobbies->fill($host, $game);
         $this->games->resign($host, $game);
         $this->assertSame([GameStatus::Ended, 1], [$game->refresh()->status, $game->phases()->count()]);
     }
@@ -125,7 +127,7 @@ class ComputerTest extends GameTestCase
     public function test_seats_of_computers_are_offered_in_the_lobby(): void
     {
         $game = $this->lobby(['is_public' => true]);
-        $this->games->fill(User::find($game->host_id), $game);
+        $this->lobbies->fill(User::find($game->host_id), $game);
         $listed = fn () => $this->actingAs(User::factory()->create())->get('/')->inertiaProps('vacant.rows');
         $this->assertSame([$game->id], array_column($listed(), 'id'));
         $phase = $this->phase($game);
@@ -137,14 +139,14 @@ class ComputerTest extends GameTestCase
     public function test_nobody_is_alerted_to_turns_they_made_open_themselves(): void
     {
         Queue::fake([SendAlert::class]);
-        $this->games->practice(User::factory()->create());
+        $this->lobbies->practice(User::factory()->create());
         Queue::assertNothingPushed();
     }
 
     public function test_computers_never_send_two_units_to_one_place_and_do_use_convoys(): void
     {
         $bot = app(ComputerPlayer::class);
-        $state = $this->games->opening();
+        $state = app(Resolver::class)->opening();
         for ($i = 0; $i < 60; $i++) {
             foreach (['IT', 'DE', 'FR'] as $power) {
                 $goals = array_column(array_filter($bot->orders($state, $power), fn (array $o) => $o['action'] === 'move'), 'to');

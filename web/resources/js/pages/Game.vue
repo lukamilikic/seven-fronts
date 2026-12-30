@@ -5,6 +5,7 @@ import { builds, isComplete, powers, the, type Order, type Report, type State } 
 import Chat, { type Chat as ChatRow, type Intercepts, type Thread } from '../Chat.vue';
 import Dial from '../Dial.vue';
 import { useDrafting } from '../drafting.ts';
+import { useDrafts } from '../drafts.ts';
 import { echo } from '../echo.ts';
 import Emblem from '../Emblem.vue';
 import { sights, standing, type After } from '../explain.ts';
@@ -35,6 +36,7 @@ const props = defineProps<{
     history: { number: number; label: string }[];
     years: { year: number | null; centers: Record<string, number> }[];
     unseen: number[];
+    newcomer: boolean;
     mine: { power: string; decides: boolean; orders: Order[] | null; ready: boolean; version: string; canVote: boolean; voted: boolean; drawProposed: boolean; time: { mine: boolean; for: number; of: number; more: boolean } } | null;
     chats: ChatRow[] | null;
     canWrite: boolean;
@@ -44,8 +46,6 @@ const props = defineProps<{
 }>();
 const page = usePage<{ errors: Record<string, string>; user: { id: number } }>();
 const unread = computed(() => (props.chats ?? []).reduce((sum, c) => sum + (c.muted ? 0 : c.unread), 0));
-/** The request never arrived, so the page has to say so itself. */
-const lost = ref('');
 const error = computed(() => Object.values(page.props.errors)[0] ?? (lost.value || undefined));
 const names = new Intl.ListFormat('en-US');
 const seat = computed(() => props.seats.find((s) => s.mine));
@@ -54,94 +54,19 @@ const count = (power: string) => Object.values(centers.value).filter((p) => p ==
 const ranked = computed(() => [...props.seats].sort((a, b) => (a.power && b.power ? count(b.power) - count(a.power) : 0)));
 
 // ---- drafting ----
-const { orders, selected, highlighted, hint, warned, pick, actions, act, reset: redraft } = useDrafting(() =>
+const { orders, selected, highlighted, hint, warned, pick, idle, next, actions, act, reset: redraft } = useDrafting(() =>
     props.mine?.decides ? { state: props.phase!.state, power: props.mine.power, saved: props.mine.orders, open: !props.mine.ready } : null);
-const savedAs = ref('');
-/** What the player started from in this window. */
-let untouched = '';
-const busy = ref(false);
-// Unsaved orders are kept in this tab: an installed app may open a link, such as the rules, in place of the game.
-const draftKey = () => `draft-${props.phase?.id}-${props.mine?.power}`;
-const reset = () => {
-    redraft();
-    untouched = JSON.stringify(orders.value);
-    savedAs.value = props.mine?.orders ? JSON.stringify(orders.value) : '';
-    const kept = props.mine?.decides && !props.mine.ready ? sessionStorage.getItem(draftKey()) : null;
-    if (kept) orders.value = JSON.parse(kept);
-};
-// Only a new phase replaces the draft: a live update must not undo what the player is writing.
-watch(() => [props.phase?.id, props.mine?.power, props.mine?.decides], reset, { immediate: true });
-/** Orders saved in another window or on another device. Sealed ones are what counts, and otherwise a draft that was worked on here stays. */
-watch(() => [props.phase?.id, props.mine?.version] as const, ([id, version], [before, old]) => {
-    if (busy.value || saving.value || id !== before || version === old || old === undefined || !props.mine?.decides) return;
-    if (props.mine.ready || JSON.stringify(orders.value) === untouched) { sessionStorage.removeItem(draftKey()); reset(); }
+const { lost, busy, dirty, clash, theirs, ours, autosave, save, lastToSeal, asked, kept } = useDrafts({
+    turn: () => props.phase, mine: () => props.mine, practice: props.game.practice, orders, redraft,
+    send: (phase, body, quiet, answer) => router.put(`/phases/${phase}/orders`, { ...body, orders: JSON.parse(JSON.stringify(body.orders)) }, {
+        ...(quiet ? { async: true, showProgress: false, preserveState: true, only: ['mine'] } : {}), preserveScroll: true,
+        onSuccess: answer.saved, onError: (errors) => answer.refused(Object.values(errors)[0]), onNetworkError: () => { answer.offline(); return false; }, onFinish: answer.done,
+    }),
+    saved: (sealed) => { selected.value = null; if (sealed) play('seal'); },
 });
-const dirty = computed(() => JSON.stringify(orders.value) !== savedAs.value);
-watch([orders, dirty], () => {
-    if (!props.mine?.decides) return;
-    if (dirty.value) sessionStorage.setItem(draftKey(), JSON.stringify(orders.value));
-    else sessionStorage.removeItem(draftKey());
-});
-
-/** A draft saves itself, so that nobody misses a turn for want of a button. */
-const saving = ref(false);
-const savedAt = ref('');
-let timer = 0;
-/** Pressed while a draft was still on its way. */
-let sealNext = false;
-/** The server said no to exactly these, so only a change is worth another try. */
-let refused = '';
-function autosave() {
-    clearTimeout(timer);
-    if (props.game.practice || !props.phase?.open || !props.mine?.decides || props.mine.ready || busy.value || saving.value || !dirty.value || !orders.value.every(isComplete)) return;
-    const sent = JSON.stringify(orders.value);
-    if (sent === refused) return;
-    saving.value = true;
-    lost.value = '';
-    router.put(`/phases/${props.phase.id}/orders`, { orders: JSON.parse(sent), ready: false, over: props.mine.version }, {
-        async: true, showProgress: false, preserveScroll: true, preserveState: true, only: ['mine'],
-        onSuccess: () => { savedAs.value = untouched = sent; refused = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); },
-        onError: () => { refused = sent; },
-        onNetworkError: () => { lost.value = 'Not saved. Check your connection.'; return false; },
-        onFinish: () => {
-            saving.value = false;
-            if (sealNext) { sealNext = false; save(true); } else if (!lost.value) later();
-        },
-    });
-}
-const later = () => { clearTimeout(timer); timer = window.setTimeout(autosave, 900); };
-watch(orders, later);
 const leaving = () => { if (document.visibilityState === 'hidden') autosave(); };
 onMounted(() => { document.addEventListener('visibilitychange', leaving); window.addEventListener('online', autosave); });
 onUnmounted(() => { autosave(); document.removeEventListener('visibilitychange', leaving); window.removeEventListener('online', autosave); });
-
-/** Everyone else has sealed, so this seal opens the turn and cannot be broken any more. */
-const lastToSeal = computed(() => !props.game.practice && !!props.mine?.decides && !props.mine.ready && props.phase!.waiting === 1);
-/** Asked once before a turn is opened with nothing but holding units. */
-const asked = ref(false);
-watch([orders, () => props.phase?.id], () => { asked.value = false; });
-function save(ready: boolean) {
-    if (!orders.value.every(isComplete)) return;
-    clearTimeout(timer);
-    if (saving.value) { sealNext ||= ready; return; }
-    if (ready && lastToSeal.value && !asked.value && props.phase!.state.phase === 'orders' && orders.value.every((o) => o.action === 'hold')) { asked.value = true; return; }
-    const sent = JSON.stringify(orders.value);
-    busy.value = true;
-    lost.value = '';
-    router.put(`/phases/${props.phase!.id}/orders`, { orders: JSON.parse(sent), ready, over: props.mine!.version }, {
-        preserveScroll: true,
-        onSuccess: () => { savedAs.value = untouched = sent; selected.value = null; if (ready) play('seal'); },
-        onNetworkError: () => { lost.value = `${ready ? 'Not sealed' : 'Not saved'}. Check your connection and try again.`; return false; },
-        onFinish: () => { busy.value = false; },
-    });
-}
-/** Where the player's work stands, always in sight. */
-const kept = computed(() => {
-    if (props.game.practice || !props.mine?.decides || props.mine.ready) return '';
-    if (saving.value) return 'Saving…';
-    if (dirty.value && savedAs.value === '' && JSON.stringify(orders.value) === untouched) return props.phase!.state.phase === 'builds' ? '' : 'Nothing saved yet. Give an order, or seal.';
-    return dirty.value ? 'Not saved yet' : savedAt.value ? `Draft saved, ${savedAt.value}` : 'Draft saved';
-});
 
 /** For the map without the pad: what has been ordered so far. */
 const sealing = computed(() => {
@@ -159,7 +84,7 @@ const sealing = computed(() => {
 const pad = useTemplateRef<HTMLElement>('pad');
 
 // ---- trying things out: any unit on the board, nothing saved ----
-const { trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame } =
+const { author, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus } =
     useIdeas(props.game.id, () => props.phase, () => !!props.mine?.decides && !props.mine.ready, orders, pad);
 /** Whoever may read a plan: one power, or everyone where that is the only way to write. */
 const readers = computed(() => (props.game.practice || !props.canWrite || !props.phase?.open || props.game.press === 'none' ? [] : [
@@ -167,13 +92,15 @@ const readers = computed(() => (props.game.practice || !props.canWrite || !props
     { name: 'Everyone', seats: props.seats.filter((s) => !s.mine).map((s) => s.id) },
 ]));
 const reader = ref<number[] | null>(null);
-const sendPlan = () => router.post(`/games/${props.game.id}/messages`, { seats: reader.value, plan: JSON.parse(JSON.stringify(plan.value)), body: '' }, {
-    preserveState: true, preserveScroll: true, onSuccess: () => { reader.value = null; openLab(false); },
+/** What the plan depends on, in the sender's words. */
+const words = ref('');
+const sendPlan = () => router.post(`/games/${props.game.id}/messages`, { seats: reader.value, plan: JSON.parse(JSON.stringify(plan.value)), body: words.value }, {
+    preserveState: true, preserveScroll: true, onSuccess: () => { reader.value = null; words.value = ''; openLab(false); },
 });
-function showPlan(sent: Order[]) {
+/** Straight to the open turn, even if there are others still to be watched. */
+function showPlan(sent: Order[], by: string) {
     sheet.value = 'orders';
-    study(sent);
-    router.visit(`/games/${props.game.id}`, { preserveState: true, preserveScroll: true });
+    router.visit(props.unseen.length ? `/games/${props.game.id}/${last.value}` : `/games/${props.game.id}`, { preserveState: true, preserveScroll: true, onSuccess: async () => { await nextTick(); study(sent, by); } });
 }
 
 // ---- which sheet is on top ----
@@ -214,11 +141,11 @@ onMounted(() => { if (news.value) play('open'); });
 /** Watching the whole game, turn after turn. */
 const touring = ref(false);
 const pace = 900;
-let next = 0;
+let upcoming = 0;
 function settled() {
     hushed.value = false;
     if (!touring.value) return;
-    next = window.setTimeout(() => {
+    upcoming = window.setTimeout(() => {
         if (!touring.value) return;
         if (props.phase!.number < last.value!) go(props.phase!.number + 1);
         else touring.value = false;
@@ -239,7 +166,7 @@ onMounted(() => {
     echo().private(channel).listen('.updated', () => router.reload());
     if (props.chats || seat.value) echo().private(inbox).listen('.message', () => router.reload({ only: ['chats', 'thread'] })).listen('.orders', () => router.reload({ only: ['mine', 'phase'] }));
 });
-onUnmounted(() => { clearInterval(clock); clearTimeout(next); echo().leave(channel); echo().leave(inbox); });
+onUnmounted(() => { clearInterval(clock); clearTimeout(upcoming); echo().leave(channel); echo().leave(inbox); });
 
 const post = (url: string) => router.post(url, {}, { preserveScroll: true });
 const vote = (agree: boolean) => router.put(`/phases/${props.phase!.id}/draw`, { agree }, { preserveScroll: true });
@@ -278,10 +205,10 @@ const painting = ref(false);
 async function paint() {
     painting.value = true;
     try {
-        await handOver(await picture(map.value!.drawing(), {
+        await handOver(await map.value!.posed((drawing) => picture(drawing, {
             title: ended.value, victors: victors.value, note: `${props.game.name}, ${turn.value}`,
             standings: ranked.value.map((s) => ({ power: s.power!, name: powers[s.power!].name, player: s.computer ? 'Computer' : (s.player ?? ''), centers: count(s.power!) })),
-        }));
+        })));
     } finally { painting.value = false; }
 }
 const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Won' : 'Led at the end') : !s.alive ? 'Eliminated' : props.game.status === 'drawn' && victors.value.includes(s.power!) ? 'Shares the draw' : 'Survived');
@@ -319,11 +246,11 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
         <section class="board" aria-label="Map">
             <WorldMap
                 v-if="trying" key="lab" :units="board.units" :centers="board.centers" :orders="lab.orders.value" :results="tried?.results" :after="tried?.after"
-                :selected="lab.selected.value" :targets="lab.highlighted.value" :hint="lab.hint.value" :actions="lab.actions.value" :pointed :frame="labFrame" :focus="standing(seat?.power, board)" :seal="labStep" @pick="lab.pick" @act="lab.act" @seal="tried ? goAhead() : experiment()"
+                :selected="lab.selected.value" :targets="lab.highlighted.value" :hint="lab.hint.value" :actions="lab.actions.value" :pointed :frame="labFrame" :focus="labFocus ?? standing(seat?.power, board)" :seal="labStep" @pick="lab.pick" @act="lab.act" @seal="tried ? goAhead() : experiment()"
             />
             <WorldMap
                 v-else :key="game.id" ref="map" :units="phase.state.units" :dislodged="phase.state.phase === 'retreats' ? phase.state.dislodged : []" :centers="phase.state.centers" :orders="mine ? orders : []" :results="phase.results" :after="phase.after"
-                :selected :targets="highlighted" :hint :actions :pointed :frame :focus="over ? 'world' : standing(seat?.power, phase.state)" :skips="touring ? 'always' : 'phone'" :seal="sealing" @pick="pick" @act="act" @seal="save(true)" @settled="settled"
+                :selected :targets="highlighted" :hint :actions :pointed :frame :focus="over ? 'world' : standing(seat?.power, phase.state)" :skips="touring ? 'always' : 'phone'" :seal="sealing" :more="idle.length > 0" @next="next" @pick="pick" @act="act" @seal="save(true)" @settled="settled"
             />
         </section>
         <aside ref="pad" class="pad">
@@ -338,7 +265,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
             </template>
 
             <template v-else-if="sheet === 'orders' && trying">
-                <header><div><h1 ref="labTitle" tabindex="-1">{{ ahead ? `What if: ${named(board)}` : 'Try it out' }}</h1><p class="note">{{ ahead ? 'One turn further, if it went as you tried it. Retreats and builds are filled in for you.' : 'Give orders to any unit and see how they work out. Nothing is saved, and nobody is told.' }}</p></div></header>
+                <header><div><h1 ref="labTitle" tabindex="-1">{{ ahead ? `What if: ${named(board)}` : author ? `${author}, ${named(board)}` : 'Try it out' }}</h1><p class="note">{{ ahead ? 'One turn further, if it went as you tried it. Retreats and builds are filled in for you.' : author ? 'See how it would work out, or change it. Nobody is told unless you send it back.' : 'Give orders to any unit and see how they work out. Nobody is told unless you send it to them.' }}</p></div></header>
                 <template v-if="tried">
                     <div class="step">
                         <button v-if="tried.next" type="button" class="main" @click="goAhead">On to {{ named(tried.next.state) }}</button>
@@ -357,6 +284,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                 </div>
                 <form v-if="readers.length && plan.length" class="send" @submit.prevent="sendPlan">
                     <label>Send this plan to <select v-model="reader" required><option :value="null" disabled>choose a power</option><option v-for="r in readers" :key="r.name" :value="r.seats">{{ r.name }}</option></select></label>
+                    <label class="words">What it depends on, if anything <input v-model="words" maxlength="300" placeholder="Only if France goes north" /></label>
                     <button :disabled="!reader">Send</button>
                     <p class="note">They see these {{ ahead ? `${named(phase.state)} ` : '' }}orders on their map. It binds nobody.{{ game.press === 'all' ? ' It can be intercepted.' : '' }}</p>
                 </form>
@@ -401,10 +329,14 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                     </section>
                 </template>
 
-                <Briefing v-if="phase.number === 1 && mine" class="brief" :power="mine.power" :talks="game.press === 'all' && !game.practice" />
+                <Briefing v-if="phase.number === 1 && mine" class="brief" :power="mine.power" :talks="game.press === 'all' && !game.practice" :open="newcomer" />
                 <template v-if="mine?.decides">
+                    <div v-if="clash" class="clash" role="alert">
+                        <p><b>You saved other orders in another window or on another device.</b> Which ones count?</p>
+                        <button type="button" class="main" @click="ours">Keep these</button><button type="button" @click="theirs">Use the other ones</button>
+                    </div>
                     <p v-if="hint" class="note lead tell" :class="{ warned }" aria-live="polite">{{ hint }}</p>
-                    <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :error :kept :last="lastToSeal" :asked :opening="!phase.waiting" @save="save" @find="(at) => map?.find(at)" />
+                    <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :error :kept :last="lastToSeal" :asked :opening="!phase.waiting" @save="save" @wait="asked = false" @find="(at) => map?.find(at)" />
                 </template>
                 <p v-else-if="mine" class="lead">{{ powers[mine.power].name }} has nothing to decide in this phase.</p>
                 <p v-else-if="error" class="error lead" role="alert">{{ error }}</p>
@@ -430,7 +362,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                 <nav v-if="history.length > 1" class="turns" aria-label="Turns">
                     <button v-if="phase.number > 1" type="button" @click="go(phase.number - 1)">{{ phase.number === last ? 'See last turn' : 'Earlier' }}</button>
                     <select aria-label="Go to turn" :value="phase.number" @change="go(Number(($event.target as HTMLSelectElement).value))">
-                        <option v-for="h in history" :key="h.number" :value="h.number">{{ h.label }}</option>
+                        <option v-for="h in history" :key="h.number" :value="h.number">{{ label(h.number) }}</option>
                     </select>
                     <button v-if="phase.number < last!" type="button" @click="go(phase.number + 1)">Later</button>
                 </nav>
@@ -492,7 +424,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
 
                 <section v-if="seat && game.status === 'active'" class="last">
                     <p v-if="!seat.open"><button v-if="!sure" type="button" class="link" @click="sure = true">{{ game.practice ? 'End this practice game' : 'Give up my seat' }}</button>
-                        <template v-else>{{ game.practice ? 'The game stops here.' : 'Someone else can take it at once. Until then you can come back by saving orders.' }} <button type="button" class="link" @click="post(`/games/${game.id}/resign`); sure = false">{{ game.practice ? 'End it' : 'Give it up' }}</button> <button type="button" class="link" @click="sure = false">Keep playing</button></template></p>
+                        <template v-else>{{ game.practice ? 'The game stops here.' : `Someone else can take it at once. Until then you can come back by saving orders.${game.rated ? ' Once it is taken, you lose as much rating as for a lost game, and 15 more.' : ''}` }} <button type="button" class="link" @click="post(`/games/${game.id}/resign`); sure = false">{{ game.practice ? 'End it' : 'Give it up' }}</button> <button type="button" class="link" @click="sure = false">Keep playing</button></template></p>
                     <p v-if="!game.practice"><button type="button" class="link" @click="reporting = !reporting">Report this game</button></p>
                     <FeedbackForm v-if="reporting" :game="game.id" />
                 </section>
@@ -527,6 +459,10 @@ aside h2, aside section h1 { margin-bottom: 0.6rem; }
 .brief { padding: 0 var(--gutter) 0.4rem; }
 .send { display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: end; padding: 0.9rem var(--gutter); border-top: 1px solid var(--rule); }
 .send label { flex: 1; min-width: 0; }
+.send .words { flex-basis: 100%; }
+.clash { margin: 0 var(--gutter) 0.8rem; padding: 0.7rem 0.9rem; background: var(--marked); border-radius: 3px; }
+.clash p { margin: 0 0 0.6rem; }
+.clash button + button { margin-left: 0.6rem; }
 .send p { margin: 0; width: 100%; }
 .warned { color: var(--wax); font-weight: 500; }
 h1:focus { outline: none; }

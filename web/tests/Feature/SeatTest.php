@@ -58,11 +58,11 @@ class SeatTest extends GameTestCase
         $quitter = $seat->user;
         $volunteer = User::factory()->create();
 
-        $this->assertRefused('not open', fn () => $this->games->takeSeat($volunteer, $this->seat($game, 'DE')));
-        $this->assertRefused('already in this game', fn () => $this->games->takeSeat($this->seat($game, 'DE')->user, $seat));
+        $this->assertRefused('not open', fn () => $this->lobbies->takeSeat($volunteer, $this->seat($game, 'DE')));
+        $this->assertRefused('already in this game', fn () => $this->lobbies->takeSeat($this->seat($game, 'DE')->user, $seat));
         $late = $seat->fresh();
-        $this->games->takeSeat($volunteer, $seat);
-        $this->assertRefused('not open', fn () => $this->games->takeSeat(User::factory()->create(), $late));
+        $this->lobbies->takeSeat($volunteer, $seat);
+        $this->assertRefused('not open', fn () => $this->lobbies->takeSeat(User::factory()->create(), $late));
 
         $seat->refresh();
         $this->assertSame($volunteer->id, $seat->user_id);
@@ -80,7 +80,7 @@ class SeatTest extends GameTestCase
         foreach ([1, 2] as $_) {
             $this->expire($game);
         }
-        $this->games->takeSeat($volunteer = User::factory()->create(), $seat);
+        $this->lobbies->takeSeat($volunteer = User::factory()->create(), $seat);
         $this->assertSame($volunteer->id, $seat->refresh()->user_id);
     }
 
@@ -88,7 +88,7 @@ class SeatTest extends GameTestCase
     {
         $game = $this->flagged();
         $this->holdAll($game, ['FR'], ready: false);
-        $this->assertRefused('not open', fn () => $this->games->takeSeat(User::factory()->create(), $this->seat($game, 'FR')));
+        $this->assertRefused('not open', fn () => $this->lobbies->takeSeat(User::factory()->create(), $this->seat($game, 'FR')));
     }
 
     public function test_a_public_game_does_not_wait_for_an_open_seat(): void
@@ -101,7 +101,7 @@ class SeatTest extends GameTestCase
         $this->assertSame(4, $this->phase($game)->number);
 
         // Someone who takes the seat, or comes back to it, is waited for again.
-        $this->games->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
+        $this->lobbies->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
         $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
         $this->assertSame(4, $this->phase($game)->number);
         $this->holdAll($game, ['FR']);

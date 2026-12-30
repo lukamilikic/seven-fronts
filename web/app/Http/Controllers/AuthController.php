@@ -115,7 +115,7 @@ class AuthController extends Controller
         ], self::TEXTS);
         $data['email'] = Str::lower($data['email']);
         $result = Password::reset($data, function (User $user, string $password) {
-            $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+            $user->changePassword($password);
             event(new PasswordReset($user));
         });
         if ($result !== Password::PasswordReset) {

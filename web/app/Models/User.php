@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use NotificationChannels\WebPush\HasPushSubscriptions;
 
 /** @property list<string> $muted_alerts */
@@ -62,6 +64,13 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->seatsGivenUp() * 5 <= $games && $this->seatsWithOthers()->sum('missed_total') <= max(1, $played / 20);
     }
 
+    /** Signs out everyone who is using the account, except the session to keep. */
+    public function changePassword(string $password, ?string $keep = null): void
+    {
+        $this->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();
+        DB::table('sessions')->where('user_id', $this->id)->when($keep, fn ($q) => $q->where('id', '!=', $keep))->delete();
+    }
+
     public function wants(string $alert): bool
     {
         return ! in_array($alert, $this->muted_alerts, true);
@@ -92,6 +101,7 @@ class User extends Authenticatable implements MustVerifyEmail
     {
         return [
             'email_verified_at' => 'datetime',
+            'deleted_at' => 'datetime',
             'password' => 'hashed',
             'muted_alerts' => 'array',
             'email_alerts' => 'boolean',

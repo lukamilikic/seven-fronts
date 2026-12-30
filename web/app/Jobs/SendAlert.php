@@ -7,7 +7,7 @@ use App\Models\Message;
 use App\Models\Phase;
 use App\Models\Seat;
 use App\Notifications\Alert;
-use App\Services\GameService;
+use App\Services\Deciding;
 use App\Services\Resolver;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -35,7 +35,7 @@ class SendAlert implements ShouldQueue
         $this->onQueue('alerts')->afterCommit();
     }
 
-    public function handle(GameService $games, Resolver $resolver): void
+    public function handle(Deciding $deciding, Resolver $resolver): void
     {
         $seat = Seat::with('user', 'game')->findOrFail($this->seatId);
         $user = $seat->user;
@@ -44,9 +44,9 @@ class SendAlert implements ShouldQueue
         }
         $alert = match ($this->kind) {
             'message' => $this->message($seat, $resolver->map()['powers']),
-            'turn' => $this->turn($seat, $games),
-            'moved' => $this->moved($seat, $games, 'The site was down for a while.'),
-            'grace' => $this->moved($seat, $games, 'Time ran out and you had saved nothing, so the game waits one more day for you. It does so only once.'),
+            'turn' => $this->turn($seat, $deciding),
+            'moved' => $this->moved($seat, $deciding, 'The site was down for a while.'),
+            'grace' => $this->moved($seat, $deciding, 'Time ran out and you had saved nothing, so the game waits one more day for you. It does so only once.'),
             'ended' => $this->ended($seat, $resolver->map()),
             default => $this->reminder($seat),
         };
@@ -87,7 +87,7 @@ class SendAlert implements ShouldQueue
     }
 
     /** One alert covers both the phase that was resolved and the one that opened with it. */
-    private function turn(Seat $seat, GameService $games): ?Alert
+    private function turn(Seat $seat, Deciding $deciding): ?Alert
     {
         $phase = Phase::findOrFail($this->about);
         if ($phase->resolved_at) {
@@ -96,7 +96,7 @@ class SendAlert implements ShouldQueue
         $before = $seat->game->phases()->where('number', $phase->number - 1)->first();
         $lines = array_filter([
             $before && $seat->user->wants('resolved') ? "{$before->label()}: resolved. See what happened." : null,
-            $seat->user->wants('started') && $games->deciders($phase->state)->contains($seat->power)
+            $seat->user->wants('started') && $deciding->deciders($phase->state)->contains($seat->power)
                 ? "{$phase->label()}: yours are due ".$this->due($phase, $seat).'.' : null,
         ]);
 
@@ -104,10 +104,10 @@ class SendAlert implements ShouldQueue
     }
 
     /** There is more time than the player thinks (12.13, 12.14). */
-    private function moved(Seat $seat, GameService $games, string $why): ?Alert
+    private function moved(Seat $seat, Deciding $deciding, string $why): ?Alert
     {
         $phase = Phase::findOrFail($this->about);
-        $waits = ! $phase->resolved_at && $games->deciders($phase->state)->contains($seat->power)
+        $waits = ! $phase->resolved_at && $deciding->deciders($phase->state)->contains($seat->power)
             && ! $phase->submissions()->where('seat_id', $seat->id)->where('ready', true)->exists();
 
         return $waits && $seat->user->wants('started')

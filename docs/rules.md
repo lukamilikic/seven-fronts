@@ -207,6 +207,8 @@
 
 14.2 A game is rated if it was public and at least four of its seats belong to people when it ends.
 
-14.3 A rated game has one point to share. The winner gets all of it, including whoever led after the last year (11.3), and those who share a draw split it evenly. Before that, each of the seven seats is expected to get a part that depends on its rating: a player 400 points above another is expected to get ten times as much. A computer player counts as 1000. A rating changes by 100 times the difference between the part a player got and the part that was expected. Among seven equal players, a win brings 86, a draw between three brings 19, and going home with nothing costs 14.
+14.3 A rated game has one point to share. Owning 18 centers brings all of it, and those who share a draw split it evenly. When the last year ends the game (11.3), every power that is left gets a part in proportion to the square of its centers: with 9, 8, 7, 5, 3 and 2 centers that is 35, 28, 21, 11, 4 and 2 hundredths. So a narrow lead is worth little more than a close second place, and holding on is worth something.
 
-14.4 Whoever took over a seat loses nothing in that game. Whoever left a seat in a public game for someone else to take over loses 15.
+14.4 Before that, each of the seven seats is expected to get a part that depends on its rating: a player 400 points above another is expected to get ten times as much. A computer player counts as 1000. A rating changes by 100 times the difference between the part a player got and the part that was expected. Among seven equal players, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14.
+
+14.5 Whoever left a seat in a public game for someone else to take over pays at once for a lost game, and 15 more. Whoever took it over loses nothing in that game, and gains by how far they brought it: the part they got, less the part that the seat's centers were worth, by their squares, when they took it.

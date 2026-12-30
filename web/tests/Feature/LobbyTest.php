@@ -18,12 +18,12 @@ class LobbyTest extends GameTestCase
         $game = $this->lobby();
         $users = User::factory()->count(6)->create();
         foreach ($users->take(5) as $user) {
-            $this->games->join($user, $game);
+            $this->lobbies->join($user, $game);
         }
         $this->assertSame(GameStatus::Lobby, $game->refresh()->status);
         $this->assertNull($game->openPhase);
 
-        $this->games->join($users->last(), $game);
+        $this->lobbies->join($users->last(), $game);
         $game->refresh();
         $this->assertSame(GameStatus::Active, $game->status);
         $this->assertEqualsCanonicalizing(['US', 'SU', 'JP', 'IT', 'DE', 'GB', 'FR'], $game->seats->pluck('power')->all());
@@ -46,34 +46,34 @@ class LobbyTest extends GameTestCase
     {
         $game = $this->lobby(['is_public' => false]);
         $user = User::factory()->create();
-        $this->assertRefused('invite link', fn () => $this->games->join($user, $game));
-        $this->assertRefused('invite link', fn () => $this->games->join($user, $game, 'wrong'));
-        $this->games->join($user, $game, $game->invite_code);
+        $this->assertRefused('invite link', fn () => $this->lobbies->join($user, $game));
+        $this->assertRefused('invite link', fn () => $this->lobbies->join($user, $game, 'wrong'));
+        $this->lobbies->join($user, $game, $game->invite_code);
         $this->assertSame(2, $game->seats()->count());
     }
 
     public function test_nobody_joins_twice_or_late(): void
     {
         $game = $this->startedGame();
-        $this->assertRefused('already started', fn () => $this->games->join(User::factory()->create(), $game));
+        $this->assertRefused('already started', fn () => $this->lobbies->join(User::factory()->create(), $game));
         $lobby = $this->lobby();
-        $this->assertRefused('already in this game', fn () => $this->games->join(User::find($lobby->host_id), $lobby));
+        $this->assertRefused('already in this game', fn () => $this->lobbies->join(User::find($lobby->host_id), $lobby));
     }
 
     public function test_a_game_can_be_for_reliable_players_only(): void
     {
         $game = $this->lobby(['reliable' => true]);
         $quitter = User::factory()->create(['seats_left' => 1]);
-        $this->assertRefused('rarely miss', fn () => $this->games->join($quitter, $game));
-        $this->games->join(User::factory()->create(), $game); // new, so there is nothing against them
+        $this->assertRefused('rarely miss', fn () => $this->lobbies->join($quitter, $game));
+        $this->lobbies->join(User::factory()->create(), $game); // new, so there is nothing against them
         $this->assertSame(2, $game->seats()->count());
 
         // Four more games played to the end make it one in five.
         foreach (range(1, 4) as $i) {
-            $this->games->join($quitter, $this->lobby());
+            $this->lobbies->join($quitter, $this->lobby());
         }
         Game::where('id', '!=', $game->id)->update(['status' => GameStatus::Ended]);
-        $this->games->join($quitter->refresh(), $game);
+        $this->lobbies->join($quitter->refresh(), $game);
         $quitter->seats->first()->update(['missed_total' => 11]);
         $this->assertFalse($quitter->isReliable());
     }

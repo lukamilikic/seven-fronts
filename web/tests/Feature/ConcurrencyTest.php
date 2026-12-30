@@ -58,7 +58,7 @@ class ConcurrencyTest extends GameTestCase
         $results = Process::pool(function (Pool $pool) use ($people, $seat) {
             foreach ($people as $user) {
                 $pool->path(base_path())->command(['php', 'artisan', 'tinker', '--execute',
-                    'try { app(App\Services\GameService::class)->takeSeat(App\Models\User::find('.$user->id.'), App\Models\Seat::find('.$seat->id.')); echo "taken"; } catch (Illuminate\Validation\ValidationException $e) { echo "refused"; }']);
+                    'try { app(App\Services\Lobby::class)->takeSeat(App\Models\User::find('.$user->id.'), App\Models\Seat::find('.$seat->id.')); echo "taken"; } catch (Illuminate\Validation\ValidationException $e) { echo "refused"; }']);
             }
         })->start()->wait();
 

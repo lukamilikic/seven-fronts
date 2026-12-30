@@ -35,9 +35,9 @@ const due = (g: Row) => Number(!!g.mine?.decides && !g.mine.sealed);
 const dueFirst = (rows: Row[]) => [...rows].sort((a, b) => due(b) - due(a));
 const others = (n: number) => (n === 1 ? '1 other' : `${n} others`);
 /** What the host chose, where it is not the usual. */
-const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends after ${t.last_year}, in ${weeks(t.last_year, orderHours, adjustHours)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
-/** Every deadline used up: two turns of orders and retreats a year, and one of builds. */
-const weeks = (last: number, orders: number, adjust: number) => Math.ceil(((last - 1938) * (2 * (orders + adjust) + adjust)) / 168);
+const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends after ${t.last_year}, in ${weeks(t.last_year, orderHours, adjustHours, t.grace)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours, t.grace)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
+/** Every deadline used up: two turns of orders and retreats a year, and one of builds. Seven players may each be a day late once. */
+const weeks = (last: number, orders: number, adjust: number, grace: boolean) => Math.ceil(((last - 1938) * (2 * (orders + adjust) + adjust) + (grace ? 7 * 24 : 0)) / 168);
 const status = (g: Row) => {
     if (g.status === 'lobby') return `Waiting for players, ${g.players} of 7`;
     if (g.status === 'won') return 'Finished with a winner';
@@ -53,7 +53,7 @@ const status = (g: Row) => {
 <template>
     <Head title="Games" />
     <TopBar />
-    <main>
+    <main :class="{ busy: mine.rows.length }">
         <div class="head">
             <h1>Your games</h1>
             <div class="ways">
@@ -81,8 +81,8 @@ const status = (g: Row) => {
             <label>Messages
                 <select v-model="form.press"><option value="all">Private and public</option><option value="public">Public only</option><option value="none">None during the game</option></select>
             </label>
-            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours) }} weeks</b>, if every deadline is used up. Players who seal early make it shorter. If nobody has won by then, whoever has the most centers comes first.</template>
-                <template v-else><b>No fixed end.</b> If it takes until 1946, that is up to {{ weeks(1946, form.order_hours, form.adjust_hours) }} weeks, and until 1950 up to {{ weeks(1950, form.order_hours, form.adjust_hours) }}.</template></p>
+            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours, form.grace) }} weeks</b>, if every deadline is used up, and longer only if everyone agrees on more time. Players who seal early make it shorter. If nobody has won by then, whoever has the most centers comes first.</template>
+                <template v-else><b>No fixed end.</b> If it takes until 1946, that is up to {{ weeks(1946, form.order_hours, form.adjust_hours, form.grace) }} weeks, and until 1950 up to {{ weeks(1950, form.order_hours, form.adjust_hours, form.grace) }}.</template></p>
             <label class="tick"><input v-model="form.grace" type="checkbox" />Wait one more day, once for each player, when someone has saved nothing at the deadline</label>
             <label class="tick"><input v-model="form.reveal" type="checkbox" />Open all private messages and intercepts to everyone when the game is over</label>
             <label class="tick"><input v-model="form.anonymous" type="checkbox" />Hide names until the game is over, so players know each other only by their powers</label>
@@ -92,7 +92,7 @@ const status = (g: Row) => {
                 <label><input v-model="form.is_public" type="radio" :value="true" />Anyone</label>
                 <label><input v-model="form.is_public" type="radio" :value="false" />Only people with the invite link</label>
             </fieldset>
-            <p class="note">It begins when seven players have joined. Powers are dealt at random.{{ form.is_public ? ' Public games with at least four people count for the rating.' : ' Private games do not count for the rating.' }}</p>
+            <p class="note">It begins when seven players have joined. Powers are dealt at random.{{ form.is_public ? ' Public games with at least four people count for the rating, and only 18 centers bring a full win.' : ' Private games do not count for the rating.' }}</p>
             <p class="note">If a player stops sending orders, their seat opens, and the first person to take it gets it. {{ form.is_public ? 'The game does not wait for an open seat.' : 'The game still waits for an open seat until each deadline.' }}</p>
             <div class="buttons">
                 <button class="main" :disabled="form.processing">Start game</button>
@@ -109,7 +109,7 @@ const status = (g: Row) => {
             { name: 'open', title: 'Open games', ...open, empty: 'No public game is waiting for players right now.' },
             { name: 'vacant', title: 'Games that need a replacement', ...vacant, empty: '' },
         ].filter((l) => l.rows.length || l.empty)" :key="list.name">
-        <section :class="list.name">
+        <section :class="[list.name, { compact: list.rows.length > 2 }]">
             <h2 v-if="list.title">{{ list.title }}</h2>
             <ul v-if="list.rows.length">
                 <li v-for="g in dueFirst(list.rows)" :key="g.id">
@@ -182,6 +182,11 @@ legend { font-weight: 600; padding: 0; }
 .tick { font-weight: 400; }
 fieldset label { font-weight: 400; padding: 0.35rem 0; }
 .buttons { display: flex; gap: 0.6rem; }
+@media (min-width: 40.01rem) {
+    .busy { display: flex; flex-direction: column; }
+    .busy > .learn { order: 1; }
+    .busy > section:not(.mine) { order: 2; }
+}
 @media (max-width: 56rem) {
     li { grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; padding-bottom: 1.1rem; }
     .mini { grid-column: 1 / -1; min-height: 8.5rem; }
@@ -203,5 +208,15 @@ fieldset label { font-weight: 400; padding: 0.35rem 0; }
     .what { padding-right: 1.2rem; }
     .time { padding: 0.8rem 1.2rem 0; }
     .time svg { width: 3rem; }
+    /* With several games, each takes less of the screen. */
+    .compact ul { gap: 0.8rem; }
+    .compact li { grid-template-columns: 6.2rem minmax(0, 1fr); gap: 0; padding-bottom: 0; }
+    .compact .mini { grid-column: 1; grid-row: 1 / 3; min-height: 7rem; }
+    .compact .what { padding: 0.7rem 0.9rem 0.6rem; }
+    .compact h3 { font-size: 1.25rem; }
+    .compact .time { padding: 0 0.9rem 0.7rem; }
+    .compact .time svg { display: none; }
+    .compact .time strong { display: inline; font-size: 1rem; }
+    .compact .time .note { margin-left: 0.5rem; }
 }
 </style>

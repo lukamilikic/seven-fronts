@@ -15,6 +15,27 @@ class Resolver
         return $this->map ??= json_decode(file_get_contents(config('game.map')), true, flags: JSON_THROW_ON_ERROR);
     }
 
+    /** The board before the first turn. */
+    public function opening(): array
+    {
+        $map = $this->map();
+        $units = [];
+        $centers = [];
+        foreach ($map['powers'] as $power => $setup) {
+            foreach ($setup['units'] as [$type, $at]) {
+                $units[] = ['power' => $power, 'type' => $type, 'at' => $at];
+            }
+            foreach ($setup['home'] as $center) {
+                $centers[$center] = $power;
+            }
+        }
+
+        return [
+            'year' => $map['startYear'], 'season' => 'spring', 'phase' => 'orders',
+            'units' => $units, 'centers' => $centers,
+        ];
+    }
+
     /**
      * @return array{state: array, results: array}
      *

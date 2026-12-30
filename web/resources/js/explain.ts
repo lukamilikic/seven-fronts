@@ -120,4 +120,7 @@ export function sights(power: string, before: Pick<State, 'units' | 'centers'> &
 
 /** Where this power stands: its units, and the centers it started with and still owns. */
 export const standing = (power: string | null | undefined, { units, dislodged, centers }: Pick<State, 'units' | 'dislodged' | 'centers'>) =>
-    [...new Set([...[...units, ...(dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at), ...Object.keys(startingCenters).filter((id) => startingCenters[id] === power && centers[id] === power)])];
+    {
+    const own = [...units, ...(dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at);
+    return own.length ? own : Object.keys(startingCenters).filter((id) => startingCenters[id] === power && centers[id] === power);
+};

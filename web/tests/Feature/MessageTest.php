@@ -130,7 +130,7 @@ class MessageTest extends GameTestCase
         $id = Message::firstOrFail()->conversation->token;
 
         $seat->update(['flagged_at' => now()]);
-        $this->games->takeSeat($new = User::factory()->create(), $seat);
+        $this->lobbies->takeSeat($new = User::factory()->create(), $seat);
 
         $chats = $this->chats($game, $seat->power);
         $this->assertSame(['old public'], array_column(array_column($chats, 'last'), 'body'));
@@ -302,7 +302,7 @@ class MessageTest extends GameTestCase
         $this->write($game, $a, [$b], 'secret');
         $this->intercept($game, $seat->power, $a)->assertSessionHasNoErrors();
         $seat->update(['flagged_at' => now()]);
-        $this->games->takeSeat(User::factory()->create(), $seat);
+        $this->lobbies->takeSeat(User::factory()->create(), $seat);
         $this->assertSame(['left' => 1, 'tried' => true, 'found' => []], $this->intercepts($game, $seat->power));
         $this->intercept($game, $seat->power, $a)->assertSessionHasErrors('game');
     }

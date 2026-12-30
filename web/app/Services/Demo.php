@@ -9,11 +9,11 @@ class Demo
 {
     public const POWER = 'FR';
 
-    public function __construct(private Resolver $resolver, private GameService $games, private ComputerPlayer $computer) {}
+    public function __construct(private Resolver $resolver, private GameService $games, private Deciding $deciding, private ComputerPlayer $computer) {}
 
     public function start(): array
     {
-        return $this->games->opening();
+        return $this->resolver->opening();
     }
 
     public function ended(array $state): bool
@@ -31,7 +31,7 @@ class Demo
         $mine = array_map(fn (array $order) => ['power' => self::POWER] + $order, $this->games->checkOrders($orders, $state['phase'], true));
         ['state' => $next, 'results' => $results] = $this->resolve($state, $mine);
         $after = Arr::only($next, ['units', 'dislodged', 'centers']);
-        while (! $this->ended($next) && ! $this->games->deciders($next)->contains(self::POWER)) {
+        while (! $this->ended($next) && ! $this->deciding->deciders($next)->contains(self::POWER)) {
             $next = $this->resolve($next, [])['state'];
         }
 

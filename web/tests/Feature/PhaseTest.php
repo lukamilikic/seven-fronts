@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\GameStatus;
 use App\Models\User;
+use App\Services\Deadlines;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -165,13 +166,13 @@ class PhaseTest extends GameTestCase
     {
         $game = $this->startedGame();
         $phase = $this->phase($game);
-        $ask = fn (string $power, bool $agree = true) => $this->games->voteTime($this->seat($game, $power)->user, $phase, $agree);
+        $ask = fn (string $power, bool $agree = true) => app(Deadlines::class)->voteTime($this->seat($game, $power)->user, $phase, $agree);
         foreach (['US', 'SU', 'JP', 'IT', 'DE'] as $power) {
             $ask($power);
         }
         $ask('US', false);
         $ask('GB');
-        $this->assertSame(['for' => 5, 'of' => 7], $this->games->timeVotes($game, $phase));
+        $this->assertSame(['for' => 5, 'of' => 7], app(Deadlines::class)->timeVotes($game, $phase));
         $this->assertEquals($phase->deadline_at, $this->phase($game)->deadline_at);
 
         // Whoever leaves no longer stands in the way.

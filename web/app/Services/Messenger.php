@@ -124,10 +124,12 @@ class Messenger
         $told = fn (Message $m) => ['power' => $m->seat->power, 'body' => (string) str($m->body ?: 'A plan')->limit(80), 'at' => $m->created_at->toIso8601String()];
         // What the others said to each other, once the game is over and the host wanted it so.
         $opened = $seat->game->opensMessages() ? $seat->game->conversations()->whereDoesntHave('members', fn (Builder $q) => $q->where('seat_id', $seat->id))
-            ->has('messages')->with('members.seat', 'messages.seat')->get()->map(fn (Conversation $c) => [
-                'id' => $c->token, 'isPublic' => false, 'opened' => true, 'powers' => $c->members->pluck('seat.power')->values(), 'unread' => 0, 'muted' => false,
-                'last' => $told($c->messages->sortBy('id')->last()),
-            ]) : collect();
+            ->has('messages')->with('members.seat')->withMax('messages', 'id')->get() : collect();
+        $newest = Message::with('seat')->findMany($opened->pluck('messages_max_id'))->keyBy('id');
+        $opened = $opened->map(fn (Conversation $c) => [
+            'id' => $c->token, 'isPublic' => false, 'opened' => true, 'powers' => $c->members->pluck('seat.power')->values(), 'unread' => 0, 'muted' => false,
+            'last' => $told($newest->get($c->messages_max_id)),
+        ]);
 
         return $members->sortBy([['conversation.is_public', 'desc'], ['messages_max_id', 'desc']])->values()->map(fn (Member $m) => [
             'id' => $m->conversation->token,

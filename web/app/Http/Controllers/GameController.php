@@ -8,7 +8,10 @@ use App\Models\Game;
 use App\Models\Phase;
 use App\Models\Seat;
 use App\Services\ComputerPlayer;
+use App\Services\Deadlines;
+use App\Services\Deciding;
 use App\Services\GameService;
+use App\Services\Lobby;
 use App\Services\Messenger;
 use App\Services\Resolver;
 use Illuminate\Database\Eloquent\Builder;
@@ -21,10 +24,10 @@ use Illuminate\Support\Facades\Crypt;
 use Inertia\Inertia;
 use Inertia\Response;
 
-/** Turns requests into GameService calls, and games into pages. The rules live in the service. */
+/** Turns requests into calls of the services, and games into pages. The rules live in the services. */
 class GameController extends Controller
 {
-    public function __construct(private GameService $games, private Messenger $messenger) {}
+    public function __construct(private GameService $games, private Lobby $lobby, private Deadlines $deadlines, private Deciding $deciding, private Messenger $messenger) {}
 
     public function index(Request $request): Response
     {
@@ -62,7 +65,7 @@ class GameController extends Controller
         $open = $phase && ! $phase->resolved_at ? $phase : null;
         $seat = $game->seats->firstWhere('user_id', $userId);
         $sealed = $open?->submissions->where('ready', true)->pluck('seat_id');
-        $deciders = $open && $seat ? $this->games->deciders($open->state) : collect();
+        $deciders = $open && $seat ? $this->deciding->deciders($open->state) : collect();
 
         return [
             'id' => $game->id,
@@ -81,14 +84,14 @@ class GameController extends Controller
                 'power' => $seat->power,
                 'decides' => $deciders->contains($seat->power),
                 'sealed' => $sealed->contains($seat->id),
-                'waiting' => $this->games->awaited($game, $open->state)->whereNotIn('id', $sealed)->count(),
+                'waiting' => $this->deciding->awaited($game, $open->state)->whereNotIn('id', $sealed)->count(),
             ] : null,
         ];
     }
 
     public function store(Request $request): RedirectResponse
     {
-        return redirect()->route('games.show', $this->games->create($request->user(), $request->all()));
+        return redirect()->route('games.show', $this->lobby->create($request->user(), $request->all()));
     }
 
     /** Opening an invite link lets this browser session see the game and join it. */
@@ -194,7 +197,7 @@ class GameController extends Controller
                 'state' => $phase->state,
                 'results' => $phase->results,
                 'after' => $phase->results !== null && $next ? Arr::only($next->state, ['units', 'dislodged', 'centers']) : null,
-                'waiting' => $phase->resolved_at ? 0 : $this->games->awaited($game, $phase->state)
+                'waiting' => $phase->resolved_at ? 0 : $this->deciding->awaited($game, $phase->state)
                     ->whereNotIn('id', $phase->submissions()->where('ready', true)->pluck('seat_id'))->count(),
                 'deadline' => $phase->deadline_at->toIso8601String(),
                 'extraDays' => $phase->extra_days,
@@ -205,6 +208,7 @@ class GameController extends Controller
             'history' => fn () => $game->phases()->orderBy('number')->selectRaw("number, json_build_object('season', state->'season', 'year', state->'year', 'phase', state->'phase') as state")
                 ->get()->map(fn (Phase $p) => ['number' => $p->number, 'label' => $p->label()]),
             'years' => fn () => $this->years($game),
+            'newcomer' => $seat && $user->seats()->count() <= 3,
             'unseen' => $seat && $phase ? $this->unseen($seat) : [],
             'mine' => $seat && $phase && $phase->resolved_at === null ? $this->mine($phase, $seat) : null,
             'chats' => $seat && $phase ? $this->messenger->list($seat) : null,
@@ -263,19 +267,19 @@ class GameController extends Controller
 
     public function practice(Request $request): RedirectResponse
     {
-        return redirect()->route('games.show', $this->games->practice($request->user()));
+        return redirect()->route('games.show', $this->lobby->practice($request->user()));
     }
 
     public function fill(Request $request, Game $game): RedirectResponse
     {
-        $this->games->fill($request->user(), $game);
+        $this->lobby->fill($request->user(), $game);
 
         return back();
     }
 
     public function leave(Request $request, Game $game): RedirectResponse
     {
-        $this->games->leave($request->user(), $game);
+        $this->lobby->leave($request->user(), $game);
 
         return redirect('/')->with('status', 'You have left the game.');
     }
@@ -289,7 +293,7 @@ class GameController extends Controller
 
     public function rematch(Request $request, Game $game): RedirectResponse
     {
-        return redirect()->route('games.show', $this->games->rematch($request->user(), $game));
+        return redirect()->route('games.show', $this->lobby->rematch($request->user(), $game));
     }
 
     /** The only place that reads orders and votes for display, and only this player's own. */
@@ -299,14 +303,14 @@ class GameController extends Controller
 
         return [
             'power' => $seat->power,
-            'decides' => $this->games->deciders($phase->state)->contains($seat->power),
+            'decides' => $this->deciding->deciders($phase->state)->contains($seat->power),
             'orders' => $saved?->orders,
             'ready' => (bool) $saved?->ready,
             'version' => $saved?->version() ?? '',
-            'canVote' => $this->games->canVote($phase, $seat),
+            'canVote' => $this->deciding->canVote($phase, $seat),
             'voted' => $phase->drawVotes()->where('seat_id', $seat->id)->exists(),
             'drawProposed' => $phase->drawVotes()->exists(),
-            'time' => ['mine' => $phase->timeVotes()->where('seat_id', $seat->id)->exists(), 'more' => $phase->extra_days < GameService::MOST_EXTRA_DAYS] + $this->games->timeVotes($phase->game, $phase),
+            'time' => ['mine' => $phase->timeVotes()->where('seat_id', $seat->id)->exists(), 'more' => $phase->extra_days < Deadlines::MOST_EXTRA_DAYS] + $this->deadlines->timeVotes($phase->game, $phase),
         ];
     }
 
@@ -314,7 +318,7 @@ class GameController extends Controller
     {
         abort_unless($game->visibleTo($request->user()), 404);
         // Seeing a private game means having opened its invite link, or already being in it.
-        $this->games->join($request->user(), $game, $game->invite_code);
+        $this->lobby->join($request->user(), $game, $game->invite_code);
 
         return back();
     }
@@ -337,7 +341,7 @@ class GameController extends Controller
 
     public function voteTime(Request $request, Phase $phase): RedirectResponse
     {
-        $this->games->voteTime($request->user(), $phase, $request->validate(['agree' => ['required', 'boolean']])['agree']);
+        $this->deadlines->voteTime($request->user(), $phase, $request->validate(['agree' => ['required', 'boolean']])['agree']);
 
         return back();
     }
@@ -345,7 +349,7 @@ class GameController extends Controller
     public function takeSeat(Request $request, Seat $seat): RedirectResponse
     {
         abort_unless($seat->game->visibleTo($request->user()), 404);
-        $this->games->takeSeat($request->user(), $seat);
+        $this->lobby->takeSeat($request->user(), $seat);
 
         return back();
     }

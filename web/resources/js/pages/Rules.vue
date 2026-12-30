@@ -3,7 +3,7 @@ import { Head } from '@inertiajs/vue3';
 import type { Report, Unit } from '../board.ts';
 import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
-defineProps<{ sections: { title: string; html: string }[]; examples: { title: string; names: string[]; units: Unit[]; results: Report[] }[] }>();
+defineProps<{ sections: { title: string; html: string }[]; examples: { title: string; orders: string; result: string; names: string[]; units: Unit[]; results: Report[] }[] }>();
 </script>
 
 <template>
@@ -20,7 +20,7 @@ defineProps<{ sections: { title: string; html: string }[]; examples: { title: st
                 <div v-if="s.title.endsWith('Examples')" class="scenes">
                     <figure v-for="(e, n) in examples" :key="e.title">
                         <div class="scene"><WorldMap :units="e.units" :centers="{}" :results="e.results" :labels="e.names" /></div>
-                        <figcaption>{{ n + 1 }}. {{ e.title }}</figcaption>
+                        <figcaption><b>{{ n + 1 }}. {{ e.title }}</b><p>{{ e.orders }}</p><p class="so">{{ e.result }}</p></figcaption>
                     </figure>
                     <p class="note">An arrow head means the move worked. A bar means it did not, and a red dotted line is support that was cut.</p>
                 </div>
@@ -41,11 +41,13 @@ article { --focus: #1c6ea4; padding: 1.9rem 1.6rem 1.6rem; }
 section { scroll-margin-top: 1rem; }
 section + section { margin-top: 1.6rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); }
 h2 { margin-bottom: 0.7rem; }
-.scenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin-bottom: 1.2rem; }
+.scenes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.4rem 1.2rem; margin-bottom: 1.4rem; }
 .scenes .note { grid-column: 1 / -1; margin: 0; }
 figure { margin: 0; }
 .scene { height: 13rem; pointer-events: none; }
-figcaption { margin-top: 0.3rem; font-weight: 500; }
+figcaption { margin-top: 0.4rem; }
+figcaption p { margin: 0.1rem 0 0; }
+.so { font-weight: 500; }
 article :deep(:is(ul, ol)) { margin: 0 0 0.75rem; padding-left: 1.4rem; max-width: 65ch; }
 article :deep(ul) { list-style: disc; }
 article :deep(li) { margin-bottom: 0.25rem; }

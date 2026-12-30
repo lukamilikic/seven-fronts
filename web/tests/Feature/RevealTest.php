@@ -47,7 +47,7 @@ class RevealTest extends GameTestCase
 
         $seat = $this->seat($game, 'FR');
         $seat->update(['flagged_at' => now()]);
-        $this->games->takeSeat($volunteer = User::factory()->create(), $seat);
+        $this->lobbies->takeSeat($volunteer = User::factory()->create(), $seat);
         $this->actingAs($volunteer)->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->where('phase.number', 2));
     }
 

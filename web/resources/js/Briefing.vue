@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { the } from './board.ts';
 import { briefings } from './briefings.ts';
-defineProps<{ power: string; talks: boolean }>();
+defineProps<{ power: string; talks: boolean; open?: boolean }>();
+/** A phone has no room to spare, so there it waits to be opened. */
+const roomy = window.matchMedia('(min-width: 56rem) and (min-height: 45rem)').matches;
 </script>
 
 <template>
-    <details>
+    <details :open="open && roomy">
         <summary>Playing {{ the(power) }}</summary>
         <dl>
             <dt>In reach</dt><dd>{{ briefings[power].reach }}</dd>

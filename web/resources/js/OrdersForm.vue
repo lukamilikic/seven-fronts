@@ -7,7 +7,7 @@ import Seal from './Seal.vue';
 const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
-const emit = defineEmits<{ save: [ready: boolean]; find: [at: string] }>();
+const emit = defineEmits<{ save: [ready: boolean]; wait: []; find: [at: string] }>();
 
 const name = (id: string) => provinces[id].name;
 const units = computed(() => (props.state.phase === 'retreats' ? (props.state.dislodged ?? []).filter((d) => d.options.length) : props.state.units).filter((u) => plays(props.power, u)));
@@ -206,6 +206,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
             </div>
             <div v-else class="buttons">
                 <button class="seal" :disabled="busy || !!missing.length || short > 0">{{ asked ? 'Yes, open the turn' : last ? 'Seal and open the turn' : 'Seal orders' }}</button>
+                <button v-if="asked" type="button" @click="emit('wait')">Not yet</button>
                 <span v-if="kept" class="note kept" aria-live="polite">{{ kept }}</span>
             </div>
         </div>

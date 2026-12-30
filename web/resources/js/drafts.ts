@@ -1,0 +1,135 @@
+// Keeping the player's orders safe: a draft saves itself, survives a closed tab, and is never replaced behind the player's back.
+import { computed, nextTick, ref, watch, type Ref } from 'vue';
+import { isComplete, type Order, type State } from './board.ts';
+
+export interface Mine { power: string; decides: boolean; orders: Order[] | null; ready: boolean; version: string }
+export interface Turn { id: number; open: boolean; waiting: number; state: State }
+export interface Answer { saved: () => void; refused: (why: string) => void; offline: () => void; done: () => void }
+/** What the page brings along. `send` puts the orders on the server, quietly for a draft that saves itself. */
+export interface Desk {
+    turn: () => Turn | null;
+    mine: () => Mine | null;
+    practice: boolean;
+    orders: Ref<Order[]>;
+    /** Starts again from what the server has. */
+    redraft: () => void;
+    send: (phase: number, body: { orders: Order[]; ready: boolean; over: string }, quiet: boolean, answer: Answer) => void;
+    /** Orders were saved because the player asked for it. */
+    saved: (sealed: boolean) => void;
+}
+
+const PAUSE = 900;
+
+/** The server gives the same orders back with their parts in another sequence. */
+const plain = (orders: Order[]) => JSON.stringify(orders.map((o) => Object.entries(o).filter(([, v]) => v != null && v !== false).sort(([a], [b]) => a.localeCompare(b))).sort());
+
+export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }: Desk) {
+    /** What the server has. */
+    const savedAs = ref('');
+    /** The version on the server that this window has seen and builds on. */
+    const base = ref('');
+    /** What the player started from in this window. */
+    let untouched = '';
+    /** The request never arrived, so the page has to say so itself. */
+    const lost = ref('');
+    const written = () => JSON.stringify(orders.value);
+    /** The player is waiting for an answer, or a draft is on its way by itself. */
+    const busy = ref(false);
+    const saving = ref(false);
+    const savedAt = ref('');
+    /** Nothing saved before, and nothing done here: looking at a turn is not the same as giving orders. */
+    const pristine = () => savedAs.value === '' && written() === untouched;
+    const dirty = computed(() => written() !== savedAs.value);
+
+    // Unsaved orders are kept in this tab: an installed app may open a link, such as the rules, in place of the game.
+    const key = () => `draft-${turn()?.id}-${mine()?.power}`;
+    function reset() {
+        redraft();
+        untouched = written();
+        savedAs.value = mine()?.orders ? untouched : '';
+        base.value = mine()?.version ?? '';
+        const kept = mine()?.decides && !mine()!.ready ? sessionStorage.getItem(key()) : null;
+        if (kept) orders.value = JSON.parse(kept);
+    }
+    // Only a new phase replaces the draft: a live update must not undo what the player is writing, or drop the unit they have picked.
+    watch(() => `${turn()?.id} ${mine()?.power} ${mine()?.decides}`, reset, { immediate: true });
+    /**
+     * Orders saved in another window or on another device. A page left alone follows them, and so does one where they were sealed.
+     * Otherwise the player has two drafts, and has to say which one counts.
+     */
+    watch([() => turn()?.id, () => mine()?.version, busy, saving], ([id], [before]) => {
+        if (busy.value || saving.value || id !== before || !mine()?.decides || mine()!.version === base.value) return;
+        const own = savedAs.value !== '' && !!mine()!.orders && plain(mine()!.orders!) === plain(JSON.parse(savedAs.value)); // this window's own save, coming back
+        if (own && !(mine()!.ready && dirty.value)) base.value = mine()!.version;
+        else if (mine()!.ready || written() === untouched) theirs();
+    });
+    const clash = computed(() => !busy.value && !saving.value && !!mine()?.decides && !mine()!.ready && mine()!.version !== base.value);
+    function theirs() { sessionStorage.removeItem(key()); reset(); }
+    function ours() { base.value = mine()!.version; save(false); }
+    watch([orders, dirty], () => {
+        if (!mine()?.decides) return;
+        if (dirty.value && !pristine()) sessionStorage.setItem(key(), written());
+        else sessionStorage.removeItem(key());
+    });
+
+    let timer: ReturnType<typeof setTimeout>;
+    /** Pressed while a draft was still on its way. */
+    let sealNext = false;
+    /** The server said no to exactly these, so only a change is worth another try. */
+    let refusedAs = '';
+    /** A draft saves itself, so that nobody misses a turn for want of a button. */
+    function autosave() {
+        clearTimeout(timer);
+        if (practice || !turn()?.open || !mine()?.decides || mine()!.ready || busy.value || saving.value || clash.value || !dirty.value || pristine() || !orders.value.every(isComplete)) return;
+        const sent = written();
+        if (sent === refusedAs) return;
+        saving.value = true;
+        lost.value = '';
+        send(turn()!.id, { orders: JSON.parse(sent), ready: false, over: base.value }, true, {
+            saved: () => { savedAs.value = untouched = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); },
+            refused: (why) => { refusedAs = sent; lost.value = why; },
+            offline: () => { lost.value = 'Not saved. Check your connection.'; },
+            done: () => {
+                saving.value = false;
+                // Only after the page has the version that this save became.
+                void nextTick(() => { if (sealNext) { sealNext = false; save(true); } else if (!lost.value) later(); });
+            },
+        });
+    }
+    const later = () => { clearTimeout(timer); timer = setTimeout(autosave, PAUSE); };
+    watch(orders, later);
+
+    /** Everyone else has sealed, so this seal opens the turn and cannot be broken any more. */
+    const lastToSeal = computed(() => !practice && !!mine()?.decides && !mine()!.ready && turn()!.waiting === 1);
+    /** Asked once before a turn is opened with nothing but holding units. */
+    const asked = ref(false);
+    let askedAt = 0;
+    watch([orders, () => turn()?.id], () => { asked.value = false; });
+    function save(ready: boolean) {
+        if (!orders.value.every(isComplete)) return;
+        clearTimeout(timer);
+        if (saving.value) { sealNext ||= ready; return; }
+        if (ready && lastToSeal.value && !asked.value && turn()!.state.phase === 'orders' && orders.value.every((o) => o.action === 'hold')) { asked.value = true; askedAt = Date.now(); return; }
+        if (ready && asked.value && Date.now() - askedAt < 700) return; // the second half of a double tap is no answer
+        const sent = written();
+        busy.value = true;
+        lost.value = '';
+        send(turn()!.id, { orders: JSON.parse(sent), ready, over: base.value }, false, {
+            saved: () => { savedAs.value = untouched = sent; saved(ready); },
+            refused: () => {}, // the page shows the reason
+            offline: () => { lost.value = `${ready ? 'Not sealed' : 'Not saved'}. Check your connection and try again.`; },
+            done: () => { busy.value = false; },
+        });
+    }
+
+    /** Where the player's work stands, always in sight. */
+    const kept = computed(() => {
+        if (practice || !mine()?.decides || mine()!.ready) return '';
+        if (saving.value) return 'Saving…';
+        if (clash.value) return 'Two drafts';
+        if (pristine()) return turn()!.state.phase === 'builds' ? '' : 'Nothing saved yet. Give an order, or seal.';
+        return dirty.value ? 'Not saved yet' : savedAt.value ? `Draft saved, ${savedAt.value}` : 'Draft saved';
+    });
+
+    return { lost, busy, dirty, clash, theirs, ours, autosave, save, lastToSeal, asked, kept };
+}

@@ -4,8 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Enums\GameStatus;
 use App\Models\Game;
+use App\Models\Seat;
 use App\Models\User;
 use App\Services\Resolver;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -14,13 +16,30 @@ class PlayerController extends Controller
 {
     private const LISTED = 100;
 
+    private const MEASURED = 300;
+
     /** The ladder: everyone who has finished a rated game (section 14 of the rules). */
     public function index(): Response
     {
         return Inertia::render('Ladder', [
             'players' => User::where('rated_games', '>', 0)->orderByDesc('rating')->orderBy('id')->limit(self::LISTED)->get()
                 ->map(fn (User $u) => ['name' => $u->name, 'rating' => $u->rating, 'games' => $u->rated_games]),
+            'powers' => Cache::remember('powers', 3600, fn () => $this->byPower()),
         ]);
+    }
+
+    /** How each power has done in the last rated games. People play the map differently than computers do. */
+    private function byPower(): array
+    {
+        $games = Game::where('is_public', true)->whereHas('seats', fn ($q) => $q->whereNotNull('rating_change'))->with('seats', 'latestPhase')->latest('id')->limit(self::MEASURED)->get();
+
+        return $games->flatMap(fn (Game $game) => $game->seats->map(fn (Seat $seat) => [
+            'power' => $seat->power, 'centers' => $game->latestPhase->centers($seat->power),
+            'first' => $game->winner === $seat->power, 'shared' => $game->status === GameStatus::Drawn && in_array($seat->power, $game->sharers ?? [], true),
+        ]))->groupBy('power')->map(fn ($rows, string $power) => [
+            'power' => $power, 'games' => $rows->count(), 'first' => $rows->where('first', true)->count(), 'shared' => $rows->where('shared', true)->count(),
+            'out' => $rows->where('centers', 0)->count(), 'centers' => round($rows->avg('centers'), 1),
+        ])->sortByDesc('centers')->values()->all();
     }
 
     public function show(User $user, Resolver $resolver): Response

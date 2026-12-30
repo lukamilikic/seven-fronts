@@ -7,7 +7,7 @@ use Illuminate\Support\Arr;
 /** "Who do you trust?", the first demo: two choices for France, one of them against a liar. The visitor's session keeps it. */
 class Trust
 {
-    public function __construct(private Resolver $resolver, private GameService $games) {}
+    public function __construct(private Resolver $resolver) {}
 
     /** The rumor points at the liar three times out of four, so it helps without giving the answer. */
     public function start(): array
@@ -28,7 +28,7 @@ class Trust
     {
         $second = $game['rounds'] !== [];
         // France may have lost the Low Countries. A year later it has them back.
-        $centers = ['LOW' => 'FR'] + ($second ? $game['rounds'][0]['after']['centers'] : ['RHI' => 'DE'] + $this->games->opening()['centers']);
+        $centers = ['LOW' => 'FR'] + ($second ? $game['rounds'][0]['after']['centers'] : ['RHI' => 'DE'] + $this->resolver->opening()['centers']);
         $unit = fn (string $power, string $type, string $at) => ['power' => $power, 'type' => $type, 'at' => $at];
 
         return [

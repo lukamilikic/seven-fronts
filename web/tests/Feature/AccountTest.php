@@ -4,12 +4,14 @@ namespace Tests\Feature;
 
 use App\Enums\GameStatus;
 use App\Models\User;
+use App\Notifications\AddressChanged;
 use App\Providers\AppServiceProvider;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Tests\GameTestCase;
 
 class AccountTest extends GameTestCase
@@ -30,16 +32,27 @@ class AccountTest extends GameTestCase
         $this->assertAuthenticated();
     }
 
+    public function test_a_forgotten_password_signs_out_whoever_is_in(): void
+    {
+        $user = User::factory()->create();
+        DB::table('sessions')->insert(['id' => 'intruder', 'user_id' => $user->id, 'payload' => '', 'last_activity' => 0]);
+        $new = ['token' => Password::createToken($user), 'email' => $user->email, 'password' => 'a new password'];
+        $this->post('/reset-password', $new)->assertSessionHasNoErrors();
+        $this->assertDatabaseMissing('sessions', ['id' => 'intruder']);
+    }
+
     public function test_a_new_address_has_to_be_confirmed(): void
     {
         Notification::fake();
         $user = User::factory()->create();
+        $old = $user->email;
         $taken = User::factory()->create()->email;
         $this->actingAs($user)->put('/account/email', ['email' => $taken, 'current_password' => 'password'])->assertSessionHasErrors('email');
         $this->put('/account/email', ['email' => 'New@example.test', 'current_password' => 'password'])->assertSessionHasNoErrors();
         $this->assertSame('new@example.test', $user->refresh()->email);
         $this->assertFalse($user->hasVerifiedEmail());
         Notification::assertSentTo($user, VerifyEmail::class);
+        Notification::assertSentOnDemand(AddressChanged::class, fn ($n, $channels, $to) => $to->routes['mail'] === $old);
     }
 
     public function test_a_deleted_account_leaves_no_trace_of_the_person_and_no_hole_in_the_games(): void
@@ -48,7 +61,7 @@ class AccountTest extends GameTestCase
         $user = $this->seat($game, 'FR')->user;
         $everyone = [$this->seat($game, 'DE')->id];
         $this->actingAs($user)->post("/games/{$game->id}/messages", ['seats' => $everyone, 'body' => 'hello'])->assertSessionHasNoErrors();
-        $waiting = $this->games->create($user, ['name' => 'Mine', 'is_public' => false, 'order_hours' => 24, 'adjust_hours' => 12]);
+        $waiting = $this->lobbies->create($user, ['name' => 'Mine', 'is_public' => false, 'order_hours' => 24, 'adjust_hours' => 12]);
         $user->updatePushSubscription('https://fcm.googleapis.com/x', 'key', 'token');
         [$name, $email] = [$user->name, $user->email];
 

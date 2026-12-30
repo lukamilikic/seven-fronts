@@ -37,6 +37,8 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     const plan = computed(() => firstIdea.value.filter((o) => o.action !== 'hold' && isComplete(o)));
     const usable = computed(() => own() && plan.value.some((o) => orders.value.some((mine) => mine.at === o.at)));
 
+    /** Whose plan it is, when it came with a message. */
+    const author = ref('');
     const labTitle = useTemplateRef<HTMLElement>('labTitle');
     const labLink = useTemplateRef<HTMLElement>('labLink');
     /** The button that was pressed is gone, so the keyboard goes on from the title, or from the way in. */
@@ -50,6 +52,7 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     }
     function restart(from: Order[] = orders.value) {
         begun = true;
+        author.value = '';
         ahead.value = tried.value = null;
         past.value = [];
         later.value = [];
@@ -57,8 +60,9 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
         lab.orders.value = lab.orders.value.map((o) => from.find((mine) => mine.at === o.at) ?? o);
     }
     /** Lays out a plan that came with a message. */
-    function study(sent: Order[]) {
+    function study(sent: Order[], by: string) {
         restart(sent.map(({ at, action, from, to, convoy }) => ({ at, action, from, to: action === 'support' ? (to ?? null) : to, convoy })));
+        author.value = by;
         openLab(true);
     }
     function goAhead() {
@@ -99,8 +103,10 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
         const given = lab.orders.value.filter((o) => o.action !== 'hold');
         return { text: `${given.length} ${given.length === 1 ? 'order' : 'orders'}`, label: 'See what would happen', off: attempt.processing || !given.length || !given.every(isComplete), stay: true };
     });
+    /** Where to look first: at the units a plan is about. */
+    const labFocus = computed(() => (author.value && !ahead.value ? [...new Set(firstIdea.value.filter((o) => o.action !== 'hold').flatMap((o) => [o.at, o.to ?? o.at]))] : null));
     const labFrame = computed(() => (tried.value ? [...new Set(tried.value.results.filter((r) => r.order.action !== 'hold').flatMap((r) => [r.order.at, r.order.to ?? r.order.at]))].filter((id) => provinces[id]) : []));
     watch(() => phase()?.id, () => { begun = false; ahead.value = tried.value = null; past.value = []; later.value = []; trying.value = false; });
 
-    return { trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame };
+    return { author, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus };
 }

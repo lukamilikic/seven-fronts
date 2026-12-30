@@ -6,6 +6,8 @@ use App\Enums\GameStatus;
 use App\Models\Game;
 use App\Models\Phase;
 use App\Models\Seat;
+use App\Models\User;
+use Illuminate\Support\Collection;
 
 /** Whether a game is over, who comes out of it with what (section 11), and what that does to ratings (section 14). */
 class Endings
@@ -21,8 +23,8 @@ class Endings
     /** What computer players count as. */
     private const AVERAGE = 1000;
 
-    /** 14.4: the price of a seat that someone else had to take over. */
-    public const LEAVING_COSTS = 15;
+    /** 14.5: the price of a seat that someone else had to take over, on top of a lost game. */
+    private const LEAVING_COSTS = 15;
 
     public function __construct(private Resolver $resolver) {}
 
@@ -95,7 +97,58 @@ class Endings
         return $people->contains(fn (Seat $s) => ! $s->flagged_at || ! $computers);
     }
 
-    /** Moves everyone's rating by how much better or worse they did than their ratings said they would (14.3). */
+    /**
+     * How the one point of a rated game is shared out (14.3). Only 18 centers bring all of it.
+     *
+     * @return array<string, float> by power
+     */
+    private function parts(Game $game, Phase $board): array
+    {
+        $timeRanOut = $game->last_year && $board->state['phase'] === 'finished' && $board->state['year'] >= $game->last_year
+            && ! ($game->winner && $board->centers($game->winner) >= $this->resolver->map()['centersToWin']);
+        if ($timeRanOut) {
+            return $this->bySquares($board, $this->survivors($game, $board));
+        }
+        $winners = $game->status === GameStatus::Won ? [$game->winner] : ($game->sharers ?? $this->survivors($game, $board));
+
+        return array_fill_keys($winners, 1 / count($winners));
+    }
+
+    /** In proportion to the square of each power's centers, so that a big lead is worth much more than a small one. */
+    private function bySquares(Phase $board, array $powers): array
+    {
+        $squares = array_map(fn (string $power) => $board->centers($power) ** 2, array_combine($powers, $powers));
+
+        return array_map(fn (int $square) => $square / max(1, array_sum($squares)), $squares);
+    }
+
+    /** What the centers of a seat are worth on this board, for whoever takes it over (14.5). */
+    public function partNow(Phase $board, string $power): float
+    {
+        return $this->bySquares($board, array_keys($this->resolver->map()['powers']))[$power];
+    }
+
+    /** @return Collection<int, float> the part of the point that each seat's rating makes likely, by seat */
+    private function expected(Collection $seats): Collection
+    {
+        $weights = $seats->mapWithKeys(fn (Seat $s) => [$s->id => 10 ** (($s->user->rating ?? self::AVERAGE) / 400)]);
+
+        return $weights->map(fn (float $weight) => $weight / $weights->sum());
+    }
+
+    /** 14.5: whoever leaves a seat pays for a lost game, and something on top once somebody else has to play it. */
+    public function leavingCosts(Seat $seat): int
+    {
+        $seats = $seat->game->seats()->with('user')->get();
+        if (! $seat->game->is_public) {
+            return 0;
+        }
+        $rated = $seats->whereNotNull('user_id')->count() >= self::RATED_PEOPLE;
+
+        return self::LEAVING_COSTS + ($rated ? (int) round(self::STAKE * $this->expected($seats)[$seat->id]) : 0);
+    }
+
+    /** Moves everyone's rating by how much better or worse they did than their ratings said they would (14.4). */
     public function rate(Game $game): void
     {
         $seats = $game->seats()->with('user')->get();
@@ -103,17 +156,18 @@ class Endings
         if (! $game->is_public || $game->status === GameStatus::Ended || $seats->whereNotNull('user_id')->count() < self::RATED_PEOPLE) {
             return;
         }
-        $shares = $game->status === GameStatus::Won ? [$game->winner] : ($game->sharers ?? $this->survivors($game, $board));
-        $weight = fn (Seat $s) => 10 ** (($s->user->rating ?? self::AVERAGE) / 400);
-        $all = $seats->sum($weight);
-        foreach ($seats->whereNotNull('user_id') as $seat) {
-            $won = in_array($seat->power, $shares, true) ? 1 / count($shares) : 0;
-            $change = (int) round(self::STAKE * ($won - $weight($seat) / $all));
-            if ($seat->replaced && ! $seat->flagged_at) {
-                $change = max(0, $change); // whoever stepped in for someone else has nothing to lose
+        $parts = $this->parts($game, $board);
+        $expected = $this->expected($seats);
+        foreach ($seats->whereNotNull('user_id')->sortBy('user_id') as $seat) { // always in the same order, as other games may be counting the same players
+            if ($seat->user->deleted_at) {
+                continue;
             }
+            $part = $parts[$seat->power] ?? 0;
+            $change = $seat->replaced && ! $seat->flagged_at
+                ? max(0, (int) round(self::STAKE * ($part - ($seat->part_at_start ?? $expected[$seat->id])))) // 14.5
+                : (int) round(self::STAKE * ($part - $expected[$seat->id]));
             $seat->update(['rating_change' => $change]);
-            $seat->user->increment('rating', $change, ['rated_games' => $seat->user->rated_games + 1]);
+            User::whereKey($seat->user_id)->incrementEach(['rating' => $change, 'rated_games' => 1]);
         }
     }
 }

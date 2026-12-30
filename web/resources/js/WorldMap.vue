@@ -24,6 +24,8 @@ const props = defineProps<{
     focus?: string[] | 'world';
     /** What the selected unit can do instead. Shown where the order pad is hidden. */
     actions?: { id: string; text: string; on: boolean; off?: boolean }[];
+    /** Whether a unit is still without an order, which a button then leads to. */
+    more?: boolean;
     /** The next step, where the order pad is hidden. `text` says how far the player is. Sealing goes back to the pad, trying things out does not. */
     seal?: { text: string; label: string; off: boolean; stay?: boolean };
     /** Where the page has its own button for skipping. */
@@ -34,7 +36,7 @@ const props = defineProps<{
     /** For a small scene: only these provinces are named, and nothing else is written on the map. */
     labels?: string[];
 }>();
-const emit = defineEmits<{ pick: [province: string]; act: [action: string]; seal: []; settled: [] }>();
+const emit = defineEmits<{ pick: [province: string]; act: [action: string]; seal: []; next: []; settled: [] }>();
 
 interface Shape { path: string; spot: number[]; name: number[]; rest: number[]; lines: string[]; center?: number[]; leader?: number[] }
 const table = shapes.provinces as unknown as Record<string, Shape>;
@@ -81,7 +83,16 @@ watch(() => props.results && JSON.stringify([props.units, props.results]), () =>
 });
 onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
 const drawing = useTemplateRef('drawing');
-defineExpose({ play, finish, drawing: () => drawing.value!, find: (id: string) => show([id, ...(props.targets ?? [])]) });
+/** For a picture of the board: the same on every screen, whatever the zoom. `take` copies the drawing before it first waits for anything. */
+const posing = ref(false);
+async function posed<T>(take: (drawing: SVGSVGElement) => T): Promise<Awaited<T>> {
+    posing.value = true;
+    await nextTick();
+    const taken = take(drawing.value!);
+    posing.value = false;
+    return await taken;
+}
+defineExpose({ play, finish, posed, find: (id: string) => show([id, ...(props.targets ?? [])]) });
 
 const told = computed(() => !!(props.results && props.after));
 const owners = computed(() => (told.value && stage.value === 3 ? props.after!.centers : props.centers));
@@ -116,6 +127,22 @@ const pieces = computed<Shown[]>(() => {
         for (const p of list) if (p.out && !props.after!.dislodged?.some((d) => `${d.at}` === p.key.replace('out ', ''))) p.gone = true;
     return list.filter((p) => !(p.gone && stage.value === 3 && props.results!.some((r) => r.outcome === 'disbanded')));
 });
+/** Zoomed out, pieces grow against the map. Those that would cover each other step apart a little. */
+const stands = computed<Record<string, number[]>>(() => {
+    const list = props.units.map((u) => ({ id: u.at, x: spot(u.at)[0], y: spot(u.at)[1] }));
+    if (grown.value === 1 || plain.value) return {};
+    const [wide, high] = [33 * grown.value, 19 * grown.value];
+    for (let round = 0; round < 6; round++)
+        for (const [i, a] of list.entries()) for (const b of list.slice(i + 1)) {
+            const [dx, dy] = [b.x - a.x, b.y - a.y];
+            const [ox, oy] = [wide - Math.abs(dx), high - Math.abs(dy)];
+            if (ox <= 0 || oy <= 0) continue;
+            if (oy < ox) { const by = (oy / 2) * (dy < 0 ? -1 : 1); a.y -= by; b.y += by; } else { const by = (ox / 2) * (dx < 0 ? -1 : 1); a.x -= by; b.x += by; }
+        }
+    return Object.fromEntries(list.map((u) => [u.id, [u.x, u.y]]));
+});
+/** Only a piece that is still where its turn began: the others are on their way. */
+const place = (p: Shown) => (!p.out && p.where === spot(p.at) && p.key === p.at ? (stands.value[p.at] ?? p.where) : p.where);
 /** Where a unit stands, the name makes room for it. */
 const holders = computed<Record<string, string>>(() => Object.fromEntries((told.value && stage.value > 1 ? props.after!.units : props.units).map((u) => [u.at, u.power])));
 const occupied = computed(() => new Set(Object.keys(holders.value)));
@@ -147,23 +174,44 @@ const lines = computed(() => {
         if ((o.action === 'support' || o.action === 'convoy') && o.from && o.to !== undefined) {
             // Someone else's move is only a promise until the orders open, so it is drawn faintly.
             const promised = !props.results && o.to && !list.some((m) => m.at === o.from) ? [{ ...by, kind: 'move promised', bad: false, ...course(o.from, o.to) }] : [];
+            // A fleet on the army's way needs no line to it, only a mark that it carries.
+            const route = o.action === 'convoy' && o.to ? along(course(o.from, o.to)) : [];
+            if (route.some(([x, y]) => Math.hypot(x - spot(o.at)[0], y - spot(o.at)[1]) < 34)) {
+                const here = spot(o.at);
+                return [...promised, { ...by, kind: 'convoy', bad: o.bad, from: here, to: here, control: here, middle: here, ring: true }];
+            }
             return [...promised, { ...by, kind: o.action, bad: o.bad, ...bend(spot(o.at), o.to ? course(o.from, o.to).middle : spot(o.from), o.to ? 5 : 17) }];
         }
         return [];
-    }).map(({ at: id, power, kind, bad, from, middle, to, control }, i) => {
+    }).map(({ at: id, power, kind, bad, from, middle, to, control, ...shape }, i) => {
         const angle = Math.atan2(to[1] - control[1], to[0] - control[0]);
         const wing = (turn: number, size: number) => `${(to[0] + size * Math.cos(angle + turn)).toFixed(1)} ${(to[1] + size * Math.sin(angle + turn)).toFixed(1)}`;
         const tip = !kind.startsWith('move') ? '' : bad ? `M${wing(Math.PI / 2, 6)}L${wing(-Math.PI / 2, 6)}` : `M${wing(2.55, 8)}L${to}L${wing(-2.55, 8)}`;
-        return { id, power, kind, bad, from, control, to, path: `M${from}Q${control} ${to}`, tip, middle, delay: Math.min(1100, i * 45) };
+        return { id, power, kind, bad, from, control, to, path: 'ring' in shape ? `M${from[0] - 21} ${from[1]}a21 15 0 1 0 42 0a21 15 0 1 0 -42 0` : `M${from}Q${control} ${to}`, tip, middle, delay: Math.min(1100, i * 45) };
     });
 });
 /** Markers that an arrow runs over step back while it is there. */
 const crossed = computed(() => new Set(lands.filter((a) => a.center && lines.value.some((l) => along(l).some(([x, y]) => Math.hypot(x - a.center![0], y - a.center![1]) < 10))).map((a) => a.id)));
 /** An empty province has its name in the middle, so the arrow stops further out. */
-const course = (from: string, to: string, type?: Unit['type']) => bend(spot(from), spot(to), occupied.value.has(to) ? 17 : 23, type === 'fleet' ? channel(from, to) : undefined);
+function course(from: string, to: string, type?: Unit['type']) {
+    const via = type === 'fleet' ? channel(from, to) : undefined;
+    const usual = bend(spot(from), spot(to), occupied.value.has(to) ? 17 : 23, via);
+    // In a small province the tip would stop at the border, so there the arrow comes over the piece as well.
+    const lands = (line: typeof usual) => within(to, along(line).at(-2)!);
+    if (lands(usual)) return usual;
+    const hop = bend(spot(from), spot(to), 17, via, 1);
+    return lands(hop) ? hop : bend(spot(from), spot(to), 9, via);
+}
+const pen = document.createElement('canvas').getContext('2d')!;
+const outlines = new Map(areas.map((a) => [a.id, new Path2D(a.path)]));
+const within = (id: string, [x, y]: number[]) => pen.isPointInPath(outlines.get(id)!, x, y, 'evenodd');
+/** The way round for the few fleets whose shared sea is far from the straight line. */
+const ways: Record<string, number[]> = { 'KOR VLA': [1625, 330], 'SAF WAF': [560, 900], 'MUR NOR': [684, -57], 'LEN POL': [686, 104], 'CAN NYC': [365, 405] };
 /** A fleet that follows a coast is drawn over the water it follows, and not across the land between. */
 function channel(from: string, to: string): number[] | undefined {
     if (provinces[from].type === 'sea' || provinces[to].type === 'sea') return undefined;
+    const known = ways[[from, to].sort().join(' ')];
+    if (known) return known;
     const middle = [0, 1].map((q) => (spot(from)[q] + spot(to)[q]) / 2);
     const far = (id: string) => Math.hypot(spot(id)[0] - middle[0], spot(id)[1] - middle[1]);
     const shared = neighbors('fleet', from).filter((id) => provinces[id].type === 'sea' && neighbors('fleet', to).includes(id)).sort((a, b) => far(a) - far(b))[0];
@@ -173,11 +221,11 @@ function channel(from: string, to: string): number[] | undefined {
  * A slightly curved line that stops short of both ends, so units and opposite moves stay readable.
  * Between close neighbors two pieces would hide it, so there it hops around them and comes down on the target.
  */
-function bend(a: number[], b: number[], stop: number, via?: number[]) {
+function bend(a: number[], b: number[], stop: number, via?: number[], close?: number) {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     const [u, n] = [[(b[0] - a[0]) / length, (b[1] - a[1]) / length], [-(b[1] - a[1]) / length, (b[0] - a[0]) / length]];
     const cut = (d: number) => Math.min(d, length / 3);
-    const near = Math.max(0, Math.min(1, (64 - length) / 22));
+    const near = close ?? Math.max(0, Math.min(1, (64 - length) / 22));
     const mix = (far: number, close: number) => far + (close - far) * near;
     /** So far along the line from one end, and so far beside it. */
     const place = (p: number[], along: number, beside: number) => [0, 1].map((q) => p[q] + u[q] * along + n[q] * beside);
@@ -193,60 +241,74 @@ const along = ({ from, control, to }: { from: number[]; control: number[]; to: n
 
 // ---- names ----
 /** Zoomed out, pieces and names grow against the map so that they stay about the same on the screen. */
-const grown = computed(() => (props.still || props.labels ? 1 : Math.max(1, Math.min(1.45, 0.92 / scale.value))));
+const grown = computed(() => (props.still || props.labels || posing.value ? 1 : Math.max(1, Math.min(1.45, 0.92 / scale.value))));
 /** From very far away a piece is only a mark in its owner's color: a square for an army, a disc for a fleet. */
-const plain = computed(() => !props.still && !props.labels && scale.value < 0.5);
-const letters = computed(() => 11 * Math.max(1, Math.min(2.1, 1 / scale.value)));
+const plain = computed(() => !props.still && !props.labels && !posing.value && scale.value < 0.5);
+/** From that far, names keep their size on the screen as well, and only the wide seas have room for one. */
+const letters = computed(() => (plain.value ? 10.5 / scale.value : 11 * Math.max(1, Math.min(2.1, 1 / scale.value))));
 interface Name { id: string; type: string; lines: string[]; x: number; y: number; crossed: boolean }
+type Box = [number, number, number, number];
+const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 /** Every name where the arrows leave room for it. Zoomed out, the important ones come first and the rest are left out. */
 const written = computed<Name[]>(() => {
-    if (props.still || scale.value < 0.3) return [];
+    if (props.still || scale.value < 0.15) return [];
     const size = letters.value;
-    const paths = lines.value.filter((l) => l.kind.startsWith('move')).map(along);
-    type Box = [number, number, number, number];
+    const grow = grown.value;
+    // In a small scene support matters as much as moves, and there is room to keep clear of it.
+    const paths = lines.value.filter((l) => props.labels || l.kind.startsWith('move')).map(along);
     const around = (x: number, y: number, half: number, rows: number): Box => [x - half, y - size * 0.85, x + half, y + size * 1.05 * (rows - 1) + size * 0.25];
-    const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
     const hit = ([l, t, r, b]: Box) => paths.some((path) => path.some(([x, y]) => x > l - 4 && x < r + 4 && y > t - 4 && y < b + 4));
-    const pieces = [...occupied.value].map((id): Box => { const [x, y] = spot(id); const g = 17 * grown.value; return [x - g, y - g * 0.6, x + g, y + g * 0.6]; });
+    const [wide, high] = plain.value ? [9 * (0.75 / scale.value), 9 * (0.75 / scale.value)] : [17 * grow, 10 * grow];
+    const pieces = [...occupied.value].map((id): Box => { const [x, y] = stands.value[id] ?? spot(id); return [x - wide, y - high, x + wide, y + high]; });
+    const markers = plain.value || props.labels ? [] : lands.filter((a) => a.center).map(({ center: [x, y] = [] }): Box => [x - 7, y - 7, x + 7, y + 7]);
     const list = (props.labels ? areas.filter((a) => props.labels!.includes(a.id)) : areas).map((a) => {
         const held = occupied.value.has(a.id);
         const [x, y] = held ? a.name : a.rest;
-        const usual = held ? y + (y - a.spot[1]) * (grown.value - 1) + (size - 11) * 0.7 : y;
-        return { id: a.id, type: a.type, lines: a.lines, x, y: usual, crossed: false, half: (Math.max(...a.lines.map((l) => l.length)) * size) / 11 * 3.1 + 3, held, spot: a.spot, center: a.center };
+        const usual = held ? y + (y - a.spot[1]) * (grow - 1) + (size - 11) * 0.7 : y;
+        return { id: a.id, type: a.type, lines: a.lines, x, y: usual, crossed: false, half: (Math.max(...a.lines.map((l) => l.length)) * size) / 11 * 3.1 + 3, held, spot: a.spot };
     });
     type Try = (typeof list)[number];
     const boxed = (n: Try, x = n.x, y = n.y) => around(x, y, n.half, n.lines.length);
-    // A name that an arrow runs over moves to the next place that is free of arrows, pieces, markers and other names.
-    const settled = list.filter((n) => !hit(boxed(n))).map((n) => boxed(n));
-    for (const n of list.filter((l) => hit(boxed(l)))) {
-        const above = n.spot[1] - 15 * grown.value - (n.lines.length - 1) * size * 1.05;
+    /** A name written over another province would name the wrong one, so most of it has to stay at home or over the sea. A small scene names only a few, right beside their pieces. */
+    const strays = (n: Try, [l, t, r, b]: Box, most = props.labels ? 5 : 2) => {
+        const points = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((f) => [l + (r - l) * f, (t + b) / 2]);
+        return points.filter((p) => !within(n.id, p) && lands.some((a) => a.id !== n.id && within(a.id, p))).length > most;
+    };
+    /** Moves the name to the next place that is free, and says whether there was one. */
+    const move = (n: Try, free: (box: Box) => boolean) => {
+        const above = n.spot[1] - 15 * grow - (n.lines.length - 1) * size * 1.05;
         // Beside a piece there is little room, so a long name takes two lines there.
         const words = n.lines.join(' ').split(' ');
         const narrower = (Math.max(...words.map((w) => w.length)) * size) / 11 * 3.1 + 3;
-        const side = 17 * grown.value + narrower;
+        const side = 17 * grow + narrower;
         const level = n.spot[1] + size * 0.35 - (words.length - 1) * size * 0.5;
         const places = n.held
-            ? [[n.x, above], [n.x, n.spot[1] + 14 * grown.value + size], [n.x, above - size * 1.3], [n.x, n.y + size], [n.spot[0] - side, level], [n.spot[0] + side, level]]
-            : [[n.x, n.y + size * 1.3], [n.x, n.y - size * 1.2], [n.x, n.y + size * 2.4]];
-        const free = places.find(([x, y], i) => {
-            const box = i > 3 ? around(x, y, narrower, words.length) : boxed(n, x, y);
-            const c = n.center;
-            return !hit(box) && ![...pieces, ...settled].some((b) => meet(box, b)) && !(c && meet(box, [c[0] - 8, c[1] - 8, c[0] + 8, c[1] + 8]));
+            ? [[n.x, above], [n.x, n.spot[1] + 14 * grow + size], [n.x, above - size * 1.3], [n.x, n.y + size], [n.spot[0] - side, level], [n.spot[0] + side, level]]
+            : [[n.x, n.y + size * 1.3], [n.x, n.y - size * 1.2], [n.x, n.y + size * 2.4], ...[1.8, 3.2].flatMap((far) => [0, 1.3, -1.2, 2.6, 4.7].flatMap((down) => [1, -1].map((side) => [n.x + side * far * size, n.y + down * size])))];
+        const at = places.findIndex(([x, y], i) => {
+            const box = n.held && i > 3 ? around(x, y, narrower, words.length) : boxed(n, x, y);
+            return free(box) && !strays(n, box);
         });
-        if (free) {
-            [n.x, n.y] = free;
-            if (places.indexOf(free) > 3) [n.lines, n.half] = [words, narrower];
+        if (at < 0) return false;
+        [n.x, n.y] = places[at];
+        if (n.held && at > 3) [n.lines, n.half] = [words, narrower];
+        return true;
+    };
+    if (scale.value > 0.85 || props.labels) {
+        // A name that an arrow runs over steps aside. Where it cannot, it goes pale.
+        const settled = list.filter((n) => !hit(boxed(n))).map((n) => boxed(n));
+        for (const n of list.filter((l) => hit(boxed(l)))) {
+            n.crossed = !move(n, (box) => !hit(box) && ![...pieces, ...settled, ...markers].some((b) => meet(box, b)));
+            settled.push(boxed(n));
         }
-        else n.crossed = true;
-        settled.push(boxed(n));
+        return list;
     }
-    if (scale.value > 0.85 || props.labels) return list;
     const rank = (n: Try) => (startingCenters[n.id] ? 0 : provinces[n.id].center ? 1 : n.type === 'sea' ? 2 : 3);
-    const taken = [...pieces];
-    return list.filter((n) => !n.crossed).sort((a, b) => rank(a) - rank(b)).filter((n) => {
-        const box = boxed(n);
-        if (box[0] < RIM || box[2] > W - RIM || taken.some((t) => meet(box, t))) return false;
-        taken.push(box);
+    const taken = [...pieces, ...markers];
+    const free = (box: Box) => box[0] > RIM && box[2] < W - RIM && box[1] > RIM && !hit(box) && !taken.some((t) => meet(box, t));
+    return list.filter((n) => !plain.value || (n.type === 'sea' && !strays(n, boxed(n), 0))).sort((a, b) => rank(a) - rank(b)).filter((n) => {
+        if (!free(boxed(n)) && (plain.value || !move(n, free))) return false;
+        taken.push(boxed(n));
         return true;
     });
 });
@@ -353,7 +415,10 @@ async function show(ids: string[], keepZoom = true, nearest = props.labels ? 2.8
         // A power on both sides of the world: closer to where most of it happens beats everything at once and tiny.
         const [w, h] = [visible(el) / 0.95 - 90, (el.clientHeight - floor()) / 0.95 - (narrow() ? 75 : 90)];
         const windows = spots.flatMap(([x]) => spots.map(([, y]) => spots.filter((s) => s[0] >= x && s[0] <= x + w && s[1] >= y && s[1] <= y + h)));
-        spots = windows.reduce((a, b) => (b.length > a.length ? b : a));
+        // Where an enemy is near, a unit counts for more.
+        const foes = ids.length > 1 ? props.units.filter((u) => holders.value[ids[0]] && u.power !== holders.value[ids[0]]).map((u) => spot(u.at)) : [];
+        const worth = (group: number[][]) => group.reduce((sum, s) => sum + (foes.some((f) => Math.hypot(f[0] - s[0], f[1] - s[1]) < 130) ? 1.6 : 1), 0);
+        spots = windows.reduce((a, b) => (worth(b) > worth(a) ? b : a));
         framed = true;
     }
     const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
@@ -399,10 +464,10 @@ onMounted(() => {
         if (outMost || zoom.value < closest.value) zoom.value = closest.value;
     };
     measure();
-    sizes = new ResizeObserver(measure);
+    // A small scene has one thing to show, at any size.
+    sizes = new ResizeObserver(() => { measure(); if (props.labels) void show(props.labels, false); });
     sizes.observe(el);
-    if (props.labels) void show(props.labels, false);
-    else void overview();
+    if (!props.labels) void overview();
     el.addEventListener('wheel', wheel, { passive: false });
     el.addEventListener('touchmove', pinch, { passive: false });
     if (props.after) play();
@@ -483,7 +548,7 @@ const click = (id: string) => {
                     <template v-for="id in [...(targets ?? []), ...(selected ? [selected] : [])]" :key="id">
                         <path :d="table[id].path" class="ring under" /><path :d="table[id].path" :class="['ring', { chosen: id === selected }]" />
                     </template>
-                    <g v-if="!still && !labels && scale > 0.5">
+                    <g v-if="!still && !labels && (posing || scale > 0.5)">
                         <g v-for="a in lands.filter((x) => x.isCenter)" :key="a.id" :class="['tag', { held: owners[a.id], crossed: crossed.has(a.id) }]" :transform="`translate(${a.center})`" :style="owners[a.id] ? { '--owner': `var(--${owners[a.id]})` } : undefined">
                             <path v-if="a.leader" class="leader" :d="`M0 0L${a.leader[0] - a.center![0]} ${a.leader[1] - a.center![1]}`" />
                             <circle v-if="!owners[a.id]" r="4" />
@@ -506,7 +571,7 @@ const click = (id: string) => {
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
                     <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /><circle v-if="l.power" class="tail" :cx="l.from[0]" :cy="l.from[1]" r="3.6" :fill="`var(--${l.power})`" /></g>
-                    <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(p.where), '--push': p.push }">
+                    <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(place(p)), '--push': p.push }">
                         <rect v-if="!still" class="hit" x="-18" y="-15" width="36" height="30" @click="click(p.at)" @mouseenter="tell(p.at)" />
                         <g v-if="plain" class="mark" :transform="`scale(${Math.min(3, 0.75 / scale)})`"><rect v-if="p.type === 'army'" x="-5.5" y="-5.5" width="11" height="11" :fill="`var(--${p.power})`" /><circle v-else r="6" :fill="`var(--${p.power})`" /></g>
                         <g v-else :class="{ push: p.push }"><Piece :power="p.power" :type="p.type" :transform="grown > 1 ? `scale(${grown})` : undefined" /><path v-if="p.gone && !told" class="cross" d="M-11-11 11 11M11-11-11 11" /></g>
@@ -525,7 +590,7 @@ const click = (id: string) => {
             <div v-if="selected && actions?.length" class="acts" role="group" aria-label="What this unit does">
                 <button v-for="a in actions" :key="a.id" type="button" :aria-pressed="a.on" :disabled="a.off" @click="emit('act', a.id)">{{ a.text }}<kbd>{{ a.text[0] }}</kbd></button>
             </div>
-            <div v-else-if="seal" class="acts sum"><span>{{ seal.text }}</span><button v-if="seal.label" type="button" :class="seal.stay ? 'on' : 'wax'" :disabled="seal.off" @click="seal.stay || toggle(); emit('seal')">{{ seal.label }}</button></div>
+            <div v-else-if="seal" class="acts sum"><span>{{ seal.text }}</span><button v-if="more" type="button" @click="emit('next')">Next unit<kbd>N</kbd></button><button v-if="seal.label" type="button" :class="seal.stay ? 'on' : 'wax'" :disabled="seal.off" @click="seal.stay || toggle(); emit('seal')">{{ seal.label }}</button></div>
         </div>
         <button v-if="told && playing" type="button" class="skip" :class="skips" @click="finish">Skip</button>
         <template v-if="!still && !labels">
@@ -541,6 +606,7 @@ const click = (id: string) => {
                 <h3>Units</h3>
                 <div><dt><svg viewBox="-16 -9 32 18"><Piece power="FR" type="army" transform="scale(0.78)" /></svg></dt><dd>Army. The letters say whose it is</dd></div>
                 <div><dt><svg viewBox="-16 -9 32 18"><Piece power="FR" type="fleet" transform="scale(0.78)" /></svg></dt><dd>Fleet</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-13" y="-5" width="10" height="10" fill="var(--FR)" stroke="#fff" /><circle cx="8" r="5.6" fill="var(--FR)" stroke="#fff" /></svg></dt><dd>From far away: a square is an army, a disc is a fleet</dd></div>
                 <h3>Supply centers</h3>
                 <div><dt><svg viewBox="-16 -9 32 18"><circle r="4.5" fill="var(--ink)" stroke="#fff" /></svg></dt><dd>Nobody owns it yet</dd></div>
                 <div><dt><svg viewBox="-16 -9 32 18"><circle r="7" fill="var(--FR)" /><path :d="emblems.FR" transform="translate(-5.2 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>Owned, with its owner's mark</dd></div>

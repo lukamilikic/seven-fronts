@@ -52,7 +52,7 @@ The resolver is written in Blood, a language that is still very young, so you wi
 
 ```sh
 docker compose run --rm cli composer check                # code style, types and the PHP tests
-cd web && npm test && npm run build
+cd web && npm run lint && npm test && npm run build
 npx playwright install chromium && npm run test:browser   # needs the site running and the seeded players
 node ../tools/check-map.mjs
 ```
