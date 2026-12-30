@@ -7,7 +7,7 @@ import Dial from '../Dial.vue';
 import { useDrafting } from '../drafting.ts';
 import { echo } from '../echo.ts';
 import Emblem from '../Emblem.vue';
-import type { After } from '../explain.ts';
+import { sights, type After } from '../explain.ts';
 import FeedbackForm from '../FeedbackForm.vue';
 import { useLive } from '../live.ts';
 import OrdersForm from '../OrdersForm.vue';
@@ -121,13 +121,7 @@ const go = (number: number) => router.visit(number === last.value && !props.unse
 const seen = (upTo: number) => { sheet.value = 'orders'; router.put(`/games/${props.game.id}/seen`, { up_to: upTo }, { preserveState: true, preserveScroll: true }); };
 const label = (number: number) => props.history.find((h) => h.number === number)?.label.replace(', orders', '').replace(',', '') ?? '';
 /** What is worth looking at while a turn plays. */
-const frame = computed(() => {
-    const [power, results] = [seat.value?.power, props.phase?.results];
-    if (!news.value || !power || !results) return undefined;
-    const units = [...props.phase!.state.units, ...(props.phase!.state.dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at);
-    const near = new Set([...units, ...Object.entries(props.phase!.state.centers).filter(([, p]) => p === power).map(([id]) => id)]);
-    return [...near, ...results.filter((r) => r.order.power === power || near.has(r.order.to ?? '')).flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
-});
+const frame = computed(() => (news.value && seat.value?.power && props.phase?.results ? sights(seat.value.power, props.phase.state, props.phase.results) : undefined));
 watch(() => props.phase?.id, () => { pointed.value = null; if (news.value) play('open'); });
 onMounted(() => { if (news.value) play('open'); });
 
@@ -341,7 +335,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? 'Won' : !s.alive ? 'E
                     <h2>Draw</h2>
                     <p v-if="mine.voted">You have voted for a draw. Votes are secret, and expire when this phase ends.</p>
                     <p v-else-if="mine.drawProposed">Someone has proposed a draw. It passes if every surviving player agrees before this phase ends.</p>
-                    <p v-else>If every surviving player agrees in the same phase, the game ends and they share it. Computer players always agree.</p>
+                    <p v-else>If every surviving player agrees in the same phase, the game ends and they share it. Computer players have no vote.</p>
                     <button v-if="mine.voted" type="button" @click="vote(false)">Withdraw my vote</button>
                     <button v-else type="button" @click="vote(true)">{{ mine.drawProposed ? 'Vote for the draw' : 'Propose a draw' }}</button>
                 </section>

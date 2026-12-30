@@ -99,3 +99,10 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
 /** The orders that concern this power: its own, and anyone's that touch its units or provinces. */
 export const touches = (r: Report, power: string, before: Pick<State, 'units' | 'centers'>) =>
     r.order.power === power || [r.order.to, r.order.from].some((id) => id && (before.centers[id] === power || before.units.some((u) => u.at === id && u.power === power)));
+
+/** The provinces worth looking at while a turn plays for this power: where it stands, what it owns, and what came near. */
+export function sights(power: string, before: Pick<State, 'units' | 'centers'> & { dislodged?: Unit[] }, results: Report[]): string[] {
+    const own = [...before.units, ...(before.dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at);
+    const near = new Set([...own, ...Object.entries(before.centers).filter(([, p]) => p === power).map(([id]) => id)]);
+    return [...near, ...results.filter((r) => r.order.power === power || near.has(r.order.to ?? '')).flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
+}

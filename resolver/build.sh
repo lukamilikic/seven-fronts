@@ -9,4 +9,5 @@ blood test
 mkdir -p build
 blood build resolver.main --release -o build/resolver
 blood build resolver.main --release --target wasm32-wasi -o build/resolver.wasm
+(cd build && sha256sum resolver > resolver.sha256)
 ls -l build

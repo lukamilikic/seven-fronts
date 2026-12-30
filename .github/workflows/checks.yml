@@ -1,0 +1,67 @@
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: game
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: testing
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U game" --health-interval 2s --health-retries 30
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, pcntl, bcmath
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate && php artisan webpush:vapid
+      - run: php artisan test
+        env:
+          DB_HOST: 127.0.0.1
+
+  pages:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  # The committed resolver has to be the one its checksum names, and has to agree with a second reading of the rules.
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: node tools/check-map.mjs
+      - run: cd resolver/build && sha256sum -c resolver.sha256
+      - run: |
+          node tools/fuzz-resolver.mjs gen 5000 ${{ github.run_number }} > cases.jsonl
+          while IFS= read -r line; do printf '%s\n' "$line" | resolver/build/resolver | tr -d '\n'; echo; done < cases.jsonl > results.jsonl
+          node tools/fuzz-resolver.mjs check cases.jsonl results.jsonl

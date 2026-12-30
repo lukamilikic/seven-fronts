@@ -4,6 +4,8 @@
 name: seven-fronts
 
 x-app: &app
+  # The committed resolver is built for this, so an ARM machine such as a newer Mac emulates it.
+  platform: linux/amd64
   build: docker
   image: seven-fronts-app
   user: "1000:1000"

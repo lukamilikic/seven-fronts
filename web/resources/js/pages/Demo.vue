@@ -3,7 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { builds, powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
-import type { After } from '../explain.ts';
+import { sights, type After } from '../explain.ts';
 import { play } from '../sound.ts';
 import Story from '../Story.vue';
 import FeedbackForm from '../FeedbackForm.vue';
@@ -47,7 +47,7 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
     <TopBar title="Demo" />
     <main class="table">
         <section class="board" aria-label="Map">
-            <WorldMap :units="board.units" :dislodged="board.phase === 'retreats' ? board.dislodged : []" :centers="board.centers" :after="played?.after" :orders :results="played?.results" :selected :targets="highlighted" :focus :hint :pointed @pick="pick" />
+            <WorldMap :units="board.units" :dislodged="board.phase === 'retreats' ? board.dislodged : []" :centers="board.centers" :after="played?.after" :orders :results="played?.results" :selected :targets="highlighted" :focus :frame="played ? sights(power, played.state, played.results) : undefined" :hint :pointed @pick="pick" />
         </section>
         <aside class="pad">
             <header>

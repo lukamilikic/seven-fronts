@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Report, Unit } from './board.ts';
-import { reason, summary, touches } from './explain.ts';
+import { reason, sights, summary, touches } from './explain.ts';
 
 const units = (text: string): Unit[] => text.split(', ').map((u) => { const [power, type, at] = u.split(' '); return { power, type: type as Unit['type'], at }; });
 /** "DE BER>POL bounced", "DE VIE s BER>POL supported", "FR POL held out". */
@@ -36,4 +36,11 @@ test('the summary tells a player what they lost, and who helped whom', () => {
     ]);
     assert.deepEqual(summary('DE', before, r, null).map((l) => l.text), ['You drove France out of Poland.', 'Italy supported your army in Berlin.']);
     assert(touches(r[1], 'FR', before) && !touches(r[4], 'IT', before));
+});
+
+test('a turn is watched from where the player stands and was attacked', () => {
+    const before = { units: [{ power: 'FR', type: 'army' as const, at: 'PAR' }, { power: 'DE', type: 'army' as const, at: 'RHI' }, { power: 'JP', type: 'army' as const, at: 'MAN' }], centers: { ALG: 'FR', TOK: 'JP' } };
+    const move = (power: string, at: string, to: string): Report => ({ order: { power, at, action: 'move', to }, outcome: 'bounced' });
+    const seen = new Set(sights('FR', before, [move('DE', 'RHI', 'PAR'), move('JP', 'MAN', 'NCH')]));
+    assert.deepEqual([...seen].sort(), ['ALG', 'PAR', 'RHI']);
 });

@@ -1,3 +1,4 @@
 .blood/
 build/*
 !build/resolver
+!build/resolver.sha256

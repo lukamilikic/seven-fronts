@@ -193,7 +193,7 @@ async function show(ids: string[], keepZoom = true) {
         framed = true;
     }
     const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
-    const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + 45];
+    const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + 75];
     const middle = [(left + right) / 2, (top + bottom) / 2];
     if (!keepZoom) { await look((Math.min(visible(el) / (right - left), el.clientHeight / (bottom - top), 2.2) * shapes.width) / width.value, middle); return; }
     const inView = left * scale.value >= el.scrollLeft && right * scale.value <= el.scrollLeft + visible(el) && top * scale.value >= el.scrollTop && bottom * scale.value <= el.scrollTop + el.clientHeight;

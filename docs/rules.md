@@ -6,7 +6,7 @@
 
 1.2 Players may talk, promise and lie freely. Nothing said in chat binds anyone. Only orders count.
 
-1.3 **Intercepts.** Each power has 2 intercepts for the whole game. A player who uses one chooses another power and is shown one random message, with its writer and its readers, from the private conversations that power is in and the player is not. The same message never comes twice, and nobody is told. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
+1.3 **Intercepts.** Each power has 2 intercepts for the whole game. A player who uses one chooses another power and is shown one random message, with its writer and its readers, from the private conversations that power is in and the player is not. Only messages from the current and the previous game year can be found. The same message never comes twice, and nobody is told. A player can try once per phase. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
 
 ## 2. Map
 
@@ -146,9 +146,13 @@
 
 11.1 **Win.** A power that owns 18 or more centers after an autumn ownership update wins.
 
-11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Every player with a vote sees that a draw is proposed, but not by whom or how many agree. Open seats (12.5) have no vote.
+11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Every player with a vote sees that a draw is proposed, but not by whom or how many agree. Open seats (12.5) and computer players (12.7) have no vote.
 
-11.3 There is no year limit.
+11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. If nobody has won after its autumn ownership update, the power with the most centers wins. If two or more are tied for the most, they share a draw.
+
+11.4 **Stalemate.** If no center changes hands for 3 years in a row, the game ends in a draw between all surviving powers.
+
+11.5 A game in which only computer players are left ends without a result.
 
 ## 12. Deadlines, missed turns and replacements
 
@@ -163,6 +167,10 @@
 12.5 After 2 missed order phases in a row, the seat is open. Its player keeps control until someone else takes the seat, and saving orders in an order phase closes it again.
 
 12.6 The first volunteer to take an open seat gets it. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages or intercepted ones. Only the intercepts that are left (1.3) can still be used.
+
+12.7 **Computer players.** The host can start a game before seven people have joined, and the computer plays the empty seats. The host can also choose that the computer plays open seats until someone takes them. Computer players follow the same rules, see only what a player in their seat would see, and never convoy, write or answer messages. Anyone who is not in the game can take over from one, as in 12.6.
+
+12.8 A player can give up their seat at any time. It is then open at once.
 
 ## 13. Examples
 

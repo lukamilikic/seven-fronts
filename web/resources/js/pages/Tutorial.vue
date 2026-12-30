@@ -3,7 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
-import type { After } from '../explain.ts';
+import { sights, type After } from '../explain.ts';
 import { play } from '../sound.ts';
 import Emblem from '../Emblem.vue';
 import OrdersForm from '../OrdersForm.vue';
@@ -44,7 +44,7 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
         <section class="board" aria-label="Map">
             <WorldMap
                 :units="step.state.units" :dislodged="step.state.phase === 'retreats' ? step.state.dislodged : []" :centers="step.state.centers" :after="attempt?.after" :orders :results="attempt?.results" :selected :targets="highlighted"
-                :focus :hint :pointed @pick="pick"
+                :focus :frame="attempt ? sights(power, step.state, attempt.results) : undefined" :hint :pointed @pick="pick"
             />
         </section>
         <aside class="pad">
