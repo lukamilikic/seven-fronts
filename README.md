@@ -9,6 +9,7 @@ A browser game for seven players. Promise what you like, then write your orders 
 - **One turn a day.** Each turn takes a few minutes. A deadline passes, or everyone seals early, and all orders are resolved at once.
 - **No dice.** One unit against one is a standoff. To get anywhere you need support, and usually someone else's word.
 - **Letters that can be read.** Talk in private or to everyone, and send a plan that opens on the other player's map. Each power can intercept two messages in a game.
+- **It ends.** 18 supply centers win, or everyone agrees to a draw. A last year can be set, or drawn in secret so that nobody can plan for it. Public games are rated, with a new season every three months.
 - **The computer fills in.** Practice alone against six computer players, or let them take empty seats.
 
 It plays like *Diplomacy*, with its own world map of 1939, its own rules text and its own code. It is not affiliated with that game or its publisher.
