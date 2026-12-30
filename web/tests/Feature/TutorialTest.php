@@ -20,7 +20,7 @@ class TutorialTest extends GameTestCase
         4 => 'PAR moved, CHN supported, LOW held out',
         5 => 'PRO held out, MIL moved, WME supported',
         6 => 'PRO retreated',
-        7 => 'LOW held, IBE held',
+        7 => 'LOW held, RHI held',
         8 => 'PAR built, AQU built',
         9 => 'PAR moved, NTH supported, LOW held out',
         10 => 'LOW moved, NTH moved',

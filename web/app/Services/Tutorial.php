@@ -70,9 +70,9 @@ class Tutorial
         [
             'lesson' => 5, 'title' => 'Autumn and builds',
             'goal' => 'It is autumn, and your units stand in two supply centers that nobody owns yet. A dot or a star on the map marks a supply center. Hold both.',
-            'season' => 'autumn', 'units' => ['FR army LOW', 'FR fleet IBE'], 'centers' => ['PAR' => 'FR', 'AQU' => 'FR'],
-            'solution' => [['at' => 'LOW', 'action' => 'hold'], ['at' => 'IBE', 'action' => 'hold']],
-            'done' => 'The Low Countries and Iberia are yours. Centers change hands only after autumn, and only to a unit standing in them. After that you keep them until someone else is there after another autumn.',
+            'season' => 'autumn', 'units' => ['FR army LOW', 'FR army RHI'], 'centers' => ['PAR' => 'FR', 'AQU' => 'FR'],
+            'solution' => [['at' => 'LOW', 'action' => 'hold'], ['at' => 'RHI', 'action' => 'hold']],
+            'done' => 'The Low Countries and the Rhineland are yours. Centers change hands only after autumn, and only to a unit standing in them. After that you keep them until someone else is there after another autumn.',
             'hint' => 'Centers change hands after autumn. Hold in both, or you leave without them.',
         ],
         [

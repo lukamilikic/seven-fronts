@@ -3,13 +3,15 @@
 // World outlines are Natural Earth data (public domain, from the world-atlas package). Every province
 // border is ours: land and sea are split by distance to the seeds, with a stretch that enlarges Europe.
 import { readFileSync, writeFileSync } from "node:fs";
+import { centerBox, nameBox, overlap, place, unitBox } from "./place.mjs";
 const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const map = read("../data/map.json");
 const W = 1600, H = 1000;
 
 // Longitude and latitude to pixels: straight lines between these points.
-const X = [[-128, 0], [-60, 270], [-14, 420], [45, 1000], [100, 1230], [150, 1575], [158, 1600]];
-const Y = [[74, 0], [35, 520], [10, 690], [-42, 1000]];
+// Western Europe gets the most room, because most of the small provinces are there.
+const X = [[-128, 0], [-60, 235], [-14, 370], [-6, 448], [18, 790], [45, 1030], [100, 1245], [150, 1577], [158, 1600]];
+const Y = [[74, 0], [59, 165], [42, 440], [35, 540], [10, 700], [-42, 1000]];
 const between = (t, v, a, b) => {
   let i = 1;
   while (i < t.length - 1 && (t[i][a] - v) * Math.sign(t[1][a] - t[0][a]) < 0) i++;
@@ -32,7 +34,7 @@ const LAND = {
   LEN: "31 59.3, 26 58.8, 25 56.8, 40 61, 47 61.3", MUR: "34 67.5, 38 63.8, 45 66", MOS: "37 55.7, 32 54.5, 44 57, 51 58.6, 57 59.5", UKR: "31 49.3, 35.5 48.5, 28 50.5, 34.3 45.3",
   CAU: "45 41.5, 42 44.3, 46.5 43.3, 40 46", VOL: "46 50.5, 51 53.5, 47 47.7, 43 51.5, 56 54", CAS: "65 43, 70 48.5, 59 41, 62 49.5, 76 45",
   SIB: "65 57.5, 80 57, 95 57, 108 55, 106 49, 106 46.3, 118 57", VLA: "134.5 44.5, 131.6 43.3, 137 50, 140 54, 133 58, 142.8 50, 145 61",
-  MOR: "-7 31.5, -10 27.5, -3 33.8", ALG: "2 35, 3 32, 0 29, 3 25", TUN: "9.5 35, 9.7 32", TRI: "14 31, 19 29.5, 16 28.5, 23 31", EGY: "30 28, 32 24, 28 30, 32 19, 34 29.7",
+  MOR: "-7 31.5, -10 27.5, -3 33.8", ALG: "2 35, 3 32, 0 29, 3 25", TUN: "9.5 35, 9.7 32, 10.9 32.6, 10.3 31", TRI: "14 31, 19 29.5, 16 28.5, 23 31, 12 32, 11.3 30.5", EGY: "30 28, 32 24, 28 30, 32 19, 34 29.7",
   WAF: "-5 12, 5 9, 8 14, -12 20, 14 5, 19 9, -4 18, 2 20", EAF: "38 8, 35 1, 33 12, 45 6, 28 6, 38 -5, 48 9", SAF: "24 -29, 25 -14, 15 -13, 35 -18, 19 -3, 26 -3",
   TUR: "33 39, 28.5 39, 40 39.5, 27.4 41.2, 43 38", LEV: "38 34.5, 35.5 32, 37 31, 40 35.5", ARA: "44 25, 54 21, 45 16, 38 28, 47 28.8, 35.3 29", PER: "53 32, 60 34, 46 32.5, 65 34, 58 28, 47.5 36, 64 27",
   BOM: "73 20, 71 26, 76.3 11, 76.8 9, 76 29, 76 16", BEN: "87 24, 84 20, 80 16, 79.4 11, 78.4 9.3, 92 25, 80 26", BUR: "96 21, 95 17, 97 25, 98.6 13, 98.9 11.5, 98.7 10", MAL: "102 4.5, 99.3 8.5, 101 6, 99 9.3", IDC: "105 16, 107 12.5, 101 15.5, 104 21, 103 19, 99.8 12.8",
@@ -40,11 +42,11 @@ const LAND = {
   MAN: "125 45, 122 42, 127 47, 123 47.5", KOR: "127.8 36.8, 130 42.4, 126.7 39.3, 129 41.5", TOK: "139 36, 136.8 35.5, 140.5 39.5, 143 43.3", KYU: "131 32.8, 133.6 33.8, 132 34.9, 134.3 35.2",
   FOR: "121 23.8", PHI: "121 16, 125 8, 123 10.5, 125 12, 118.5 9.8, 122.6 11", EIN: "114 0, 101 0, 110 -7.2, 120.5 -3, 138 -4.5, 124 -9, 105 -3.5, 129 -3.2, 144 -6, 128 1, 118 -8.6, 123 0.6", AUS: "134 -25, 118 -28, 146 -32, 146 -20, 147 -42",
   ".": "-88 45.3, -84 45, -89 42.8, -88.5 41.5, -115 58, -124 54, -100 60, -73 3, -70 -14, -65 -30, -66 6, -57 -28, -74 8, -63 -18, -8 53, 8 46.7, 12.9 46.9, 53 63.5, 60 65, 70 65, 90 68, 110 68, 125 66, 48 65, 57 62.5, 10.5 26.5, 10 28.8, 14 23, 20 22.5, 25 23, 26 17, 22 25, 7 20, " +
-    "89 32, 81 34, 74 37.5, 95 31, 85 29, 78 32, 97 29, 86 48.5, 92 48, 98 48.5, 99.5 45, 117 48.5, 124 52, 130 49.7, 134 48, 131.8 45.6, 121 52.5, 113 47.5",
+    "89 32, 81 34, 74 37.5, 95 31, 85 29, 78 32, 97 29, 86 48.5, 92 48, 98 48.5, 99.5 45, 117 48.5, 124 52, 130 49.7, 134 48, 131.8 45.6, 131 44.6, 130.4 43.6, 121 52.5, 113 47.5",
 };
 const SEA = {
-  NWA: "-55 43, -74.5 36, -75.5 34.8, -66 40, -50 53, -45 47, -60 58", NEA: "-20 47, -11 48, -9 44.5, -11 54, -25 54, -5 54.3, -5.6 52.6", MAT: "-32 27, -38 4, -30 2, -15 36, -25 16, -45 32, -13 30, -20 10", SAT: "-20 -18, 0 -20, -35 -33, -8 -4, 8 -30, -30 -8",
-  CRB: "-75 15, -78 32.8, -90 25, -65 21, -55 13, -73 26, -83 20", ARC: "20 72.5, 35 71.5, 50 71, 38 66", NWS: "-3 65, -5 59.5, 3 68, -15 62, -28 62", NTH: "3 56, 9.5 57.9, 10.6 58.8, 0 59, 3 53.4", BLS: "19 57, 11.8 56.8, 20 61.5, 24 59.7, 14 54.8, 22 64.5", CHN: "-2 49.9, -5.2 51, 1.8 50.8, 2.3 51.1, -5 49.6, 0.5 50.2",
+  NWA: "-55 43, -73 37.8, -66 40, -50 53, -45 47, -60 58", NEA: "-20 47, -11 48, -9 44.5, -11 54, -25 54, -5 54.3, -5.6 52.6", MAT: "-32 27, -38 4, -30 2, -15 36, -25 16, -45 32, -13 30, -20 10", SAT: "-20 -18, 0 -20, -35 -33, -8 -4, 8 -30, -30 -8",
+  CRB: "-75 15, -75 35.6, -75.5 34.4, -78 32.8, -90 25, -65 21, -55 13, -73 26, -83 20", ARC: "20 72.5, 35 71.5, 50 71, 38 66", NWS: "-3 65, -5 59.5, 3 68, -15 62, -28 62", NTH: "3 56, 9.5 57.9, 10.6 58.8, 0 59, 3 53.4", BLS: "19 57, 11.8 56.8, 20 61.5, 24 59.7, 14 54.8, 22 64.5", CHN: "-2 49.9, -5.2 51, 1.8 50.8, 2.3 51.1, -5 49.6, 0.5 50.2",
   WME: "5 39.5, 0 37.5, 7 42.8, 9.9 42.6, -3 36", CME: "18 36, 17.5 41.7, 13 35, 14 44, 19 33, 12 39.5", EME: "29 34, 24 37, 25 39.3, 32 32.5, 34 35", BLK: "34 43, 29.5 43, 38 43, 36.5 46",
   RED: "38 20, 45 11.9, 35 27, 42 14", ARB: "63 15, 52 5, 52.5 12.5, 49.5 12.3, 54 9, 58 24, 70 10, 51 28, 66 22", BOB: "88 14, 91 7, 96 9, 90 3, 82 6, 97 8", SIO: "75 -25, 105 -9.5, 99 -4, 96 0, 94.6 5, 50 -28, 100 -20, 60 -8, 38 -35, 118 -36, 90 -10, 45 -12",
   JAV: "112 -4.8, 127 -5.5, 107 -2, 122 3.5, 130 -10, 133 3, 119 -5, 135 -9.5, 103.8 1.2, 100 3.8, 98.4 5", SCS: "114 14, 104.5 5.5, 110 8, 117 19, 109 18, 107 20, 119 11", ECS: "125 30, 119.8 24.8, 122.5 36, 120 39, 123 27", SOJ: "135 40, 139 45, 130.5 38, 140 48", PHS: "132 20, 123 23.3, 141 30, 138 12, 143.5 38, 128 26, 130 9",
@@ -199,9 +201,11 @@ for (const [from, to, s] of [[0, W * H, 1], [W * H - 1, -1, -1]])
     if (!edge) for (const [dx, dy] of [[-1, 0], [0, -1], [-1, -1], [1, -1]]) d = Math.min(d, room[i + s * (dx + dy * W)] + Math.hypot(dx, dy));
     room[i] = d;
   }
-const spots = names.map(() => ({ d: -1, i: 0 }));
-region.forEach((r, i) => { if (room[i] > spots[r].d) spots[r] = { d: room[i], i }; });
-const spot = (id) => { const { i } = spots[names.indexOf(id)]; return [i % W, Math.floor(i / W)]; };
+const cells = names.map(() => []);
+region.forEach((r, i) => { const x = i % W, y = (i - x) / W; if (room[i] >= 2 && (x + y) % 2 === 0) cells[r].push([x, y, room[i]]); });
+const homes = new Set(Object.values(map.powers).flatMap((p) => p.home));
+const items = Object.entries(map.provinces).map(([id, p]) => ({ id, name: p.name, code: p.code ?? id, wet: p.type === "sea", center: !!p.center, home: homes.has(id), cells: cells[names.indexOf(id)] }));
+const layout = place(items, (x, y) => names[at(x, y)], W, H);
 
 // ---- compare what touches on the drawing with the rules ----
 const touch = {};
@@ -216,7 +220,13 @@ const apart = [...seam].filter((e) => !((touch[e] ?? 0) >= 4));
 const closed = Object.keys(touch).filter((e) => { const [a, b] = e.split(" "); return touch[e] >= 6 && type(a) && type(b) && !edges.has(e) && !([type(a), type(b)].includes("sea") && [type(a), type(b)].includes("land")); });
 console.log("linked but not touching (drawn as dashed lines):", apart.join(", ") || "none");
 console.log("touching but not linked (drawn as closed borders):", closed.map((e) => `${e}:${touch[e]}`).join(", ") || "none");
-console.log("least room:", Object.keys(map.provinces).map((id) => [id, Math.round(spots[names.indexOf(id)].d)]).sort((a, b) => a[1] - b[1]).slice(0, 16).join(" "));
+const boxes = items.flatMap((it) => {
+  const l = layout[it.id];
+  return [[it.id, "unit", unitBox(l.spot)], [it.id, "name", nameBox({ lines: l.lines, at: l.name }, it.wet)], ...(l.center ? [[it.id, "center", centerBox(l.center, it.home)]] : [])];
+});
+items.filter((it) => !it.cells.length).forEach((it) => console.log("no room at all:", it.id));
+console.log("covering each other:", boxes.flatMap((a, i) => boxes.slice(i + 1).filter((b) => overlap(a[2], b[2])).map((b) => `${a[0]} ${a[1]} and ${b[0]} ${b[1]}`)).join(", ") || "none");
+console.log("written as a code:", items.filter((it) => layout[it.id].lines[0] === it.code).map((it) => it.code).join(" ") || "none");
 
 // Where two linked regions come closest, so the dashed line is as short as it can be.
 const crossing = (e) => {
@@ -227,7 +237,7 @@ const crossing = (e) => {
 };
 const shapes = {
   width: W, height: H,
-  provinces: Object.fromEntries(Object.keys(map.provinces).map((id) => [id, { path: outline(names.indexOf(id)), spot: spot(id), room: Math.round(spots[names.indexOf(id)].d) }])),
+  provinces: Object.fromEntries(Object.keys(map.provinces).map((id) => [id, { path: outline(names.indexOf(id)), ...layout[id] }])),
   scenery: { land: outline(names.indexOf(".land")), sea: outline(names.indexOf(".sea")) },
   closed: lines.filter((l) => closed.includes(l.sides.map((r) => names[r]).sort().join(" "))).map((l) => `M${text(l.pts)}`).join(""),
   links: apart.map(crossing),
