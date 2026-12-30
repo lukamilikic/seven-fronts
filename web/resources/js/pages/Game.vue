@@ -334,7 +334,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
             </nav>
             <template v-if="chatting && chats">
                 <p v-if="unseen.length" class="opened"><b>{{ label(unseen[0]) }} was opened.</b> <Link :href="`/games/${game.id}`" preserve-state preserve-scroll>See what happened</Link></p>
-                <Chat :game-id="game.id" :chats :thread :can-write="canWrite" :press="game.press" :intercepts="intercepts!" :seats :history :phase="phase.open ? phase.number : null" :status="seat?.power && phase.open ? `You are ${powers[seat.power].name}${left(phase.deadline, now) ? `, ${left(phase.deadline, now)} left` : ''}` : ''" @plan="showPlan" />
+                <Chat :game-id="game.id" :chats :thread :can-write="canWrite" :press="game.press" :intercepts="intercepts!" :seats :history :phase="phase.open ? phase.number : null" :status="seat?.power && phase.open ? `You are ${the(seat.power)}${left(phase.deadline, now) ? `, ${left(phase.deadline, now)} left` : ''}` : ''" @plan="showPlan" />
             </template>
 
             <template v-else-if="sheet === 'orders' && trying">
@@ -401,7 +401,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                     </section>
                 </template>
 
-                <Briefing v-if="phase.number === 1 && mine" class="brief" :power="mine.power" />
+                <Briefing v-if="phase.number === 1 && mine" class="brief" :power="mine.power" :talks="game.press === 'all' && !game.practice" />
                 <template v-if="mine?.decides">
                     <p v-if="hint" class="note lead tell" :class="{ warned }" aria-live="polite">{{ hint }}</p>
                     <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :error :kept :last="lastToSeal" :asked :opening="!phase.waiting" @save="save" @find="(at) => map?.find(at)" />
@@ -459,7 +459,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                         </tbody>
                     </table>
                     <p class="note">18 centers after an autumn turn win the game. {{ game.lastYear ? `If nobody has them after ${game.lastYear}, whoever has the most comes first.` : '' }} Three years in a row without a center changing hands are a draw. The small number under the units is how many a power may build, or must disband, if its centers stay as they are.</p>
-                    <Briefing v-if="seat?.power" :power="seat.power" />
+                    <Briefing v-if="seat?.power" :power="seat.power" :talks="game.press === 'all' && !game.practice" />
                 </section>
 
                 <section v-if="years.length > 1">

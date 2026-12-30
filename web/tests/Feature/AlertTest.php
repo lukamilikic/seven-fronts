@@ -166,7 +166,7 @@ class AlertTest extends GameTestCase
         $this->assertSame(['Germany, Test', 'meet me in Paris', "/games/{$game->id}/messages/{$first->conversation->token}"], [$alert->title, $alert->body, $alert->url]);
         // One email until the conversation is read.
         $this->assertNull($this->deliver('message', $seat, $second->id));
-        app(Messenger::class)->markRead($seat, $first->conversation, $first->id);
+        app(Messenger::class)->markRead($seat, $first->conversation, $first->number);
         $this->assertNull($this->deliver('message', $seat, $first->id));
         $this->assertNotNull($this->deliver('message', $seat, $second->id));
 

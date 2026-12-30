@@ -78,7 +78,7 @@ class SendAlert implements ShouldQueue
 
         return new Alert(
             title: $powers[$message->seat->power]['name']."$to, {$seat->game->name}",
-            body: (string) str($message->body)->limit(160),
+            body: (string) str($message->body ?: 'A plan, to look at on your map')->limit(160),
             url: route('games.messages', [$seat->game_id, $message->conversation], false),
             tag: "conversation-{$message->conversation_id}",
             // One email per conversation until it is read, not one per message.

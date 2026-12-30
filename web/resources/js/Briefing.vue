@@ -1,17 +1,17 @@
 <script setup lang="ts">
-import { powers } from './board.ts';
+import { the } from './board.ts';
 import { briefings } from './briefings.ts';
-defineProps<{ power: string; open?: boolean }>();
+defineProps<{ power: string; talks: boolean }>();
 </script>
 
 <template>
-    <details :open="open">
-        <summary>Playing {{ powers[power].name }}</summary>
+    <details>
+        <summary>Playing {{ the(power) }}</summary>
         <dl>
             <dt>In reach</dt><dd>{{ briefings[power].reach }}</dd>
             <dt>Danger</dt><dd>{{ briefings[power].danger }}</dd>
             <dt>One way to begin</dt><dd>{{ briefings[power].opening }}</dd>
-            <dt>Write first to</dt><dd>{{ briefings[power].talk }}</dd>
+            <template v-if="talks"><dt>Write first to</dt><dd>{{ briefings[power].talk }}</dd></template>
         </dl>
     </details>
 </template>
