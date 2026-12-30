@@ -13,7 +13,8 @@
         <meta property="og:image:height" content="630">
         <meta name="twitter:card" content="summary_large_image">
         <link rel="manifest" href="/manifest.webmanifest">
-        <link rel="icon" href="/icon-192.png" type="image/png">
+        <link rel="icon" href="/favicon.ico" sizes="48x48">
+        <link rel="icon" href="/icon-192.png" type="image/png" sizes="192x192">
         <link rel="apple-touch-icon" href="/icon-192.png">
         @fonts
         @vite(['resources/css/app.css', 'resources/js/app.ts'])

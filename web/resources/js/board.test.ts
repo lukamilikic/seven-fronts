@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { builds, choose, isComplete, helps, strayFrom, couldHelp, optionsFor, targets, type Order, type State, type Unit } from './board.ts';
+import { builds, carriers, choose, isComplete, helps, strayFrom, couldHelp, optionsFor, targets, type Order, type State, type Unit } from './board.ts';
 
 const units = (text: string): Unit[] => text.split(', ').map((u) => { const [power, type, at] = u.split(' '); return { power, type: type as Unit['type'], at }; });
 
@@ -65,4 +65,11 @@ test('support follows, warns about and offers help to the moves a player has alr
     assert.equal(strayFrom(support, [holding]), holding);
     assert(helps({ ...support, to: null }, holding) && !helps({ ...support, to: null }, move));
     assert.equal(strayFrom({ at: 'VIE', action: 'support', from: 'MOS', to: 'POL' }, [move]), undefined);
+});
+
+test('a convoy prefers the fleets of the player', () => {
+    const board = units('GB army LON, GB fleet NTH, FR fleet CHN, GB fleet NWS, DE fleet HAM');
+    assert.deepEqual(carriers('LON', 'NOR', board, 'GB').map((u) => u.at), ['NTH']);
+    assert.deepEqual(carriers('LON', 'PAR', board, 'GB').map((u) => u.at), ['CHN']);
+    assert.deepEqual(carriers('LON', 'EGY', board, 'GB'), []);
 });

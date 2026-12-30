@@ -1,28 +1,49 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { describe, failed, outcomeText, powers, provinces, type Report } from './board.ts';
+import { computed, ref } from 'vue';
+import { describe, failed, outcomeText, powers, provinces, type Report, type State } from './board.ts';
+import Emblem from './Emblem.vue';
+import { reason, touches } from './explain.ts';
 
-const props = defineProps<{ results: Report[]; mine?: string | null }>();
-const byPower = computed(() => Object.keys(powers).map((power) => ({ power, reports: props.results.filter((r) => r.order.power === power) })).filter((g) => g.reports.length));
+const props = defineProps<{ results: Report[]; mine?: string | null; before: Pick<State, 'units' | 'centers'> }>();
+/** The province of the order the reader points at, so the map can show its arrow. */
+const pointed = defineModel<string | null>('pointed');
+const groups = computed(() => Object.keys(powers).map((power) => {
+    const reports = props.results.filter((r) => r.order.power === power);
+    return { power, reports, near: power === props.mine || !!props.mine && reports.some((r) => touches(r, props.mine!, props.before)) };
+}).filter((g) => g.reports.length).sort((a, b) => Number(b.power === props.mine) - Number(a.power === props.mine) || Number(b.near) - Number(a.near)));
+const all = ref(false);
+const why = (r: Report) => reason(r, props.results, props.before.units);
 </script>
 
 <template>
     <section>
-        <h2>What happened</h2>
-        <p v-if="!byPower.length">No orders were needed.</p>
-        <details v-for="g in byPower" :key="g.power" :open="g.power === mine || byPower.length < 3">
-            <summary><i class="swatch" :style="{ background: `var(--${g.power})` }" />{{ powers[g.power].name }}</summary>
+        <header>
+            <h2>All orders</h2>
+            <button v-if="groups.length > 2" type="button" class="link" @click="all = !all">{{ all ? 'Close the others' : 'Open all' }}</button>
+        </header>
+        <p v-if="!groups.length">No orders were needed.</p>
+        <details v-for="g in groups" :key="`${g.power} ${all}`" :open="all || g.near || groups.length < 3">
+            <summary><Emblem :power="g.power" />{{ powers[g.power].name }}</summary>
             <ul>
-                <li v-for="(r, i) in g.reports" :key="i" :class="{ bad: failed(r) || r.dislodged }"><span>{{ provinces[r.order.at]?.name ?? r.order.at }}: {{ describe(r.order) }}</span><b>{{ outcomeText(r) }}</b></li>
+                <li v-for="(r, i) in g.reports" :key="i" :class="{ bad: failed(r) || r.dislodged, on: pointed === r.order.at }" @mouseenter="pointed = r.order.at" @mouseleave="pointed = null">
+                    <button type="button" :aria-pressed="pointed === r.order.at" @focus="pointed = r.order.at" @blur="pointed = null">
+                        <span>{{ provinces[r.order.at]?.name ?? r.order.at }}: {{ describe(r.order) }}</span><b>{{ outcomeText(r) }}</b>
+                        <small v-if="why(r)">{{ why(r) }}</small>
+                    </button>
+                </li>
             </ul>
         </details>
     </section>
 </template>
 
 <style scoped>
-h2 { margin-bottom: 0.6rem; }
+header { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.4rem; }
 summary { padding: 0.4rem 0; font-weight: 600; cursor: pointer; }
-li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.25rem 0 0.25rem 1.2rem; }
+li { margin: 0 -0.6rem; border-radius: 3px; }
+li.on { background: var(--marked); }
+li button { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 1rem; width: 100%; min-height: 0; padding: 0.3rem 0.6rem 0.3rem 1.8rem; border: 0; font-weight: 400; text-align: left; }
+li button:hover:not(:disabled) { background: none; }
 b { font-weight: 500; text-align: right; }
 .bad b { color: var(--wax); }
+small { grid-column: 1 / -1; font-size: 0.9rem; color: var(--soft); }
 </style>

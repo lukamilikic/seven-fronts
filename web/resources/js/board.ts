@@ -20,6 +20,11 @@ interface Province { name: string; type: 'land' | 'coast' | 'sea'; center?: bool
 export const provinces = data.provinces as Record<string, Province>;
 export const powers = data.powers as unknown as Record<string, { name: string; home: string[]; units: [Kind, string][] }>;
 
+/** Names as they read inside a sentence: "the North Sea", but "Paris". */
+const articled = new Set(['US', 'SU', 'GUL', 'LOW', 'RHI', 'BAL', 'CAU', 'VOL', 'LEV', 'ECH', 'PHI', 'EIN', 'CAL']);
+export const the = (id: string) => `${articled.has(id) || provinces[id]?.type === 'sea' ? 'the ' : ''}${(provinces[id] ?? powers[id])?.name ?? id}`;
+export const The = (id: string) => the(id).replace(/^t/, 'T');
+
 /** Who holds what before the first turn. */
 export const startingCenters = Object.fromEntries(Object.entries(powers).flatMap(([power, p]) => p.home.map((h) => [h, power])));
 
@@ -109,9 +114,28 @@ export const helps = (support: Order, order: Order) =>
 export const strayFrom = (support: Order, own: Order[]) =>
     support.action === 'support' && isComplete(support) ? own.find((o) => o.at === support.from && isComplete(o) && !helps(support, o)) : undefined;
 
-/** The player's units that are only holding and could support this move instead. */
-export const couldHelp = (move: Order, own: Order[], options: Record<string, Options>) =>
-    move.action === 'move' && move.to ? own.filter((o) => o.action === 'hold' && o.at !== move.at && options[o.at]?.support[move.at]?.includes(move.to!)).map((o) => o.at) : [];
+/** The shortest chain of fleets at sea that could carry this army, through the player's own fleets where it can. */
+export function carriers(from: string, to: string, units: Unit[], power: string): Unit[] {
+    const fleets = new Map(units.filter((u) => u.type === 'fleet' && provinces[u.at].type === 'sea').map((u) => [u.at, u]));
+    const cost = (id: string) => (fleets.get(id)!.power === power ? 1 : 1.9);
+    const best = new Map(neighbors('fleet', from).filter((id) => fleets.has(id)).map((id) => [id, { cost: cost(id), path: [id] }]));
+    // Few fleets are ever at sea, so going round until nothing improves is quick enough.
+    for (let changed = true; changed;) {
+        changed = false;
+        for (const [id, { cost: so, path }] of best)
+            for (const next of neighbors('fleet', id))
+                if (fleets.has(next) && so + cost(next) < (best.get(next)?.cost ?? Infinity)) { best.set(next, { cost: so + cost(next), path: [...path, next] }); changed = true; }
+    }
+    const last = neighbors('fleet', to).filter((id) => best.has(id)).sort((a, b) => best.get(a)!.cost - best.get(b)!.cost)[0];
+    return last ? best.get(last)!.path.map((id) => fleets.get(id)!) : [];
+}
+
+/** The player's units that are only holding and could support this move instead. `busy` are the fleets that have to carry it. */
+export const couldHelp = (move: Order, own: Order[], options: Record<string, Options>, busy: string[] = []) =>
+    move.action === 'move' && move.to ? own.filter((o) => o.action === 'hold' && o.at !== move.at && !busy.includes(o.at) && options[o.at]?.support[move.at]?.includes(move.to!)).map((o) => o.at) : [];
+
+/** "*" stands for every power at once, for trying things out. */
+export const plays = (power: string, unit: Unit) => power === '*' || unit.power === power;
 
 /** What a power may do in a build phase. `owed` is negative when it must disband. */
 export function builds(state: State, power: string) {
@@ -137,5 +161,5 @@ const outcomes: Record<string, string> = {
     convoy_failed: 'convoy failed', convoy_paradox: 'convoy failed (paradox)', no_match: 'did not match an order', retreated: 'retreated',
     built: 'built', disbanded: 'disbanded', invalid: 'not possible',
 };
-export const outcomeText = (r: Report) => (outcomes[r.outcome] ?? r.outcome) + (r.dislodged ? ', then driven out' : '');
+export const outcomeText = (r: Report) => (r.dislodged && r.outcome === 'held' ? 'driven out' : (outcomes[r.outcome] ?? r.outcome) + (r.dislodged ? ', driven out' : ''));
 export const failed = (r: Report) => ['bounced', 'support_cut', 'convoy_failed', 'convoy_paradox', 'no_match', 'invalid'].includes(r.outcome);

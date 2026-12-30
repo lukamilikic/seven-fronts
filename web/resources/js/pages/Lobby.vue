@@ -1,20 +1,22 @@
 <script setup lang="ts">
-import { Head, Link, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
 import { powers, startingCenters } from '../board.ts';
 import Dial from '../Dial.vue';
+import Emblem from '../Emblem.vue';
 import { left } from '../time.ts';
 import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 
 interface Row {
-    id: number; name: string; status: string; players: number; orderHours: number; turn: string | null; deadline: string | null; hours: number; unread: number;
+    id: number; name: string; status: string; players: number; computers: number; orderHours: number; turn: string | null; deadline: string | null; hours: number; unread: number;
     centers: Record<string, string> | null; mine: { power: string; decides: boolean; sealed: boolean; waiting: number } | null;
 }
 interface List { rows: Row[]; more: boolean }
-defineProps<{ tutorialPassed: boolean; mine: List; open: List; vacant: List }>();
+const page = usePage<{ status: string | null; errors: Record<string, string> }>();
+defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: true, order_hours: 24, adjust_hours: 12 });
+const form = useForm({ name: '', is_public: true, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false });
 const starting = ref(false);
 const first = useTemplateRef('first');
 async function start() {
@@ -32,6 +34,7 @@ const status = (g: Row) => {
     if (g.status === 'lobby') return `Waiting for players, ${g.players} of 7`;
     if (g.status === 'won') return 'Finished with a winner';
     if (g.status === 'drawn') return 'Finished in a draw';
+    if (g.status === 'ended') return 'Ended without a winner';
     if (!g.mine) return 'A seat is open';
     if (g.mine.decides && !g.mine.sealed) return 'Your orders are not sealed';
     return `${g.mine.decides ? 'Sealed' : 'Nothing to decide'}, waiting for ${others(g.mine.waiting)}`;
@@ -44,14 +47,12 @@ const status = (g: Row) => {
     <main>
         <div class="head">
             <h1>Your games</h1>
-            <button v-if="!starting" type="button" class="light" @click="start">Start a game</button>
+            <div class="ways">
+                <button v-if="!starting" type="button" class="outline" @click="router.post('/practice')">Practice against the computer</button>
+                <button v-if="!starting" type="button" class="light" @click="start">Start a game</button>
+            </div>
         </div>
-
-        <div v-if="!tutorialPassed" class="pad learn">
-            <p><strong>New to the game?</strong> Learn it in six short lessons on the real map.</p>
-            <Link class="button" href="/tutorial">Open the tutorial</Link>
-        </div>
-
+        <p v-if="page.props.status" class="told" role="status">{{ page.props.status }}</p>
         <form v-if="starting" class="pad" @submit.prevent="form.post('/games')">
             <h2>Start a game</h2>
             <label class="name">Name <input ref="first" v-model="form.name" required maxlength="80" /></label>
@@ -62,6 +63,13 @@ const status = (g: Row) => {
             <label>Time for retreats and builds
                 <select v-model="form.adjust_hours"><option v-for="h in [12, 24]" :key="h" :value="h">{{ h }} hours</option></select>
             </label>
+            <label>The game ends
+                <select v-model="form.last_year"><option :value="null">When someone wins, or all agree on a draw</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }} at the latest</option></select>
+            </label>
+            <label>When a player disappears
+                <select v-model="form.computers"><option :value="false">Their units hold until someone takes the seat</option><option :value="true">The computer plays until someone takes the seat</option></select>
+            </label>
+            <p v-if="form.last_year" class="note">About {{ Math.round((form.last_year - 1938) * (2 * (form.order_hours + form.adjust_hours) + form.adjust_hours) / 168) }} weeks if every deadline is used up. If nobody has won by then, whoever has the most centers does.</p>
             <fieldset>
                 <legend>Who can join</legend>
                 <label><input v-model="form.is_public" type="radio" :value="true" />Anyone</label>
@@ -75,19 +83,21 @@ const status = (g: Row) => {
             </div>
         </form>
 
-        <section v-for="list in [
-            { name: 'mine', title: '', ...mine, empty: 'You are not in a game yet. Join one below, open an invite link, or start your own.' },
+        <template v-for="list in [
+            { name: 'mine', title: '', ...mine, empty: 'You are not in a game yet. Join one below, open an invite link, or start your own. To try the game right now, practice against six computer players at your own pace.' },
             { name: 'open', title: 'Open games', ...open, empty: 'No public game is waiting for players right now.' },
             { name: 'vacant', title: 'Games that need a replacement', ...vacant, empty: '' },
         ].filter((l) => l.rows.length || l.empty)" :key="list.name">
+        <section>
             <h2 v-if="list.title">{{ list.title }}</h2>
             <ul v-if="list.rows.length">
                 <li v-for="g in list.rows" :key="g.id">
                     <div class="mini"><WorldMap :units="[]" :centers="g.centers ?? startingCenters" still /></div>
                     <div class="what">
                         <h3><Link :href="`/games/${g.id}`">{{ g.name }}</Link></h3>
-                        <p v-if="g.mine">You play <b><i class="swatch" :style="{ background: `var(--${g.mine.power})` }" />{{ powers[g.mine.power].name }}</b></p>
+                        <p v-if="g.mine">You play <b><Emblem :power="g.mine.power" />{{ powers[g.mine.power].name }}</b></p>
                         <p v-else-if="g.status === 'lobby'">{{ g.orderHours }} hours for orders</p>
+                        <p v-if="g.computers" class="note">{{ g.computers }} computer {{ g.computers === 1 ? 'player' : 'players' }}</p>
                         <p class="status" :class="{ due: g.mine?.decides && !g.mine.sealed }">{{ status(g) }}</p>
                         <Link v-if="g.unread" class="unread" :href="`/games/${g.id}/messages`">{{ g.unread }} unread {{ g.unread === 1 ? 'message' : 'messages' }}</Link>
                     </div>
@@ -100,22 +110,36 @@ const status = (g: Row) => {
             <p v-else>{{ list.empty }}</p>
             <button v-if="list.more" type="button" class="light more" @click="showMore(list.name, list.rows.length)">Show more</button>
         </section>
+        <div v-if="!verified && list.name === 'mine'" class="pad learn">
+            <p><strong>Confirm your email to play in public games.</strong> The link is in your inbox. Games with friends and practice work without it.</p>
+            <button type="button" @click="router.post('/verify-email')">Send it again</button>
+        </div>
+
+        <div v-if="!tutorialPassed && list.name === 'mine'" class="pad learn">
+            <p><strong>New to the game?</strong> Learn it in six short lessons on the real map.</p>
+            <Link class="button" href="/tutorial">Open the tutorial</Link>
+        </div>
+        </template>
         <p class="feedback"><Link href="/feedback">Send feedback</Link></p>
     </main>
 </template>
 
 <style scoped>
 main { --focus: var(--pencil); width: min(100% - 2.8rem, 72rem); margin: 1.75rem auto 3rem; color: #fff; }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; min-height: 2.75rem; }
 .head h1 { font-size: clamp(1.75rem, 4vw, 2.3rem); }
+.ways { display: flex; flex-wrap: wrap; gap: 0.7rem; }
 .light { background: var(--paper); border-color: var(--paper); }
+.outline { color: #fff; border-color: #fff; }
+.outline:hover:not(:disabled) { background: #2b5562; }
 /* Wider screens have it in the top bar. */
 .feedback { display: none; margin-top: 2.6rem; }
 .more { margin-top: 1.25rem; }
 .learn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.5rem; margin-top: 1.2rem; padding: 1.4rem 1.6rem 1.1rem; color: var(--ink); }
-.learn p { margin: 0; }
+.learn p { margin: 0; flex: 1 1 24rem; }
+.told { margin: 1rem 0 0; font-weight: 500; }
 section { margin-top: 1.4rem; }
-section + section { margin-top: 2.6rem; }
+section:has(> h2) { margin-top: 2.6rem; }
 section > h2 { margin-bottom: 1rem; font-size: 1.5rem; }
 ul { display: grid; gap: 1.25rem; }
 li { position: relative; display: grid; grid-template-columns: 20rem minmax(0, 1fr) auto; align-items: center; gap: 1.8rem; color: var(--ink); background: var(--paper); }

@@ -1,15 +1,14 @@
 import { createInertiaApp } from '@inertiajs/vue3';
 import type { DefineComponent } from 'vue';
-import { click, sound } from './sound.ts';
+import { play } from './sound.ts';
 
-const pages = import.meta.glob<{ default: DefineComponent }>('./pages/*.vue', { eager: true });
+const pages = import.meta.glob<{ default: DefineComponent }>('./pages/*.vue');
 
 createInertiaApp({
     title: (title) => `${title} | Seven Fronts`,
-    resolve: (name) => pages[`./pages/${name}.vue`],
+    resolve: async (name) => (await pages[`./pages/${name}.vue`]()).default,
 });
 
-// One listener for every button in the game, and every link drawn as one. A sound that cannot play must never get in the way.
-document.addEventListener('click', (e) => {
-    if (sound.value && (e.target as Element).closest('button, .button')) click().catch(() => {});
-}, true);
+// Keys for whatever is written down: an order chosen from a menu, a message or a form sent.
+document.addEventListener('change', (e) => { if ((e.target as Element).matches('select.pick')) play('key'); }, true);
+document.addEventListener('submit', (e) => { if (!(e.target as Element).matches('[data-seal]')) play('key'); }, true);

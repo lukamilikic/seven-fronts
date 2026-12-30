@@ -3,6 +3,8 @@
     --ink: #16303f; --soft: #4d656e; --deep: #1b414d; --sea: #23505d; --land: #dfe2d0; --center: #c6caaf; --wild: #3f6c75;
     --paper: #f6f8f3; --rule: #c3cec9; --line: #6f8886; --wax: #a3262f; --pencil: #ffd94a; --marked: #fff3bf;
     --US: #2f6fb8; --SU: #c2452a; --JP: #a8650b; --IT: #3c803a; --DE: #686e77; --GB: #b84d76; --FR: #8461b5;
+    /* The same powers as land. These stay apart in lightness too, for people who cannot tell the hues apart. */
+    --US-land: #618fce; --SU-land: #d07252; --JP-land: #f9d27b; --IT-land: #87bd74; --DE-land: #898c8f; --GB-land: #d39ab9; --FR-land: #cfbffd;
     --text: 'Libre Franklin', 'Segoe UI', sans-serif; --display: Besley, Georgia, serif;
     --bar: 3.5rem; --gutter: 1.4rem;
     color: var(--ink); background: var(--deep); font: 400 1rem/1.45 var(--text);
@@ -48,13 +50,15 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 /* A sheet torn off the order pad. The holes are cut out, so whatever lies underneath shows through. */
 .pad { padding-top: 10px; background: var(--paper); mask: radial-gradient(circle at 6px 0, transparent 3.4px, #000 3.9px) 0 0 / 12px 100% repeat-x; }
-.swatch { display: inline-block; width: 0.8em; height: 0.8em; margin-right: 0.45em; border-radius: 2px; vertical-align: -0.03em; }
 .error { color: var(--wax); font-weight: 500; }
 .note { color: var(--soft); font-weight: 400; font-size: 0.94rem; }
 
 /* The map with the order pad over it: the game and the tutorial. */
 .table { position: relative; height: calc(100dvh - var(--bar)); overflow: hidden; }
 .board { --covered: 28rem; height: 100%; }
+/* Only the map, for as long as the player wants it. */
+.table:has(.map.big) > .board { --covered: 0px; }
+.table:has(.map.big) > aside { display: none; }
 .table > aside { position: absolute; top: 1.25rem; right: 1.5rem; width: 25rem; max-height: calc(100% - 2.5rem); overflow-y: auto; }
 .table > aside > section { padding: 1rem var(--gutter) 1.2rem; }
 .table > aside > section + section { border-top: 1px solid var(--rule); }
@@ -63,7 +67,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .table .lead { margin: 0; padding: 0 var(--gutter) 0.6rem; }
 /* Upright screens: the map on top, the pad below it. Phones stay so when the keyboard makes them look wide. */
 @media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
-    .table { display: grid; grid-template-rows: 38% minmax(0, 1fr); }
+    .table { display: grid; grid-template-rows: 42% minmax(0, 1fr); }
+    .table:has(.map.big) { grid-template-rows: 1fr; }
     .board { --covered: 0px; min-height: 0; }
     .table > aside { position: relative; inset: auto; width: auto; max-height: none; margin-top: -10px; }
 }

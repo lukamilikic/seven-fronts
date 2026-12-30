@@ -75,7 +75,7 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
 
         <fieldset>
             <legend>Sound on this device</legend>
-            <label><input v-model="sound" type="checkbox" />Play a typewriter sound when I press a button</label>
+            <label><input v-model="sound" type="checkbox" />Play sounds: typewriter keys, the seal, and orders being opened</label>
         </fieldset>
 
         <form @submit.prevent="submit">

@@ -1,6 +1,6 @@
-// Writing orders on the map: used by the game and by the tutorial.
-import { computed, ref } from 'vue';
-import { choose, isComplete, optionsFor, provinces, targets, type Order, type State } from './board.ts';
+// Writing orders on the map: used by the game, the demo and the tutorial.
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { builds, choose, isComplete, optionsFor, plays, provinces, targets, the, The, type Order, type State } from './board.ts';
 
 export interface Turn { state: State; power: string; saved: Order[] | null; open: boolean }
 
@@ -8,44 +8,86 @@ export interface Turn { state: State; power: string; saved: Order[] | null; open
 export function useDrafting(turn: () => Turn | null) {
     const orders = ref<Order[]>([]);
     const selected = ref<string | null>(null);
+    /** Why the last pick on the map did nothing. */
+    const notice = ref('');
+
+    const leaving = () => { const now = turn(); return now?.state.phase === 'retreats' ? (now.state.dislodged ?? []).filter((d) => d.options.length && plays(now.power, d)) : []; };
 
     /** Starts from the saved orders. Units without one hold, or still have to pick a retreat. */
     function reset() {
         selected.value = null;
+        notice.value = '';
         const now = turn();
         if (!now) { orders.value = []; return; }
         const { state, power } = now;
         const saved = new Map((now.saved ?? []).map((o) => [o.at, o.action === 'support' ? { ...o, to: o.to ?? null } : o]));
         if (state.phase === 'builds') { orders.value = [...saved.values()]; return; }
-        const units = state.phase === 'retreats' ? (state.dislodged ?? []).filter((d) => d.options.length) : state.units;
-        orders.value = units.filter((u) => u.power === power).map((u) => saved.get(u.at) ?? { at: u.at, action: state.phase === 'retreats' ? 'retreat' : 'hold' });
+        const units = state.phase === 'retreats' ? leaving() : state.units;
+        orders.value = units.filter((u) => plays(power, u)).map((u) => saved.get(u.at) ?? { at: u.at, action: state.phase === 'retreats' ? 'retreat' : 'hold' });
+        if (now.open && state.phase === 'retreats') selected.value = orders.value.find((o) => !isComplete(o))?.at ?? null;
     }
 
-    const editing = computed(() => { const now = turn(); return !!now?.open && now.state.phase === 'orders'; });
+    const phase = computed(() => { const now = turn(); return now?.open ? now.state.phase : null; });
+    const plan = computed(() => (phase.value === 'builds' ? builds(turn()!.state, turn()!.power) : null));
     const draft = computed(() => orders.value.find((o) => o.at === selected.value));
     const options = computed(() => {
-        const units = editing.value ? turn()!.state.units : [];
+        const units = phase.value === 'orders' ? turn()!.state.units : [];
         const unit = units.find((u) => u.at === selected.value);
         return unit ? optionsFor(unit, units) : null;
     });
-    const highlighted = computed(() => (draft.value && options.value ? targets(draft.value, options.value) : []));
-    function pick(id: string) {
-        if (!editing.value) return;
-        if (draft.value && options.value && highlighted.value.includes(id) && id !== selected.value) {
-            const next = choose(draft.value, id, options.value, orders.value);
-            orders.value = orders.value.map((o) => (o.at === next.at ? next : o));
-            if (isComplete(next)) selected.value = null;
-        } else {
-            selected.value = id !== selected.value && orders.value.some((o) => o.at === id) ? id : null;
-        }
-    }
-    const hint = computed(() => {
-        if (!editing.value) return '';
-        if (!draft.value) return 'Pick one of your units on the map or in the list.';
-        if (draft.value.action === 'support') return draft.value.from && !isComplete(draft.value) ? `Where is the unit in ${provinces[draft.value.from].name} going? Pick it again if it stays put.` : 'Pick the unit to help. Your support adds 1 to its strength, and this unit stays where it is.';
-        if (draft.value.action === 'convoy') return draft.value.from && !isComplete(draft.value) ? 'Now pick where the army lands.' : 'Pick the army to carry.';
-        return 'Pick where to move, or change the order in the list.';
+    const highlighted = computed(() => {
+        if (plan.value) return plan.value.owed > 0 ? plan.value.sites : turn()!.state.units.filter((u) => u.power === turn()!.power).map((u) => u.at);
+        if (phase.value === 'retreats') return leaving().find((u) => u.at === selected.value)?.options ?? [];
+        return draft.value && options.value ? targets(draft.value, options.value) : [];
     });
 
-    return { orders, selected, highlighted, hint, pick, reset };
+    const replace = (next: Order) => { orders.value = orders.value.map((o) => (o.at === next.at ? next : o)); };
+    function pick(id: string) {
+        if (!phase.value) return;
+        notice.value = '';
+        const lit = highlighted.value.includes(id);
+        if (plan.value) {
+            if (lit) pickBuild(id);
+            else notice.value = plan.value.owed > 0 ? `You cannot build in ${the(id)}.` : `You have no unit in ${the(id)}.`;
+        } else if (draft.value && lit && id !== selected.value) {
+            const next: Order = phase.value === 'retreats' ? { at: draft.value.at, action: 'retreat', to: id } : choose(draft.value, id, options.value!, orders.value);
+            replace(next);
+            if (isComplete(next)) selected.value = phase.value === 'retreats' ? (orders.value.find((o) => !isComplete(o))?.at ?? null) : null;
+        } else if (id === selected.value) {
+            selected.value = null;
+        } else if (orders.value.some((o) => o.at === id)) {
+            selected.value = id;
+        } else if (draft.value) {
+            // A slip of the finger should not cost the player their selection.
+            notice.value = draft.value.action === 'support' ? `${The(draft.value.at)} cannot help there.` : draft.value.action === 'convoy' ? `${The(draft.value.at)} cannot carry an army there.` : `${The(draft.value.at)} cannot reach ${the(id)}.`;
+        }
+    }
+    /** Each pick goes one further: nothing, an army, a fleet, nothing. */
+    function pickBuild(id: string) {
+        const { owed, most } = plan.value!;
+        const now = orders.value.find((o) => o.at === id);
+        const rest = orders.value.filter((o) => o.at !== id);
+        const full = rest.length >= (owed > 0 ? most : -owed);
+        if (!now && full) { notice.value = owed > 0 ? `You can build only ${most}. Pick one again to take it back.` : `You need to disband only ${-owed}. Pick one again to keep it.`; return; }
+        if (owed < 0) orders.value = now ? rest : [...rest, { at: id, action: 'disband' }];
+        else if (!now) orders.value = [...rest, { at: id, action: 'build', unit: 'army' }];
+        else orders.value = now.unit === 'army' && provinces[id].type === 'coast' ? [...rest, { at: id, action: 'build', unit: 'fleet' }] : rest;
+    }
+
+    const hint = computed(() => {
+        if (!phase.value) return '';
+        if (plan.value) return plan.value.owed > 0 ? 'Pick a lit province to build there. Pick it again to change the unit.' : 'Pick the units to disband, on the map or in the list.';
+        if (phase.value === 'retreats') return draft.value ? `Pick where the unit from ${the(draft.value.at)} goes.` : 'Pick a unit that was driven out.';
+        if (!draft.value) return turn()!.power === '*' ? 'Pick any unit on the map, yours or not, and give it an order.' : 'Pick one of your units on the map or in the list.';
+        if (draft.value.action === 'support') return draft.value.from && !isComplete(draft.value) ? `Where is the unit in ${the(draft.value.from)} going? Pick it again if it stays put.` : 'Pick the unit to help. Your support adds 1 to its strength, and this unit stays where it is.';
+        if (draft.value.action === 'convoy') return draft.value.from && !isComplete(draft.value) ? 'Now pick where the army lands.' : 'Pick the army to carry.';
+        return `${The(draft.value.at)}: pick where to move, or change the order in the list.`;
+    });
+    watch(selected, () => { notice.value = ''; });
+
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase.value === 'orders') selected.value = null; };
+    onMounted(() => document.addEventListener('keydown', escape));
+    onUnmounted(() => document.removeEventListener('keydown', escape));
+
+    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, reset };
 }

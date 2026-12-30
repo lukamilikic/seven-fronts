@@ -7,12 +7,13 @@ const drafts: Record<string, string> = {};
 import { Link, router, useForm } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { powers } from './board.ts';
+import Emblem from './Emblem.vue';
 import { when } from './time.ts';
 
-export interface Chat { id: number; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
-export interface Thread { id: number; earlier: boolean; messages: { id: number; power: string; player: string; mine: boolean; body: string; at: string }[] }
-export interface Intercepts { left: number | null; found: { id: number; from: string; to: string[]; body: string; at: string }[] }
-const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; intercepts: Intercepts; seats: { id: number; power: string | null; player: string; mine: boolean; alive: boolean }[] }>();
+export interface Chat { id: string; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
+export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string; mine: boolean; body: string; at: string; phase: number }[] }
+export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; at: string }[] }
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; intercepts: Intercepts; seats: { id: number; power: string | null; player: string; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[] }>();
 
 const base = `/games/${props.gameId}/messages`;
 const names = new Intl.ListFormat('en-US');
@@ -25,7 +26,7 @@ const starting = ref(false);
 const draftKey = () => `${props.gameId}-${props.thread?.id ?? 'new'}`;
 const form = useForm({ body: '', seats: [] as number[] });
 form.body = drafts[draftKey()] ?? '';
-const others = computed(() => props.seats.filter((s) => !s.mine && s.alive));
+const others = computed(() => props.seats.filter((s) => !s.mine && s.alive && !s.computer));
 const error = computed(() => Object.values(form.errors)[0]);
 function send() {
     if (!form.body.trim() || form.processing) return;
@@ -76,10 +77,13 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
         </header>
         <div ref="box" class="messages" tabindex="0" role="log" :aria-label="`Messages with ${title(open)}`">
             <button v-if="thread.earlier" type="button" @click="earlier">Show earlier messages</button>
-            <article v-for="m in thread.messages" :key="m.id" :style="{ '--owner': `var(--${m.power})` }">
-                <h3>{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
+            <template v-for="(m, i) in thread.messages" :key="m.id">
+            <p v-if="m.phase !== thread.messages[i - 1]?.phase" class="turn"><Link :href="`/games/${gameId}/${m.phase}`" preserve-state preserve-scroll>{{ history.find((h) => h.number === m.phase)?.label }}</Link></p>
+            <article :style="{ '--owner': `var(--${m.power})` }">
+                <h3><Emblem :power="m.power" />{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
                 <p>{{ m.body }}</p>
             </article>
+            </template>
             <p v-if="!thread.messages.length" class="note">Nothing has been said here yet.</p>
         </div>
         <form v-if="canWrite" @submit.prevent="send">
@@ -95,7 +99,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
         <ul>
             <li v-for="c in chats" :key="c.id">
                 <Link :href="`${base}/${c.id}`" preserve-state preserve-scroll :class="{ unread: c.unread && !c.muted }">
-                    <strong><i class="swatch" v-for="p in c.isPublic ? [] : c.powers" :key="p" :style="{ background: `var(--${p})` }" />{{ title(c) }}</strong>
+                    <strong><Emblem v-for="p in c.isPublic ? [] : c.powers" :key="p" :power="p" />{{ title(c) }}</strong>
                     <b v-if="c.unread" class="count">{{ c.unread }}<span class="hidden"> unread</span></b>
                     <span class="note">{{ c.last ? `${powers[c.last.power].name}: ${c.last.body}` : 'Nothing has been said here yet.' }}</span>
                     <span v-if="c.muted" class="note">Muted</span>
@@ -107,7 +111,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <form v-else @submit.prevent="send">
                 <fieldset>
                     <legend>Who should read this?</legend>
-                    <label v-for="s in others" :key="s.id"><input v-model="form.seats" type="checkbox" :value="s.id" /> <i class="swatch" :style="{ background: `var(--${s.power})` }" />{{ powers[s.power!].name }} <span class="note">{{ s.player }}</span></label>
+                    <label v-for="s in others" :key="s.id"><input v-model="form.seats" type="checkbox" :value="s.id" /> <Emblem :power="s.power!" />{{ powers[s.power!].name }} <span class="note">{{ s.player }}</span></label>
                 </fieldset>
                 <p v-if="error" class="error" role="alert">{{ error }}</p>
                 <textarea v-model="form.body" rows="3" maxlength="2000" required aria-label="Message" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
@@ -121,18 +125,18 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
         <section v-if="intercepts.left || intercepts.found.length" class="intercepts">
             <h2>Intercepts</h2>
             <form v-if="intercepts.left" @submit.prevent="intercept">
-                <p>You have {{ intercepts.left }} left for the whole game. Each one shows you a random private message to or from the power you choose. They are not told.</p>
+                <p>You have {{ intercepts.left }} left for the whole game. Each one shows you a random private message to or from the power you choose, from this year or the last. They are not told. {{ intercepts.tried ? 'You have tried in this phase already. The next one brings another chance.' : 'You can try once per phase.' }}</p>
                 <p v-if="spy.hasErrors" class="error" role="alert">{{ Object.values(spy.errors)[0] }}</p>
                 <select v-model="spy.seat" required aria-label="Whose messages">
                     <option :value="null" disabled>Choose a power</option>
-                    <option v-for="s in seats.filter((s) => !s.mine)" :key="s.id" :value="s.id">{{ powers[s.power!].name }}</option>
+                    <option v-for="s in seats.filter((s) => !s.mine && !s.computer)" :key="s.id" :value="s.id">{{ powers[s.power!].name }}</option>
                 </select>
-                <button :disabled="spy.processing || !spy.seat">Intercept a message</button>
+                <button :disabled="spy.processing || !spy.seat || intercepts.tried">Intercept a message</button>
             </form>
             <p v-else-if="intercepts.left === 0" class="note">You have used all your intercepts.</p>
             <div aria-live="polite">
                 <article v-for="i in intercepts.found" :key="i.id" :style="{ '--owner': `var(--${i.from})` }">
-                    <h3>{{ powers[i.from].name }} to {{ list(i.to) }} <span class="note">{{ when(i.at) }}</span></h3>
+                    <h3><Emblem :power="i.from" />{{ powers[i.from].name }} to {{ list(i.to) }} <span class="note">{{ when(i.at) }}</span></h3>
                     <p>{{ i.body }}</p>
                 </article>
             </div>
@@ -150,7 +154,9 @@ p { margin: 0; }
 .list li strong { font-weight: 500; }
 .list li .unread strong { font-weight: 700; }
 .list li .note { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.list .swatch { margin-right: 0.3em; }
+.list strong :deep(.emblem) { margin-right: 0.3em; }
+.turn { display: flex; align-items: center; gap: 0.8rem; font-size: 0.86rem; color: var(--soft); }
+.turn::before, .turn::after { content: ''; flex: 1; border-top: 1px solid var(--rule); }
 .count { min-width: 1.5rem; padding: 0 0.4rem; font-size: 0.85rem; line-height: 1.5rem; text-align: center; color: #fff; background: var(--wax); border-radius: 999px; }
 a:not(.unread) .count { background: var(--soft); }
 .hidden { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }

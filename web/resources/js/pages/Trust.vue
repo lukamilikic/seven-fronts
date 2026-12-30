@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
-import { computed, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { powers, type Report, type State } from '../board.ts';
 import FeedbackForm from '../FeedbackForm.vue';
+import { play } from '../sound.ts';
 import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 
@@ -10,7 +11,7 @@ type Power = 'GB' | 'DE';
 interface Round { choice: string; before: State; results: Report[]; after: Pick<State, 'units' | 'centers'> }
 const props = defineProps<{ rumor: Power; rounds: Round[]; board: State | null; liar: Power | null }>();
 const page = usePage<{ user: { name: string } | null }>();
-const names = { LON: [545, 297], NTH: [596, 264], PAR: [588, 367], LOW: [559, 320], RHI: [644, 345], HAM: [662, 309] };
+const names = ['LON', 'NTH', 'PAR', 'LOW', 'RHI', 'HAM'];
 
 /** What just happened: first everyone's orders, a moment later what came of them, until the visitor goes on. */
 const [first, second] = props.rounds;
@@ -18,14 +19,12 @@ const latest = second ?? first;
 const settled = ref(false);
 const deciding = ref(!latest);
 const outcome = useTemplateRef('outcome');
-let timer = 0;
 onMounted(() => {
     if (!latest) return;
     outcome.value?.focus();
-    timer = window.setTimeout(() => { settled.value = true; }, 2600);
+    play('open');
 });
-onUnmounted(() => clearTimeout(timer));
-const board = computed(() => (deciding.value ? props.board! : settled.value ? latest.after : latest.before));
+const board = computed(() => (deciding.value ? props.board! : latest.before));
 
 const liarName = props.liar ? powers[props.liar].name : '';
 const lost = first && (first.after.centers.PAR !== 'FR' ? 'Paris' : first.after.centers.LOW !== 'FR' ? 'the Low Countries' : '');
@@ -53,7 +52,7 @@ const send = (url: string, data = {}) => {
     <TopBar title="Demo" />
     <main class="table">
         <section class="board" aria-label="Map">
-            <WorldMap :units="board.units" :centers="board.centers" :results="deciding || settled ? null : latest.results" :labels="names" focus="LOW" />
+            <WorldMap :units="board.units" :centers="board.centers" :results="deciding ? null : latest.results" :after="deciding ? null : latest.after" :labels="names" focus="LOW" @settled="settled = true" />
         </section>
         <aside class="pad">
             <template v-if="deciding">

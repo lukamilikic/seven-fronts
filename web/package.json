@@ -6,7 +6,7 @@
         "build": "vue-tsc && vite build",
         "dev": "vite",
         "check": "vue-tsc",
-        "test": "node --test resources/js/board.test.ts"
+        "test": "node --test resources/js/*.test.ts"
     },
     "devDependencies": {
         "@types/node": "^26.6.12",

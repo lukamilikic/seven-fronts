@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { failed, powers, provinces, startingCenters, type Order, type Report, type Unit } from './board.ts';
+import type { After } from './explain.ts';
 import shapes from './map-shapes.json';
 import Piece from './Piece.vue';
 
@@ -10,58 +11,132 @@ const props = defineProps<{
     centers: Record<string, string>;
     orders?: Order[];
     results?: Report[] | null;
+    /** The board that the results led to. With it, the map plays the turn: orders open, pieces move, provinces change color. */
+    after?: After | null;
     selected?: string | null;
     targets?: string[];
+    /** An order that something else on the page points at, by its unit's province. */
+    pointed?: string | null;
+    /** What to do next. Shown on the map where the order pad is hidden or far away. */
+    hint?: string;
+    /** Where to open the map: a province, or 'world'. */
     focus?: string;
+    /** Provinces to bring into view when a turn plays. */
+    frame?: string[];
     still?: boolean;
-    /** For a small scene: full names in these places, and nothing else written on the map. */
-    labels?: Record<string, number[]>;
+    /** For a small scene: only these provinces are named, and nothing else is written on the map. */
+    labels?: string[];
 }>();
-const emit = defineEmits<{ pick: [province: string] }>();
+const emit = defineEmits<{ pick: [province: string]; settled: [] }>();
 
-type Shape = { path: string; spot: number[]; room: number };
-const areas = Object.entries(shapes.provinces as Record<string, Shape>).map(([id, shape]) => {
-    const { name, type, center } = provinces[id];
-    const lines = shape.room > 21 ? name.split(' ') : [name];
-    const fits = Math.max(...lines.map((l) => l.length)) * 2.9 < shape.room * 1.25;
-    return { id, ...shape, name, type, center, lines: fits ? lines : [id] };
+interface Shape { path: string; spot: number[]; name: number[]; rest: number[]; lines: string[]; center?: number[] }
+const table = shapes.provinces as unknown as Record<string, Shape>;
+const areas = Object.entries(table).map(([id, shape]) => ({ id, ...shape, type: provinces[id].type, isCenter: !!provinces[id].center }));
+const [seas, lands] = [areas.filter((a) => a.type === 'sea'), areas.filter((a) => a.type !== 'sea')];
+const coast = lands.map((a) => a.path).join('') + shapes.scenery.land;
+const spot = (id: string) => table[id].spot;
+const at = ([x, y]: number[]) => `translate(${x}px, ${y}px)`;
+const star = `M${Array.from({ length: 10 }, (_, i) => [0, 1].map((q) => ((i % 2 ? 2 : 4.7) * Math.sin((i * Math.PI) / 5 - (q * Math.PI) / 2)).toFixed(2)).join(' ')).join('L')}Z`;
+
+// ---- playing a turn: 0 the board before, 1 everyone's orders open, 2 the pieces move, 3 the provinces change hands ----
+const stage = ref(3);
+const playing = computed(() => stage.value < 3);
+const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let timers: number[] = [];
+const stop = () => { timers.forEach(clearTimeout); timers = []; };
+function finish() { stop(); stage.value = 3; emit('settled'); }
+function play() {
+    stop();
+    if (!props.results || !props.after || props.still) return;
+    // Behind another tab nobody would see it, so it waits.
+    if (document.visibilityState !== 'visible') { stage.value = 0; document.addEventListener('visibilitychange', play, { once: true }); return; }
+    if (props.frame?.length) void show(props.frame, false);
+    if (calm) { stage.value = 1; timers = [window.setTimeout(finish, 1600)]; return; }
+    stage.value = 0;
+    const open = 350 + Math.min(1100, props.results.length * 45);
+    timers = [window.setTimeout(() => { stage.value = 1; }, 60), window.setTimeout(() => { stage.value = 2; }, open + 350), window.setTimeout(finish, open + 1250)];
+}
+watch(() => props.results, () => {
+    if (props.after) { play(); return; }
+    stop();
+    stage.value = 3;
+    if (framed) { framed = false; void look(ideal(), props.focus ? spot(props.focus) : [620, 340]); } // back to writing orders
 });
-const shapeOf = (id: string) => (shapes.provinces as Record<string, Shape>)[id];
-const spot = (id: string) => shapeOf(id).spot;
-const occupied = computed(() => new Set(props.units.map((u) => u.at)));
+onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
+defineExpose({ play, finish });
+
+const told = computed(() => !!(props.results && props.after));
+const owners = computed(() => (told.value && stage.value === 3 ? props.after!.centers : props.centers));
+interface Shown { key: string; power: string; type: Unit['type']; where: number[]; out?: boolean; gone?: boolean; fresh?: boolean; ghost?: boolean; push?: string }
+/** Every piece keeps its key for as long as the turn plays, so the browser slides it from one place to the next. */
+const pieces = computed<Shown[]>(() => {
+    const beside = (id: string) => [spot(id)[0] + 14, spot(id)[1] + 14];
+    const list: Shown[] = [
+        ...props.units.map((u) => ({ key: u.at, power: u.power, type: u.type, where: spot(u.at) })),
+        ...(props.dislodged ?? []).map((u) => ({ key: `out ${u.at}`, power: u.power, type: u.type, where: beside(u.at), out: true })),
+    ];
+    if (!told.value) {
+        for (const o of props.orders ?? []) {
+            const piece = list.find((p) => p.key === o.at);
+            if (o.action === 'build' && !piece) list.push({ key: `new ${o.at}`, power: startingCenters[o.at], type: o.unit!, where: spot(o.at), ghost: true });
+            if (o.action === 'disband') { const p = list.find((x) => x.key === `out ${o.at}`) ?? piece; if (p) p.gone = true; }
+        }
+        return list;
+    }
+    for (const r of props.results!) {
+        const { at: from, to, action, unit, power } = r.order;
+        const piece = list.find((p) => p.key === (action === 'retreat' ? `out ${from}` : from) && p.power === power) ?? list.find((p) => p.key === `out ${from}` && p.power === power);
+        if (r.outcome === 'built') { if (stage.value === 3) list.push({ key: `new ${from}`, power, type: unit!, where: spot(from), fresh: true }); continue; }
+        if (!piece || stage.value < 2) continue;
+        if ((r.outcome === 'moved' || r.outcome === 'retreated') && to) { piece.where = spot(to); piece.out = false; }
+        else if (r.dislodged) { piece.where = beside(from); piece.out = true; }
+        if (r.outcome === 'bounced' && to && !r.dislodged && stage.value === 2) piece.push = at([(spot(to)[0] - spot(from)[0]) * 0.3, (spot(to)[1] - spot(from)[1]) * 0.3]);
+        if (r.outcome === 'disbanded') piece.gone = true;
+    }
+    // A dislodged unit that is not in the next board had nowhere to go.
+    if (stage.value === 3)
+        for (const p of list) if (p.out && !props.after!.dislodged?.some((d) => `${d.at}` === p.key.replace('out ', ''))) p.gone = true;
+    return list.filter((p) => !(p.gone && stage.value === 3 && props.results!.some((r) => r.outcome === 'disbanded')));
+});
+/** Where a unit stands, the name makes room for it. */
+const occupied = computed(() => new Set((told.value && stage.value > 1 ? props.after!.units : props.units).map((u) => u.at)));
+
+// ---- what the player is told about a province ----
 const info = ref('');
 const tell = (id: string) => {
     const p = provinces[id];
-    const owner = props.centers[id];
+    const owner = owners.value[id];
     const home = startingCenters[id];
     const held = owner ? `, held by ${powers[owner].name}` : ', neutral supply center';
     info.value = p.name + (home ? `, starting center of ${powers[home].name}` : '') + (p.center ? (home && home === owner ? '' : held) : p.type === 'sea' ? '' : `, ${p.type === 'land' ? 'inland' : 'coast'}`);
 };
 
-/** Beside the unit, or above the name. */
-const mark = (a: (typeof areas)[number]) => [a.spot[0] + (occupied.value.has(a.id) ? 21 : 0), a.spot[1] - (occupied.value.has(a.id) ? 9 : 11 + (a.lines.length - 1) * 6)];
-const star = `M${Array.from({ length: 10 }, (_, i) => [0, 1].map((q) => ((i % 2 ? 2.7 : 6.2) * Math.sin((i * Math.PI) / 5 - (q * Math.PI) / 2)).toFixed(2)).join(' ')).join('L')}Z`;
-
 /** Pencil lines for the player's drafts, or for everybody's orders once revealed. A failed move ends in a bar, not an arrowhead. */
 const lines = computed(() => {
+    if (props.results && stage.value === 0) return [];
     const list = props.results ? props.results.map((r) => ({ ...r.order, bad: failed(r) })) : (props.orders ?? []).map((o) => ({ ...o, bad: false }));
     return list.flatMap((o) => {
-        if ((o.action === 'move' || o.action === 'retreat') && o.to) return [{ kind: 'move', bad: o.bad, ...course(o.at, o.to) }];
+        const by = { at: o.at, power: 'power' in o ? (o.power as string) : '' };
+        if ((o.action === 'move' || o.action === 'retreat') && o.to) {
+            // A convoyed move is only a wish until a fleet carries it.
+            const wish = !props.results && o.convoy && !list.some((c) => c.action === 'convoy' && c.from === o.at && c.to === o.to);
+            return [{ ...by, kind: wish ? 'move promised' : 'move', bad: o.bad, ...course(o.at, o.to) }];
+        }
         if ((o.action === 'support' || o.action === 'convoy') && o.from && o.to !== undefined) {
             // Someone else's move is only a promise until the orders open, so it is drawn faintly.
-            const promised = !props.results && o.to && !list.some((m) => m.at === o.from) ? [{ kind: 'move promised', bad: false, ...course(o.from, o.to) }] : [];
-            return [...promised, { kind: o.action, bad: o.bad, ...bend(spot(o.at), o.to ? course(o.from, o.to).middle : spot(o.from), o.to ? 5 : 17) }];
+            const promised = !props.results && o.to && !list.some((m) => m.at === o.from) ? [{ ...by, kind: 'move promised', bad: false, ...course(o.from, o.to) }] : [];
+            return [...promised, { ...by, kind: o.action, bad: o.bad, ...bend(spot(o.at), o.to ? course(o.from, o.to).middle : spot(o.from), o.to ? 5 : 17) }];
         }
         return [];
-    }).map(({ kind, bad, from, middle, to, control }) => {
+    }).map(({ at: id, power, kind, bad, from, middle, to, control }, i) => {
         const angle = Math.atan2(to[1] - control[1], to[0] - control[0]);
         const wing = (turn: number, size: number) => `${(to[0] + size * Math.cos(angle + turn)).toFixed(1)} ${(to[1] + size * Math.sin(angle + turn)).toFixed(1)}`;
         const tip = !kind.startsWith('move') ? '' : bad ? `M${wing(Math.PI / 2, 6)}L${wing(-Math.PI / 2, 6)}` : `M${wing(2.55, 8)}L${to}L${wing(-2.55, 8)}`;
-        return { kind, bad, path: `M${from}Q${control} ${to}`, tip, middle };
+        return { id, power, kind, bad, path: `M${from}Q${control} ${to}`, tip, middle, delay: Math.min(1100, i * 45) };
     });
 });
 /** An empty province has its name in the middle, so the arrow stops further out. */
-const course = (from: string, to: string) => bend(spot(from), spot(to), occupied.value.has(to) ? 15 : 23);
+const course = (from: string, to: string) => bend(spot(from), spot(to), occupied.value.has(to) ? 17 : 23);
 /** A slightly curved line that stops short of both ends, so units and opposite moves stay readable. */
 function bend(a: number[], b: number[], stop: number) {
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -69,32 +144,108 @@ function bend(a: number[], b: number[], stop: number) {
     const cut = (d: number) => Math.min(d, length / 3);
     const from = [a[0] + ux * cut(15), a[1] + uy * cut(15)];
     const to = [b[0] - ux * cut(stop), b[1] - uy * cut(stop)];
-    const at = (rise: number) => [(from[0] + to[0]) / 2 - uy * length * rise, (from[1] + to[1]) / 2 + ux * length * rise];
-    return { from, to, control: at(0.12), middle: at(0.06) };
+    const along = (rise: number) => [(from[0] + to[0]) / 2 - uy * length * rise, (from[1] + to[1]) / 2 + ux * length * rise];
+    return { from, to, control: along(0.12), middle: along(0.06) };
 }
 
 // ---- looking around ----
 const box = useTemplateRef('box');
-const steps = [1, 1.5, 2, 3, 4.5, 7];
 const zoom = ref(1);
+const big = ref(false);
+const keyOpen = ref(false);
+/** Screen pixels per map unit. Below about 0.9 no name can be read, so none is written. */
+const width = ref(1000);
+const scale = computed(() => (width.value * zoom.value) / shapes.width);
+const furthest = computed(() => (6 * shapes.width) / width.value);
+const limit = (z: number) => Math.max(1, Math.min(furthest.value, z));
 /** The part of the box that the order pad does not cover. */
 const visible = (el: HTMLElement) => el.clientWidth - parseFloat(getComputedStyle(el, '::after').width || '0');
-async function setZoom(to: number, center?: number[]) {
+/** A map lower than its box is centered, so it starts some way down. */
+const rise = () => Math.max(0, (box.value!.clientHeight - shapes.height * scale.value - 72) / 2);
+/** Zooms so that the map point under this place in the box stays where it is. */
+async function zoomAt(to: number, x: number, y: number) {
     const el = box.value!;
-    const unit = (el.clientWidth * zoom.value) / shapes.width;
-    const [x, y] = center ?? [(el.scrollLeft + visible(el) / 2) / unit, (el.scrollTop + el.clientHeight / 2) / unit];
-    zoom.value = to;
+    const [mx, my] = [(el.scrollLeft + x) / scale.value, (el.scrollTop + y - rise()) / scale.value];
+    zoom.value = limit(to);
     await nextTick();
-    const next = (el.clientWidth * to) / shapes.width;
-    el.scrollTo(x * next - visible(el) / 2, y * next - el.clientHeight / 2);
+    el.scrollTo(mx * scale.value - x, my * scale.value + rise() - y);
 }
-const step = (by: number) => setZoom(steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(zoom.value) + by))]);
+/** Where names are readable: about 1.8 pixels per map unit. A small scene fills a wide screen better from closer by. */
+const ideal = () => ((props.labels && width.value > 800 ? 2.6 : 1.8) * shapes.width) / width.value;
+async function look(to: number, [x, y]: number[], smooth = false) {
+    const el = box.value!;
+    zoom.value = limit(to);
+    await nextTick();
+    el.scrollTo({ left: x * scale.value - visible(el) / 2, top: y * scale.value - el.clientHeight / 2, behavior: smooth && !calm ? 'smooth' : 'auto' });
+}
+const step = (by: number) => { const el = box.value!; void zoomAt(zoom.value * by, visible(el) / 2, el.clientHeight / 2); };
+let framed = false;
+/** Brings these provinces into view: only by moving the map, or by changing the zoom as well. */
+async function show(ids: string[], keepZoom = true) {
+    const el = box.value;
+    let spots = ids.filter((id) => table[id]).map(spot);
+    if (!el || !spots.length) return;
+    if (!keepZoom) {
+        // A power on both sides of the world: closer to where most of it happens beats everything at once and tiny.
+        const [w, h] = [visible(el) / 1.05 - 90, el.clientHeight / 1.05 - 90];
+        const windows = spots.map(([x, y]) => spots.filter((s) => s[0] >= x && s[0] <= x + w && Math.abs(s[1] - y) <= h / 2));
+        spots = windows.reduce((a, b) => (b.length > a.length ? b : a));
+        framed = true;
+    }
+    const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
+    const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + 45];
+    const middle = [(left + right) / 2, (top + bottom) / 2];
+    if (!keepZoom) { await look((Math.min(visible(el) / (right - left), el.clientHeight / (bottom - top), 2.2) * shapes.width) / width.value, middle); return; }
+    const inView = left * scale.value >= el.scrollLeft && right * scale.value <= el.scrollLeft + visible(el) && top * scale.value >= el.scrollTop && bottom * scale.value <= el.scrollTop + el.clientHeight;
+    if (inView) return;
+    const fits = (right - left) * scale.value <= visible(el) && (bottom - top) * scale.value <= el.clientHeight;
+    await look(zoom.value, fits ? middle : spots[0], true);
+}
+/** A unit picked in the list may be anywhere, so the map goes there. One picked on the map is already in view. */
+let fromMap = false;
+watch(() => props.selected, async (id) => {
+    const here = fromMap;
+    fromMap = false;
+    await nextTick();
+    if (id && !here) void show([id, ...(props.targets ?? [])]);
+});
+watch(() => props.pointed, (id) => { if (id) void show([id]); });
+
+let sizes: ResizeObserver;
 onMounted(() => {
     if (props.still) return;
-    // Open where names are readable: about 1.8 pixels per map unit. A small scene fills a wide screen better from closer by.
-    const ideal = ((props.labels && box.value!.clientWidth > 800 ? 3.4 : 1.8) * shapes.width) / box.value!.clientWidth;
-    setZoom(steps.reduce((best, s) => (Math.abs(s - ideal) < Math.abs(best - ideal) ? s : best)), props.focus ? spot(props.focus) : [720, 330]);
+    const el = box.value!;
+    width.value = el.clientWidth;
+    sizes = new ResizeObserver(() => { width.value = el.clientWidth; });
+    sizes.observe(el);
+    if (props.focus === 'world') void look(1, [800, 400]);
+    else void look(ideal(), props.focus ? spot(props.focus) : [620, 340]);
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('touchmove', pinch, { passive: false });
+    if (props.after) play();
 });
+onUnmounted(() => sizes?.disconnect());
+
+const inBox = (x: number, y: number) => { const r = box.value!.getBoundingClientRect(); return [x - r.left, y - r.top] as const; };
+const wheel = (e: WheelEvent) => {
+    if (!e.ctrlKey && !e.metaKey) return; // a plain wheel scrolls the map
+    e.preventDefault();
+    void zoomAt(zoom.value * Math.exp(-e.deltaY * 0.006), ...inBox(e.clientX, e.clientY));
+};
+let spread = 0;
+const pinch = (e: TouchEvent) => {
+    if (e.touches.length !== 2) { spread = 0; return; }
+    e.preventDefault();
+    const [a, b] = e.touches;
+    const now = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+    if (spread) void zoomAt((zoom.value * now) / spread, ...inBox((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2));
+    spread = now;
+};
+const keys = (e: KeyboardEvent) => {
+    const by = { '+': 1.35, '=': 1.35, '-': 1 / 1.35 }[e.key];
+    if (by && !e.ctrlKey && !e.metaKey) { e.preventDefault(); step(by); }
+    if (e.key === 'Escape' && big.value) big.value = false;
+};
 /** Dragging with a mouse moves the map. Touch already scrolls it. */
 let grip: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
 const grab = (e: PointerEvent) => { grip = e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, y: e.clientY, left: box.value!.scrollLeft, top: box.value!.scrollTop, moved: false } : null; };
@@ -107,86 +258,165 @@ const drag = (e: PointerEvent) => {
 const click = (id: string) => {
     if (grip?.moved) return;
     tell(id);
+    if (playing.value) { finish(); return; }
+    fromMap = true;
     emit('pick', id);
+    void nextTick(() => { fromMap = false; });
 };
 </script>
 
 <template>
-    <div class="map" :class="{ still }">
-        <div ref="box" class="scroll" @pointerdown="grab" @pointermove="drag">
-            <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'">
-                <path :d="shapes.scenery.land" class="wild" fill-rule="evenodd" />
+    <div class="map" :class="{ still, big, playing }" @keydown="keys">
+        <div ref="box" class="scroll" :tabindex="still ? undefined : 0" @pointerdown="grab" @pointermove="drag">
+            <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'"
+                @dblclick="still || zoomAt(zoom * 1.7, ...inBox($event.clientX, $event.clientY))">
+                <defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" class="wild" /><path d="M0 0V7" class="stripe" /></pattern></defs>
                 <path
-                    v-for="a in areas" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area', a.type, { center: a.center, owned: centers[a.id], target: targets?.includes(a.id) }]"
-                    :style="centers[a.id] ? { '--owner': `var(--${centers[a.id]})` } : undefined" @click="click(a.id)" @mouseenter="tell(a.id)"
+                    v-for="a in seas" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area sea', { target: targets?.includes(a.id) }]" @click="click(a.id)" @mouseenter="tell(a.id)"
+                />
+                <g class="over"><path v-for="w in still ? [] : [13, 8]" :key="w" :d="coast" class="water" :stroke-width="w" /><path :d="coast" class="coast" /></g>
+                <path :d="shapes.scenery.land" fill="url(#hatch)" fill-rule="evenodd" />
+                <path
+                    v-for="a in lands" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area', { center: a.isCenter, owned: owners[a.id], target: targets?.includes(a.id) }]"
+                    :style="owners[a.id] ? { '--owner': `var(--${owners[a.id]}-land)` } : undefined" @click="click(a.id)" @mouseenter="tell(a.id)"
                 />
                 <g class="over">
                     <path :d="shapes.closed" class="closed" />
                     <path v-for="(l, i) in shapes.links" :key="i" :d="`M${l[0]}L${l[1]}`" class="link" />
                     <template v-for="id in [...(targets ?? []), ...(selected ? [selected] : [])]" :key="id">
-                        <path :d="shapeOf(id).path" class="ring under" /><path :d="shapeOf(id).path" :class="['ring', { chosen: id === selected }]" />
+                        <path :d="table[id].path" class="ring under" /><path :d="table[id].path" :class="['ring', { chosen: id === selected }]" />
                     </template>
-                    <text v-for="(at, id) in labels ?? {}" :key="id" :class="provinces[id].type" :x="at[0]" :y="at[1]">{{ provinces[id].name }}</text>
-                    <template v-if="!still && !labels">
-                        <g v-for="a in areas.filter((x) => x.center)" :key="a.id" class="dot" :transform="`translate(${mark(a)})`">
-                            <path v-if="startingCenters[a.id]" :d="star" /><circle v-else r="3" />
+                    <g v-for="(l, i) in lines" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
+                        <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
+                    </g>
+                    <template v-if="!still">
+                        <template v-if="scale > 0.62 && !labels">
+                            <g v-for="a in lands.filter((x) => x.isCenter)" :key="a.id" :class="['tag', { held: owners[a.id] }]" :transform="`translate(${a.center})`" :style="owners[a.id] ? { '--owner': `var(--${owners[a.id]})` } : undefined">
+                                <template v-if="owners[a.id]">
+                                    <rect :x="startingCenters[a.id] ? -14 : -9" y="-6.5" :width="startingCenters[a.id] ? 28 : 18" height="13" rx="6.5" />
+                                    <path v-if="startingCenters[a.id]" :d="star" transform="translate(-6.5 0)" /><text :x="startingCenters[a.id] ? 4.5 : 0" y="3.3">{{ owners[a.id] }}</text>
+                                </template>
+                                <circle v-else r="4" />
+                            </g>
+                        </template>
+                        <g v-if="scale > 0.85">
+                            <text v-for="a in labels ? areas.filter((x) => labels!.includes(x.id)) : areas" :key="a.id" :class="['name', a.type]" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :y="(occupied.has(a.id) ? a.name : a.rest)[1]">
+                                <tspan v-for="(l, i) in a.lines" :key="i" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :dy="i ? 11.5 : 0">{{ l }}</tspan>
+                            </text>
                         </g>
-                        <text v-for="a in areas" :key="a.id" :class="a.type" :x="a.spot[0]" :y="a.spot[1] + (occupied.has(a.id) ? 25 : 4 - (a.lines.length - 1) * 6)">
-                            <tspan v-for="(l, i) in a.lines" :key="i" :x="a.spot[0]" :dy="i ? 12 : 0">{{ l }}</tspan>
-                        </text>
                     </template>
-                    <Piece v-for="u in units" :key="u.at" :power="u.power" :type="u.type" :transform="`translate(${spot(u.at)})`" />
-                    <Piece v-for="u in dislodged ?? []" :key="u.at" class="out" :power="u.power" :type="u.type" :transform="`translate(${spot(u.at)[0] + 13} ${spot(u.at)[1] + 13})`" />
-                    <g v-for="(l, i) in lines" :key="i" :class="['pencil', l.kind, { bad: l.bad }]">
-                        <path class="casing" :d="l.path + l.tip" /><path class="lead" :d="l.path" /><path v-if="l.tip" class="lead tip" :d="l.tip" />
+                    <!-- Over the names, because where an arrow ends matters more. -->
+                    <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /></g>
+                    <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(p.where), '--push': p.push }">
+                        <g :class="{ push: p.push }"><Piece :power="p.power" :type="p.type" /><path v-if="p.gone && !told" class="cross" d="M-11-11 11 11M11-11-11 11" /></g>
                     </g>
                 </g>
             </svg>
         </div>
-        <div v-if="!still && !labels" class="tools">
-            <button type="button" aria-label="Zoom in" :disabled="zoom === steps.at(-1)" @click="step(1)">+</button>
-            <button type="button" aria-label="Zoom out" :disabled="zoom === steps[0]" @click="step(-1)">−</button>
-            <p v-if="info">{{ info }}</p>
-        </div>
+        <div v-if="!still" class="grain" />
+        <p v-if="hint" class="hint" :class="{ picked: selected }"><span>{{ hint }}</span></p>
+        <button v-if="told && playing" type="button" class="skip" @click="finish">Skip</button>
+        <template v-if="!still && !labels">
+            <p v-if="info && !hint" class="info">{{ info }}</p>
+            <div class="tools">
+                <button type="button" aria-label="Zoom in" title="Zoom in" :disabled="zoom >= furthest" @click="step(1.4)"><svg viewBox="0 0 20 20"><path d="M10 4V16M4 10H16" /></svg></button>
+                <button type="button" aria-label="Zoom out" title="Zoom out" :disabled="zoom <= 1" @click="step(1 / 1.4)"><svg viewBox="0 0 20 20"><path d="M4 10H16" /></svg></button>
+                <button type="button" aria-label="Show the whole world" title="Whole world" @click="look(1, [800, 400])"><svg viewBox="0 0 20 20"><path d="M10 3A7 7 0 1 0 10 17 7 7 0 1 0 10 3M3 10H17M10 3C6.5 6.5 6.5 13.5 10 17M10 3C13.5 6.5 13.5 13.5 10 17" /></svg></button>
+                <button type="button" :aria-pressed="big" :aria-label="big ? 'Show the order pad again' : 'Show only the map'" :title="big ? 'Show the order pad' : 'Only the map'" @click="big = !big"><svg viewBox="0 0 20 20"><path :d="big ? 'M8 3V8H3M12 17V12H17M8 8 3 3M12 12 17 17' : 'M3 8V3H8M17 12V17H12M3 3 8 8M17 17 12 12'" /></svg></button>
+                <button type="button" :aria-expanded="keyOpen" @click="keyOpen = !keyOpen">Key</button>
+            </div>
+            <dl v-if="keyOpen" class="key">
+                <div><dt><svg viewBox="-16 -9 32 18"><circle r="4.5" fill="var(--ink)" stroke="#fff" /></svg></dt><dd>Supply center that nobody owns</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-10" y="-6.5" width="20" height="13" rx="6.5" fill="var(--FR)" /><text y="3.4">FR</text></svg></dt><dd>Supply center and its owner</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-14" y="-6.5" width="28" height="13" rx="6.5" fill="var(--FR)" /><path :d="star" transform="translate(-6.5 0)" fill="#fff" /><text x="4.5" y="3.4">FR</text></svg></dt><dd>Center a power started with, and can build in</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="3.4" /></svg></dt><dd>Border that cannot be crossed</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3" /></svg></dt><dd>Two provinces linked across a gap</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-14" y="-8" width="28" height="16" fill="url(#hatch)" /></svg></dt><dd>Land nobody can enter</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H11M5-5 11 0 5 5" fill="none" stroke="#a07f00" stroke-width="3" /></svg></dt><dd>Move. It ends in a bar if it failed</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H13" stroke="#a07f00" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.5 6" /></svg></dt><dd>Support. Long dashes are a convoy</dd></div>
+            </dl>
+        </template>
     </div>
 </template>
 
 <style scoped>
 .map { position: relative; height: 100%; background: var(--sea); }
-.scroll { display: flex; height: 100%; overflow: auto; scrollbar-width: none; user-select: none; }
+.scroll { display: flex; height: 100%; overflow: auto; scrollbar-width: none; user-select: none; touch-action: pan-x pan-y; }
+.scroll:focus-visible { outline-offset: -3px; }
 /* Room to scroll the far side of the map out from under the order pad. */
 .scroll::after { content: ''; flex: none; width: var(--covered, 0px); }
 .still .scroll { overflow: hidden; }
-svg { display: block; flex: none; margin: auto 0; }
-.still svg { width: 100%; height: 100%; }
+.scroll > svg { display: block; flex: none; margin: auto 0; }
+/* And the south out from under the buttons. */
+.map:not(.still) .scroll > svg { box-sizing: content-box; padding-bottom: 4.5rem; }
+.still .scroll > svg { width: 100%; height: 100%; }
 .wild { fill: var(--wild); }
-.area { fill: var(--land); stroke: #7d918c; stroke-width: 0.8; cursor: pointer; }
+.stripe { stroke: rgb(255 255 255 / 0.13); stroke-width: 3; }
+.water { fill: none; stroke: #cfe3df; stroke-opacity: 0.075; stroke-linejoin: round; }
+.coast { fill: none; stroke: #15303b; stroke-width: 3; stroke-linejoin: round; }
+.area { fill: var(--land); stroke: #75847b; stroke-width: 0.9; cursor: pointer; transition: fill 0.7s; }
 .still .area { cursor: default; }
-.area.sea { fill: var(--sea); stroke: rgb(255 255 255 / 0.22); }
+.area.sea { fill: var(--sea); stroke: rgb(255 255 255 / 0.2); }
 .area.center { fill: var(--center); }
-.area.owned { fill: color-mix(in oklab, var(--owner) 55%, var(--land)); }
-.area.target { fill: color-mix(in oklab, var(--pencil) 38%, var(--land)); }
-.area.sea.target { fill: color-mix(in oklab, var(--pencil) 24%, var(--sea)); }
+.area.owned { fill: var(--owner); }
+.area.target { fill: color-mix(in oklab, var(--pencil) 42%, var(--land)); transition: none; }
+.area.sea.target { fill: color-mix(in oklab, var(--pencil) 26%, var(--sea)); }
 .over { pointer-events: none; }
 .closed { fill: none; stroke: var(--ink); stroke-width: 3.2; }
 .link { stroke: #e9eee0; stroke-width: 1.8; stroke-dasharray: 3 3; }
 .ring { fill: none; stroke: var(--pencil); stroke-width: 1.8; stroke-dasharray: 5 3.5; }
 .ring.under { stroke: var(--ink); stroke-width: 3.4; stroke-dasharray: none; }
 .ring.chosen { stroke-width: 3; stroke-dasharray: none; }
-text { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(236 239 224 / 0.75); stroke-width: 2.6px; stroke-linejoin: round; }
-text.sea { font: italic 500 11.5px var(--display); fill: #b4d0d3; stroke: var(--sea); }
-.dot { fill: var(--ink); stroke: #eef1e4; stroke-width: 1; }
+.name { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(240 243 230 / 0.8); stroke-width: 2.6px; stroke-linejoin: round; }
+.name.sea { font: italic 500 11.5px var(--display); fill: #bdd8da; stroke: var(--sea); }
+.tag circle { fill: var(--ink); stroke: #eef1e4; stroke-width: 1.4; }
+.tag rect { fill: var(--owner); stroke: #fff; stroke-width: 1.1; }
+.tag path { fill: #fff; }
+.tag text, .key text { font: 700 9px var(--text); fill: #fff; text-anchor: middle; }
+.stand { transition: transform 0.75s cubic-bezier(0.45, 0.05, 0.25, 1), opacity 0.5s; }
 .out :deep(.top) { stroke: var(--pencil); stroke-dasharray: 3 2; }
+.gone { opacity: 0.45; }
+.playing .gone { opacity: 0; }
+.ghost { opacity: 0.8; }
+.ghost :deep(.top) { stroke: var(--pencil); stroke-dasharray: 3 2; }
+.cross { stroke: #ff8d7d; stroke-width: 4; stroke-linecap: round; }
+.fresh .piece { animation: land 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
+.push { animation: push 0.75s ease-in-out; }
 .pencil path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.pencil { transition: opacity 0.15s; }
 .casing { stroke: var(--ink); stroke-width: 6.4; }
 .lead { stroke: var(--pencil); stroke-width: 3.2; }
 .support .lead { stroke-dasharray: 0.5 6; }
 .convoy .lead { stroke-dasharray: 9 6; }
-.promised { opacity: 0.6; }
+.promised { opacity: 0.75; }
+.promised .lead { stroke-dasharray: 3 6; }
 .bad .lead { stroke: #ff8d7d; }
-.tools { position: absolute; left: 1rem; right: 1rem; bottom: 1rem; display: flex; align-items: center; gap: 0.4rem; pointer-events: none; }
-.tools > * { pointer-events: auto; margin: 0; background: var(--paper); }
-.tools p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.35rem 0.7rem; font-weight: 500; font-size: 0.94rem; border-radius: 3px; }
-.tools button { flex: none; width: 2.75rem; padding: 0; font-size: 1.4rem; line-height: 1; border-color: transparent; }
-.tools button:disabled { opacity: 1; color: var(--line); }
+.faded { opacity: 0.16; }
+/* Moves are drawn from start to end. Supports and convoys are dashed already, so they fade in. */
+.opening { animation: appear 0.3s var(--delay) backwards; }
+.opening.move path:not(.tip) { stroke-dasharray: 1; animation: draw 0.5s var(--delay) ease-out backwards; }
+.opening .tip { animation: appear 0.15s calc(var(--delay) + 0.4s) backwards; }
+@keyframes appear { from { opacity: 0; } }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes push { 45% { transform: var(--push); } }
+@keyframes land { from { transform: translateY(-14px) scale(1.4); opacity: 0; } }
+/* A little tooth, as on printed paper. */
+.grain { position: absolute; inset: 0; pointer-events: none; opacity: 0.16; mix-blend-mode: multiply; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .12 0 0 0 0 .1 0 0 0 1.4 -.45'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.tools { position: absolute; left: 1rem; bottom: 1rem; display: flex; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
+.tools button { display: grid; place-items: center; min-width: 2.75rem; padding: 0 0.6rem; border: 0; border-radius: 3px; font-size: 0.94rem; }
+.tools button + button { border-left: 1px solid var(--rule); border-radius: 0 3px 3px 0; }
+.tools svg { width: 1.25rem; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.info, .hint { position: absolute; left: 1rem; margin: 0; max-width: calc(100% - var(--covered, 0px) - 2rem); padding: 0.35rem 0.7rem; font-weight: 500; font-size: 0.94rem; border-radius: 3px; background: var(--paper); pointer-events: none; box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
+.info { bottom: 4.4rem; }
+.hint { display: none; top: 1rem; }
+.big .hint, .hint.picked { display: block; }
+.skip { position: absolute; left: calc(50% - var(--covered, 0px) / 2); top: 1rem; translate: -50%; color: #fff; background: rgb(16 40 50 / 0.82); border-color: transparent; }
+.skip:hover:not(:disabled) { background: rgb(16 40 50); }
+.key { position: absolute; left: 1rem; bottom: 4.4rem; margin: 0; padding: 0.7rem 1rem; display: grid; gap: 0.35rem; font-size: 0.94rem; background: var(--paper); border-radius: 3px; box-shadow: 0 1px 8px rgb(8 28 36 / 0.5); }
+.key div { display: flex; align-items: center; gap: 0.7rem; }
+.key dt { flex: none; width: 2.6rem; }
+.key svg { display: block; }
+.key dd { margin: 0; }
+@media (min-width: 56.01rem) { .hint.picked { display: none; } .big .hint { display: block; } }
+@media (prefers-reduced-motion: reduce) { .stand, .area { transition: none; } .push, .fresh .piece, .opening, .opening path { animation: none !important; stroke-dasharray: revert-layer; } }
 </style>

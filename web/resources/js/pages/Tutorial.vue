@@ -3,6 +3,9 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
+import type { After } from '../explain.ts';
+import { play } from '../sound.ts';
+import Emblem from '../Emblem.vue';
 import OrdersForm from '../OrdersForm.vue';
 import Results from '../Results.vue';
 import TopBar from '../TopBar.vue';
@@ -11,17 +14,19 @@ import WorldMap from '../WorldMap.vue';
 const props = defineProps<{
     power: string;
     step: { number: number; last: boolean; lesson: number; lessons: number; title: string; goal: string; message: string | null; state: State };
-    attempt: { passed: boolean; text: string; results: Report[]; centers: Record<string, string> } | null;
+    attempt: { passed: boolean; text: string; results: Report[]; after: After } | null;
 }>();
 const page = usePage<{ errors: Record<string, string> }>();
 const error = computed(() => Object.values(page.props.errors)[0]);
-const { orders, selected, highlighted, hint, pick, reset } = useDrafting(() => ({ state: props.step.state, power: props.power, saved: null, open: !props.attempt }));
+const { orders, selected, highlighted, hint, warned, pick, reset } = useDrafting(() => ({ state: props.step.state, power: props.power, saved: null, open: !props.attempt }));
 reset();
 
+const pointed = ref<string | null>(null);
 const busy = ref(false);
 const outcome = useTemplateRef('outcome');
 function seal() {
     busy.value = true;
+    play('seal');
     router.post(`/tutorial/${props.step.number}`, { orders: JSON.parse(JSON.stringify(orders.value)) }, {
         onSuccess: async () => { await nextTick(); outcome.value?.focus(); },
         onFinish: () => { busy.value = false; },
@@ -38,8 +43,8 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
     <main class="table">
         <section class="board" aria-label="Map">
             <WorldMap
-                :units="step.state.units" :dislodged="step.state.phase === 'retreats' ? step.state.dislodged : []" :centers="attempt?.centers ?? step.state.centers" :orders :results="attempt?.results" :selected :targets="highlighted"
-                :focus @pick="pick"
+                :units="step.state.units" :dislodged="step.state.phase === 'retreats' ? step.state.dislodged : []" :centers="step.state.centers" :after="attempt?.after" :orders :results="attempt?.results" :selected :targets="highlighted"
+                :focus :hint :pointed @pick="pick"
             />
         </section>
         <aside class="pad">
@@ -53,10 +58,10 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
             <template v-if="!attempt">
                 <p class="lead goal">{{ step.goal }}</p>
                 <blockquote v-if="step.message">
-                    <p><i class="swatch" :style="{ background: 'var(--GB)' }" /><b>{{ powers.GB.name }}</b></p>
+                    <p><Emblem power="GB" /><b>{{ powers.GB.name }}</b></p>
                     <p>{{ step.message }}</p>
                 </blockquote>
-                <p v-if="hint" class="note lead">{{ hint }}</p>
+                <p v-if="hint" class="note lead" :class="{ warned }">{{ hint }}</p>
                 <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="step.state" :power :ready="false" :saved="false" dirty :busy :error lesson @save="seal" />
             </template>
 
@@ -70,7 +75,7 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
                     <Link v-else-if="step.last" class="button main" href="/tutorial/leave">Go and play</Link>
                     <Link v-else class="button main" :href="`/tutorial/${step.number + 1}`">Continue</Link>
                 </div>
-                <Results :results="attempt.results" :mine="power" />
+                <Results v-model:pointed="pointed" :results="attempt.results" :mine="power" :before="step.state" />
             </template>
 
             <p v-if="!(attempt?.passed && step.last)" class="note leave"><Link href="/tutorial/leave">Leave the tutorial</Link></p>
@@ -79,6 +84,7 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
 </template>
 
 <style scoped>
+.warned { color: var(--wax); font-weight: 500; }
 .lead.goal { padding-bottom: 0.8rem; }
 blockquote { margin: 0 var(--gutter) 0.9rem; padding: 0.7rem 0.9rem; background: color-mix(in srgb, var(--GB) 14%, var(--paper)); }
 blockquote p { margin: 0; }
