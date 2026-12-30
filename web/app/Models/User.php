@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\GameStatus;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
@@ -25,6 +27,31 @@ class User extends Authenticatable implements MustVerifyEmail
     public function isOwner(): bool
     {
         return $this->id === config('game.owner_id');
+    }
+
+    public function seats(): HasMany
+    {
+        return $this->hasMany(Seat::class);
+    }
+
+    /** Games against other people. Practice does not count. */
+    private function seatsWithOthers(): HasMany
+    {
+        return $this->seats()->whereHas('game.seats', fn ($q) => $q->whereNotNull('user_id')->where('user_id', '!=', $this->id));
+    }
+
+    /** Seats that someone took over, and those still standing open. */
+    public function seatsGivenUp(): int
+    {
+        return $this->seats_left + $this->seatsWithOthers()->whereNotNull('flagged_at')->count();
+    }
+
+    /** 12.11: at most one seat in five given up, and at most two turns missed per game. Someone new has done neither. */
+    public function isReliable(): bool
+    {
+        $games = $this->seats_left + $this->seatsWithOthers()->whereHas('game', fn ($q) => $q->where('status', '!=', GameStatus::Lobby))->count();
+
+        return $this->seatsGivenUp() * 5 <= $games && $this->seatsWithOthers()->sum('missed_total') <= 2 * $games;
     }
 
     public function wants(string $alert): bool

@@ -55,6 +55,14 @@ class EndingTest extends GameTestCase
         }
     }
 
+    public function test_a_tie_after_the_last_year_goes_to_whoever_is_still_there(): void
+    {
+        $game = $this->startedGame(['last_year' => 1943]);
+        $this->seat($game, 'FR')->update(['flagged_at' => now()]);
+        $this->yearEnds($game, ['year' => 1943, 'centers' => ['BER' => 'DE', 'PAR' => 'FR'], 'units' => [['power' => 'DE', 'type' => 'army', 'at' => 'BER'], ['power' => 'FR', 'type' => 'army', 'at' => 'PAR']]]);
+        $this->assertSame([GameStatus::Won, 'DE'], [$game->refresh()->status, $game->winner]);
+    }
+
     public function test_giving_up_can_complete_a_draw_that_everyone_else_wants(): void
     {
         $game = $this->startedGame();
@@ -62,8 +70,9 @@ class EndingTest extends GameTestCase
             $this->games->voteDraw($this->seat($game, $power)->user, $this->phase($game), true);
         }
         $this->assertSame(GameStatus::Active, $game->refresh()->status);
-        $this->games->resign($this->seat($game, 'FR')->user, $game);
-        $this->assertSame(GameStatus::Drawn, $game->refresh()->status);
+        $this->games->resign($quitter = $this->seat($game, 'FR')->user, $game);
+        $this->assertSame([GameStatus::Drawn, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']], [$game->refresh()->status, $game->sharers]);
+        $this->actingAs($quitter)->get('/players/'.rawurlencode($quitter->name))->assertInertia(fn (Page $page) => $page->where('left', 1)->where('games.0.result', 'survived'));
     }
 
     public function test_names_can_stay_hidden_until_the_end(): void
@@ -83,16 +92,6 @@ class EndingTest extends GameTestCase
         $this->assertSame($powers, $game->seats()->orderBy('id')->pluck('power')->all());
         $this->assertSame(7, $game->seats()->distinct()->count('user_id'));
         $this->assertTrue($game->seats()->where('user_id', $game->host_id)->exists());
-    }
-
-    public function test_whoever_walked_away_does_not_share_a_draw(): void
-    {
-        $game = $this->startedGame();
-        $game->update(['status' => GameStatus::Drawn, 'sharers' => ['DE', 'FR']]);
-        $this->seat($game, 'FR')->update(['flagged_at' => now()]);
-        foreach (['DE' => 'drew', 'FR' => 'survived'] as $power => $result) {
-            $this->actingAs($user = $this->seat($game, $power)->user)->get('/players/'.rawurlencode($user->name))->assertInertia(fn (Page $page) => $page->where('games.0.result', $result));
-        }
     }
 
     public function test_the_page_for_a_missing_player_knows_who_is_looking(): void

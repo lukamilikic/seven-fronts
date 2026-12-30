@@ -70,6 +70,7 @@ class GameController extends Controller
             'players' => $game->seats->count(),
             'computers' => $game->seats->whereNull('user_id')->count(),
             'orderHours' => $game->order_hours,
+            'terms' => $game->only('press', 'last_year', 'anonymous', 'computers', 'reliable'),
             'turn' => $open?->label(),
             'deadline' => $open?->deadline_at->toIso8601String(),
             'hours' => $open && $open->state['phase'] !== 'orders' ? $game->adjust_hours : $game->order_hours,
@@ -161,6 +162,7 @@ class GameController extends Controller
                 'winner' => $game->winner,
                 'sharers' => $game->sharers,
                 'anonymous' => $game->anonymous,
+                'reliable' => $game->reliable,
                 'press' => $game->status === GameStatus::Active || $game->status === GameStatus::Lobby ? $game->press : 'all',
                 'lastYear' => $game->last_year,
                 'computers' => $game->computers,
@@ -289,6 +291,7 @@ class GameController extends Controller
             'decides' => $this->games->deciders($phase->state)->contains($seat->power),
             'orders' => $saved?->orders,
             'ready' => (bool) $saved?->ready,
+            'version' => $saved?->version() ?? '',
             'canVote' => $this->games->canVote($phase, $seat),
             'voted' => $phase->drawVotes()->where('seat_id', $seat->id)->exists(),
             'drawProposed' => $phase->drawVotes()->exists(),
@@ -306,8 +309,9 @@ class GameController extends Controller
 
     public function saveOrders(Request $request, Phase $phase): RedirectResponse
     {
-        $data = $request->validate(['orders' => ['present', 'array'], 'ready' => ['required', 'boolean']]);
-        $this->games->saveOrders($request->user(), $phase, $data['orders'], $data['ready']);
+        $data = $request->validate(['orders' => ['present', 'array'], 'ready' => ['required', 'boolean'], 'over' => ['sometimes', 'nullable', 'string']]);
+        // Laravel turns an empty text into null, and here it says that the page saw no orders.
+        $this->games->saveOrders($request->user(), $phase, $data['orders'], $data['ready'], $request->has('over') ? (string) $data['over'] : null);
 
         return back();
     }

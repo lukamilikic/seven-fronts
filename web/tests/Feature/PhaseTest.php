@@ -51,6 +51,22 @@ class PhaseTest extends GameTestCase
         $this->assertSame(2, $this->phase($game)->number);
     }
 
+    public function test_an_old_window_does_not_replace_newer_orders_unasked(): void
+    {
+        $game = $this->startedGame();
+        $url = "/phases/{$this->phase($game)->id}/orders";
+        $order = fn (string $to) => ['orders' => [['at' => 'BER', 'action' => 'move', 'to' => $to, 'convoy' => false]], 'ready' => false];
+        $this->actingAs($this->seat($game, 'DE')->user);
+        $seen = fn () => $this->get("/games/{$game->id}")->inertiaProps('mine.version');
+
+        $this->assertSame('', $old = $seen());
+        $this->put($url, $order('POL') + ['over' => $old])->assertSessionHasNoErrors();
+        $this->put($url, $order('BAV') + ['over' => $old])->assertSessionHasErrors();
+        $this->assertSame('POL', $this->phase($game)->submissions()->first()->orders[0]['to']);
+        $this->put($url, $order('BAV') + ['over' => $seen()])->assertSessionHasNoErrors();
+        $this->assertSame('BAV', $this->phase($game)->submissions()->first()->orders[0]['to']);
+    }
+
     public function test_unmarking_ready_stops_early_resolution(): void
     {
         $game = $this->startedGame();

@@ -10,4 +10,10 @@ class Submission extends Model
     protected $guarded = [];
 
     protected $casts = ['orders' => 'array', 'ready' => 'boolean'];
+
+    /** Tells one version of the orders from another. */
+    public function version(): string
+    {
+        return md5(json_encode([$this->orders, $this->ready]));
+    }
 }

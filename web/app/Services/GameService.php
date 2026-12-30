@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\GameStatus;
 use App\Events\GameUpdated;
+use App\Events\OrdersSaved;
 use App\Jobs\ResolvePhase;
 use App\Jobs\SendAlert;
 use App\Models\Game;
@@ -55,6 +56,7 @@ class GameService
             'computers' => ['sometimes', 'boolean'],
             'anonymous' => ['sometimes', 'boolean'],
             'press' => ['sometimes', Rule::in(['all', 'public', 'none'])],
+            'reliable' => ['sometimes', 'boolean'],
         ])->validate();
         $this->require(! $data['is_public'] || $host->hasVerifiedEmail(), 'Confirm your email address before you start a public game.');
 
@@ -116,7 +118,7 @@ class GameService
                 return $next;
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
-                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous', 'press'));
+                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous', 'press', 'reliable'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 
@@ -163,6 +165,7 @@ class GameService
         return $this->locked($game->id, function (Game $game) use ($user, $inviteCode) {
             $this->require($game->status === GameStatus::Lobby, 'This game has already started.');
             $this->require(! $game->is_public || $user->hasVerifiedEmail(), 'Confirm your email address before you join a public game.');
+            $this->require(! $game->reliable || $user->isReliable(), 'This game is for players who rarely miss a turn or give up their seat.');
             $this->require($game->is_public || hash_equals($game->invite_code, (string) $inviteCode), 'This game needs an invite link.');
             $this->require(! $game->seats()->where('user_id', $user->id)->exists(), 'You are already in this game.');
 
@@ -228,10 +231,13 @@ class GameService
         ])->validate()['orders'] ?? [];
     }
 
-    /** Replaces the player's orders for the phase. Resolves early once everyone awaited is ready (12.2). */
-    public function saveOrders(User $user, Phase $phase, array $orders, bool $ready): void
+    /**
+     * Replaces the player's orders for the phase. Resolves early once everyone awaited is ready (12.2).
+     * `$over` is the version that the player saw, if the page says so: '' for none.
+     */
+    public function saveOrders(User $user, Phase $phase, array $orders, bool $ready, ?string $over = null): void
     {
-        $this->locked($phase->game_id, function (Game $game) use ($user, $phase, $orders, $ready) {
+        $this->locked($phase->game_id, function (Game $game) use ($user, $phase, $orders, $ready, $over) {
             $phase = $this->mustBeOpen($phase);
             $seat = $this->seatOf($user, $game);
             $this->require($this->deciders($phase->state)->contains($seat->power), 'You have nothing to decide in this phase.');
@@ -239,7 +245,11 @@ class GameService
             $kind = $phase->state['phase'];
             $clean = $this->checkOrders($orders, $kind, $ready);
 
+            $saved = $phase->submissions()->where('seat_id', $seat->id)->first();
+            $this->require($over === null || $over === ($saved?->version() ?? ''), 'You saved other orders in another window or on another device. Nothing was replaced. Save again if these are the ones you want.');
+
             $phase->submissions()->updateOrCreate(['seat_id' => $seat->id], ['orders' => $clean, 'ready' => $ready]);
+            OrdersSaved::dispatch($user->id);
             if ($clean !== [] && $kind === 'orders') {
                 $returned = $seat->flagged_at !== null;
                 $seat->update(['missed_phases' => 0, 'flagged_at' => null]); // 12.5
@@ -338,6 +348,7 @@ class GameService
         if ($yearIsOver && $game->last_year && $before['year'] >= $game->last_year) {
             $counts = array_count_values($after['centers']);
             $leaders = array_keys($counts, max($counts));
+            $leaders = $this->withoutTheGone($game, $leaders); // a tie goes to whoever is still there (12.8)
 
             return count($leaders) === 1 ? [GameStatus::Won, $leaders[0], null] : [GameStatus::Drawn, null, $this->inOrder($leaders)];
         }
@@ -350,7 +361,13 @@ class GameService
 
     private function survivors(Game $game, Phase $board): array
     {
-        return $this->inOrder($game->seats()->pluck('power')->filter(fn (string $power) => $board->fields($power))->all());
+        return $this->inOrder($this->withoutTheGone($game, $game->seats()->pluck('power')->filter(fn (string $power) => $board->fields($power))->all()));
+    }
+
+    /** Leaves out powers whose player has gone, unless that is all of them. */
+    private function withoutTheGone(Game $game, array $powers): array
+    {
+        return array_values(array_diff($powers, $game->seats()->whereNotNull('flagged_at')->pluck('power')->all())) ?: $powers;
     }
 
     private function inOrder(array $powers): array
@@ -437,6 +454,8 @@ class GameService
             $this->require(! $game->seats()->where('user_id', $user->id)->exists(), 'You are already in this game.');
 
             $this->require(! $game->is_public || $user->hasVerifiedEmail(), 'Confirm your email address before you join a public game.');
+
+            $this->require(! $game->reliable || $user->isReliable(), 'This game is for players who rarely miss a turn or give up their seat.');
 
             $phase = $game->openPhase()->first();
             $seat->user?->increment('seats_left');

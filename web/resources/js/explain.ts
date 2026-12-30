@@ -83,6 +83,7 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
         } else if (action === 'move' && r.outcome === 'moved') {
             const out = results.find((x) => x.dislodged && x.order.at === to);
             if (out) add('good', to!, `You drove ${the(out.order.power)} out of ${the(to!)}.`);
+            for (const late of results.filter((x) => moves(x) && x.outcome === 'bounced' && x.order.to === to && x.order.power !== power)) add('plain', to!, `${Who(late)} also tried for ${the(to!)}, and failed.`);
         } else if (failed(r)) {
             const why = reason(r, results, before.units);
             const what = action === 'move' ? `Your ${unit(at)} in ${the(at)} did not reach ${the(to!)}`

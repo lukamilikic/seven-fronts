@@ -7,7 +7,7 @@ import Seal from './Seal.vue';
 const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
-const emit = defineEmits<{ save: [ready: boolean] }>();
+const emit = defineEmits<{ save: [ready: boolean]; find: [at: string] }>();
 
 const name = (id: string) => provinces[id].name;
 const units = computed(() => (props.state.phase === 'retreats' ? (props.state.dislodged ?? []).filter((d) => d.options.length) : props.state.units).filter((u) => plays(props.power, u)));
@@ -149,7 +149,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
             </template>
 
             <template v-else-if="state.phase === 'retreats'">
-                <div v-for="u in units" :key="u.at" class="unit" :class="{ on: selected === u.at }" @focusin="selected = u.at">
+                <div v-for="u in units" :key="u.at" class="unit" :class="{ on: selected === u.at }" @focusin="selected = u.at" @click="emit('find', u.at)">
                     <svg class="chip" viewBox="-18 -14 36 28" aria-hidden="true"><Piece :power="u.power" :type="u.type" /></svg>
                     <label>{{ kinds[u.type] }} driven out of <b>{{ name(u.at) }}</b><template v-if="'attackedFrom' in u"> from {{ the(String(u.attackedFrom)) }}</template><br />
                         <select class="pick" :class="{ todo: !isComplete(orderAt(u.at)!) }" :value="orderAt(u.at)!.action === 'disband' ? DISBAND : (orderAt(u.at)!.to ?? '')" @change="set(value($event) === DISBAND ? { at: u.at, action: 'disband' } : { at: u.at, action: 'retreat', to: value($event) })">

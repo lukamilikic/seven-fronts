@@ -170,11 +170,13 @@
 
 12.7 **Computer players.** The host can start a game before seven people have joined, and the computer plays the empty seats. The host can also choose that the computer plays open seats until someone takes them. Computer players follow the same rules, see only what a player in their seat would see, and never write or answer messages. Anyone who is not in the game can take over from one, as in 12.6.
 
-12.8 A player can give up their seat at any time. It is then open at once. If it is still open when the game ends in a draw, the player who left has no share in it.
+12.8 A player can give up their seat at any time. It is then open at once. If it is still open when the game ends in a draw, that power has no share in it. In a tie after the last year (11.3), the powers whose players are still there come first.
 
 12.9 **Hidden names.** The host can choose that players see only each other's powers until the game is over.
 
 12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write.
+
+12.11 **Reliable players only.** The host can close a game to players who gave up more than one in five of their seats, or missed more than two turns per game on average. Practice games do not count, and new players can always join.
 
 ## 13. Examples
 

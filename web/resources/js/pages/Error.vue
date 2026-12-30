@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { startingCenters } from '../board.ts';
 import TopBar from '../TopBar.vue';
+import WorldMap from '../WorldMap.vue';
 
 const props = defineProps<{ code: number }>();
 const text = computed(() => ({
@@ -14,6 +16,7 @@ const text = computed(() => ({
 
 <template>
     <Head :title="text.title" />
+    <div class="world" aria-hidden="true"><WorldMap :units="[]" :centers="startingCenters" still /></div>
     <TopBar />
     <main class="pad">
         <h1>{{ text.title }}</h1>
@@ -23,6 +26,8 @@ const text = computed(() => ({
 </template>
 
 <style scoped>
+.world { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.world::after { content: ''; position: absolute; inset: 0; background: rgb(27 65 77 / 0.6); }
 main { width: min(100% - 2.8rem, 32rem); margin: 3rem auto; padding: 1.9rem 1.6rem 1.8rem; }
 p { margin: 0.7rem 0 1.3rem; }
 </style>

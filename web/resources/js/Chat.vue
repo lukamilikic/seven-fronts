@@ -39,13 +39,16 @@ async function begin(seats: number[]) {
     first.value?.focus();
 }
 const others = computed(() => props.seats.filter((s) => !s.mine && s.alive && !s.computer));
-const error = computed(() => Object.values(form.errors)[0]);
+const unsent = ref(false);
+const error = computed(() => Object.values(form.errors)[0] ?? (unsent.value ? 'Not sent. Check your connection and try again. Your text is still here.' : undefined));
 function send() {
     if (!form.body.trim() || form.processing) return;
     const key = draftKey();
+    unsent.value = false;
     form.post(props.thread ? `/conversations/${props.thread.id}/messages` : base, {
         preserveScroll: true, preserveState: true,
         onSuccess: () => { form.reset(); starting.value = false; solo.value = null; delete drafts[key]; },
+        onNetworkError: () => { unsent.value = true; return false; },
     });
 }
 watch(draftKey, (now, before) => {
@@ -57,6 +60,8 @@ onUnmounted(() => { drafts[draftKey()] = form.body; });
 onMounted(() => {
     // Sent here from the list of powers.
     const to = others.value.find((s) => s.id === Number(new URLSearchParams(location.search).get('to')));
+    const only = props.press === 'public' && props.chats.length === 1 && !props.thread && props.chats[0];
+    if (only) router.visit(`${base}/${only.id}`, { replace: true, preserveState: true, preserveScroll: true });
     if (!to || props.thread || props.press !== 'all') return;
     const chat = props.chats.find((c) => !c.isPublic && c.powers.length === 1 && c.powers[0] === to.power);
     if (chat) router.visit(`${base}/${chat.id}`, { replace: true, preserveState: true, preserveScroll: true });

@@ -144,6 +144,7 @@ class Messenger
         return $this->locked($game->id, function (Game $game) use ($user, $targetId) {
             $seat = $this->seatOf($user, $game);
             $this->require($game->status === GameStatus::Active && $this->canWrite($seat), 'Only a power that is still in the game can intercept messages.');
+            $this->require($game->press === 'all', 'There are no private messages in this game.');
             $this->require($this->interceptsLeft($seat), 'You have used all your intercepts.');
             $this->require($targetId !== $seat->id && $game->seats()->whereKey($targetId)->exists(), 'Choose another power.');
             $phase = $game->openPhase;

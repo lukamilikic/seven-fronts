@@ -11,7 +11,7 @@ class Game extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'sharers' => 'array'];
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'sharers' => 'array'];
 
     /** Whether players are still only their powers to each other. */
     public function hidesNames(): bool

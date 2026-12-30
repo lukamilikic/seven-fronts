@@ -1,6 +1,6 @@
 const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 /** A deadline in the reader's own time zone. */
-export const when = (iso: string) => day.format(new Date(iso));
+export const when = (iso: string) => day.format(new Date(iso)).replace(/\s(?=[AP]M)/, '\u00a0');
 
 /** The time to a deadline, or null once it has passed. */
 export function left(iso: string, now: number): string | null {

@@ -59,6 +59,8 @@ class MessageTest extends GameTestCase
         $open = $this->startedGame(['press' => 'public']);
         $this->write($open, 'DE', ['FR'], 'psst')->assertSessionHasErrors();
         $this->write($open, 'DE', $everyone, 'hello all')->assertSessionHasNoErrors();
+        $this->post("/games/{$open->id}/intercepts", ['seat' => $this->seat($open, 'FR')->id])->assertSessionHasErrors();
+        $this->assertSame(0, $this->seat($open, 'DE')->intercept_phase);
 
         $silent = $this->startedGame(['press' => 'none']);
         $this->write($silent, 'DE', ['FR'], 'psst')->assertSessionHasErrors();

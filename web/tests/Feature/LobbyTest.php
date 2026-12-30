@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\GameStatus;
+use App\Models\Game;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\GameTestCase;
@@ -57,6 +58,24 @@ class LobbyTest extends GameTestCase
         $this->assertRefused('already started', fn () => $this->games->join(User::factory()->create(), $game));
         $lobby = $this->lobby();
         $this->assertRefused('already in this game', fn () => $this->games->join(User::find($lobby->host_id), $lobby));
+    }
+
+    public function test_a_game_can_be_for_reliable_players_only(): void
+    {
+        $game = $this->lobby(['reliable' => true]);
+        $quitter = User::factory()->create(['seats_left' => 1]);
+        $this->assertRefused('rarely miss', fn () => $this->games->join($quitter, $game));
+        $this->games->join(User::factory()->create(), $game); // new, so there is nothing against them
+        $this->assertSame(2, $game->seats()->count());
+
+        // Four more games played to the end make it one in five.
+        foreach (range(1, 4) as $i) {
+            $this->games->join($quitter, $this->lobby());
+        }
+        Game::where('id', '!=', $game->id)->update(['status' => GameStatus::Ended]);
+        $this->games->join($quitter->refresh(), $game);
+        $quitter->seats->first()->update(['missed_total' => 11]);
+        $this->assertFalse($quitter->isReliable());
     }
 
     public function test_only_the_agreed_deadlines_are_allowed(): void

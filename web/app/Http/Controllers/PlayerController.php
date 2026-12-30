@@ -33,8 +33,7 @@ class PlayerController extends Controller
                 'result' => match (true) {
                     $game->winner === $seat->power => $centers >= $toWin ? 'won' : 'led',
                     ! $game->latestPhase->fields($seat->power) => 'eliminated',
-                    // Whoever walked away does not share it.
-                    $game->status === GameStatus::Drawn && ! $seat->flagged_at && in_array($seat->power, $game->sharers ?? [$seat->power], true) => 'drew',
+                    $game->status === GameStatus::Drawn && in_array($seat->power, $game->sharers ?? [$seat->power], true) => 'drew',
                     default => 'survived',
                 },
             ];
@@ -45,7 +44,7 @@ class PlayerController extends Controller
             'since' => $user->created_at->format('F Y'),
             'record' => $rows->countBy('result')->union(['won' => 0, 'led' => 0, 'drew' => 0, 'survived' => 0, 'eliminated' => 0]),
             'missed' => $rows->sum('missed'),
-            'left' => $user->seats_left,
+            'left' => $user->seatsGivenUp(),
             'games' => $rows->take(30),
         ]);
     }

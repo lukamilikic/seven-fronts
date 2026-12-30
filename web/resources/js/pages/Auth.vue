@@ -74,6 +74,7 @@ h1 { font-size: clamp(3rem, 9vw, 4.1rem); line-height: 0.98; letter-spacing: -0.
 .demo:hover { background: #ffe683; }
 form { --focus: #1c6ea4; display: grid; gap: 0.95rem; padding: 1.8rem 1.5rem 1.5rem; color: var(--ink); }
 form p { margin: 0; }
+.front { padding-block: 1rem; }
 .go { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1.2rem; }
 .go a { font-weight: 500; }
 label .note { display: block; margin-top: 0.2rem; }

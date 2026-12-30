@@ -19,6 +19,12 @@ class GameUpdated implements ShouldBroadcast, ShouldDispatchAfterCommit
         return new PrivateChannel("games.{$this->gameId}");
     }
 
+    /** Right behind the turns, so that a slow mail or push service never keeps a page waiting. */
+    public function broadcastQueue(): string
+    {
+        return 'turns';
+    }
+
     public function broadcastAs(): string
     {
         return 'updated';

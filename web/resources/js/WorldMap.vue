@@ -24,10 +24,10 @@ const props = defineProps<{
     focus?: string[] | 'world';
     /** What the selected unit can do instead. Shown where the order pad is hidden. */
     actions?: { id: string; text: string; on: boolean; off?: boolean }[];
-    /** Offers to seal from the map, where the order pad is hidden. `text` says what has been ordered so far. */
-    seal?: { text: string; off: boolean };
-    /** The page has its own button for skipping, on phones. */
-    skips?: boolean;
+    /** The next step, where the order pad is hidden. `text` says how far the player is. Sealing goes back to the pad, trying things out does not. */
+    seal?: { text: string; label: string; off: boolean; stay?: boolean };
+    /** Where the page has its own button for skipping. */
+    skips?: 'phone' | 'always';
     /** Provinces to bring into view when a turn plays. */
     frame?: string[];
     still?: boolean;
@@ -43,9 +43,11 @@ const [seas, lands] = [areas.filter((a) => a.type === 'sea'), areas.filter((a) =
 const coast = lands.map((a) => a.path).join('') + shapes.scenery.land;
 /** The edge of the sheet, marked off like an atlas plate. */
 const [W, H, RIM] = [shapes.width, shapes.height, 11];
+/** Every other mark, starting and ending with a gap, so that all four corners look the same. */
+const marks = (length: number) => { const n = 2 * Math.round(length / 100) - 1; const size = (length - 2 * RIM) / n; return Array.from({ length: (n - 1) / 2 }, (_, i) => [RIM + (2 * i + 1) * size, RIM + (2 * i + 2) * size]); };
 const degrees = [
-    ...Array.from({ length: W / 100 }, (_, i) => [RIM / 2, H - RIM / 2].map((y) => `M${i * 100 + 50} ${y}H${(i + 1) * 100}`)).flat(),
-    ...Array.from({ length: H / 100 }, (_, i) => [RIM / 2, W - RIM / 2].map((x) => `M${x} ${i * 100 + 50}V${(i + 1) * 100}`)).flat(),
+    ...marks(W).flatMap(([a, b]) => [RIM / 2, H - RIM / 2].map((y) => `M${a} ${y}H${b}`)),
+    ...marks(H).flatMap(([a, b]) => [RIM / 2, W - RIM / 2].map((x) => `M${x} ${a}V${b}`)),
 ].join('');
 const spot = (id: string) => table[id].spot;
 const at = ([x, y]: number[]) => `translate(${x}px, ${y}px)`;
@@ -79,7 +81,7 @@ watch(() => props.results && JSON.stringify([props.units, props.results]), () =>
 });
 onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
 const drawing = useTemplateRef('drawing');
-defineExpose({ play, finish, drawing: () => drawing.value! });
+defineExpose({ play, finish, drawing: () => drawing.value!, find: (id: string) => show([id, ...(props.targets ?? [])]) });
 
 const told = computed(() => !!(props.results && props.after));
 const owners = computed(() => (told.value && stage.value === 3 ? props.after!.centers : props.centers));
@@ -158,6 +160,12 @@ const lines = computed(() => {
 /** Markers that an arrow runs over step back while it is there. */
 const crossed = computed(() => new Set(lands.filter((a) => a.center && lines.value.some(({ from, control, to }) =>
     Array.from({ length: 13 }, (_, i) => i / 12).some((t) => Math.hypot(...[0, 1].map((q) => (1 - t) ** 2 * from[q] + 2 * t * (1 - t) * control[q] + t * t * to[q] - a.center![q])) < 10))).map((a) => a.id)));
+/** So do names that an arrow ends on. */
+const covered = computed(() => new Set(areas.filter((a) => {
+    const [x, y] = occupied.value.has(a.id) ? a.name : a.rest;
+    const half = Math.max(...a.lines.map((l) => l.length)) * 2.9 + 3;
+    return lines.value.some((l) => l.tip && Math.abs(l.to[0] - x) < half && l.to[1] > y - 12 && l.to[1] < y + 11.5 * (a.lines.length - 1) + 5);
+}).map((a) => a.id)));
 /** An empty province has its name in the middle, so the arrow stops further out. */
 const course = (from: string, to: string) => bend(spot(from), spot(to), occupied.value.has(to) ? 17 : 23);
 /** A slightly curved line that stops short of both ends, so units and opposite moves stay readable. */
@@ -167,11 +175,12 @@ function bend(a: number[], b: number[], stop: number) {
     const cut = (d: number) => Math.min(d, length / 3);
     // Between close neighbors the line swings out to the side, or two pieces would hide it.
     const aside = Math.max(0, 62 - length) / 62;
-    const off = [-uy * aside * 24, ux * aside * 24];
+    const swing = Math.min(1, aside * 2.2) * 24;
+    const off = [-uy * swing, ux * swing];
     const from = [a[0] + ux * cut(15) + off[0], a[1] + uy * cut(15) + off[1]];
     const to = [b[0] - ux * cut(stop) * (1 - aside) + off[0], b[1] - uy * cut(stop) * (1 - aside) + off[1]];
     const along = (rise: number) => [(from[0] + to[0]) / 2 - uy * length * rise, (from[1] + to[1]) / 2 + ux * length * rise];
-    const rise = 0.12 + aside * 0.6;
+    const rise = 0.12 + aside * 0.45;
     return { from, to, control: along(rise), middle: along(rise / 2) };
 }
 
@@ -195,26 +204,29 @@ const narrow = () => visible(box.value!) < 700;
 const floor = () => (props.labels || (narrow() && !big.value) ? 0 : narrow() ? 200 : 56);
 /** A map lower than its box is centered, so it starts some way down. */
 const rise = () => Math.max(0, (box.value!.clientHeight - shapes.height * scale.value - 72) / 2);
+/** And one narrower than the free part of its box is centered there. */
+const room = ref(1000);
+const inset = computed(() => (props.still ? 0 : Math.max(0, (room.value - shapes.width * scale.value) / 2)));
 /** Zooms so that the map point under this place in the box stays where it is. */
 async function zoomAt(to: number, x: number, y: number) {
     const el = box.value!;
-    const [mx, my] = [(el.scrollLeft + x) / scale.value, (el.scrollTop + y - rise()) / scale.value];
+    const [mx, my] = [(el.scrollLeft + x - inset.value) / scale.value, (el.scrollTop + y - rise()) / scale.value];
     zoom.value = limit(to);
     await nextTick();
-    el.scrollTo(mx * scale.value - x, my * scale.value + rise() - y);
+    el.scrollTo(mx * scale.value + inset.value - x, my * scale.value + rise() - y);
 }
 async function look(to: number, [x, y]: number[], smooth = false) {
     const el = box.value!;
     zoom.value = limit(to);
     await nextTick();
-    el.scrollTo({ left: x * scale.value - visible(el) / 2, top: y * scale.value + rise() - (el.clientHeight - floor()) / 2, behavior: smooth && !calm ? 'smooth' : 'auto' });
+    el.scrollTo({ left: x * scale.value + inset.value - visible(el) / 2, top: y * scale.value + rise() - (el.clientHeight - floor()) / 2, behavior: smooth && !calm ? 'smooth' : 'auto' });
 }
 /** Draws back slowly to the whole world, for the end of a game. */
 async function glide() {
     const el = box.value!;
     const [from, to] = [zoom.value, closest.value];
     if (calm || document.visibilityState !== 'visible' || from <= to) { await look(0, [800, 400]); return; }
-    const start = [(el.scrollLeft + visible(el) / 2) / scale.value, (el.scrollTop + el.clientHeight / 2 - rise()) / scale.value];
+    const start = [(el.scrollLeft + visible(el) / 2 - inset.value) / scale.value, (el.scrollTop + el.clientHeight / 2 - rise()) / scale.value];
     const began = performance.now();
     const frame = async (now: number) => {
         const t = Math.max(0, Math.min(1, (now - began) / 1400));
@@ -227,11 +239,40 @@ async function glide() {
 }
 let gliding = 0;
 watch(() => props.focus === 'world', (ending) => { framed = false; if (ending) void glide(); });
+/** The paper moves with the map, and arrows at the edges tell where else the picked unit could go. */
+const paper = ref('0 0');
+const edges = ref<Record<string, string[]>>({});
+function moved() {
+    const el = box.value;
+    if (!el) return;
+    paper.value = `${-el.scrollLeft}px ${-el.scrollTop}px`;
+    const found: Record<string, string[]> = {};
+    if (props.selected && narrow() && !props.labels) for (const id of props.targets ?? []) {
+        const [x, y] = [spot(id)[0] * scale.value + inset.value - el.scrollLeft, spot(id)[1] * scale.value + rise() - el.scrollTop];
+        const side = x < 0 ? 'west' : x > visible(el) ? 'east' : y < 0 ? 'north' : y > el.clientHeight - floor() ? 'south' : '';
+        if (side) (found[side] ??= []).push(id);
+    }
+    edges.value = found;
+}
+watch(() => [props.selected, props.targets, zoom.value], () => void nextTick(moved));
 const step = (by: number) => { const el = box.value!; void zoomAt(zoom.value * by, visible(el) / 2, el.clientHeight / 2); };
+/** The button in the corner of a phone's map should not sit on a unit: moves the view just enough. */
+function aloof([x, y]: number[], spots: number[][], to: number) {
+    if (!narrow() || big.value || props.labels) return [x, y];
+    const [w, h] = [visible(box.value!) / to / 2, box.value!.clientHeight / to / 2];
+    const reach = 80 / to;
+    const hidden = spots.filter((s) => s[0] - (x - w) < reach && s[0] > x - w && y + h - s[1] < reach && s[1] < y + h);
+    if (!hidden.length) return [x, y];
+    const [left, down] = [Math.max(...hidden.map((s) => reach - (s[0] - (x - w)))), Math.max(...hidden.map((s) => reach - (y + h - s[1])))];
+    return left < down ? [x - left, y] : [x, y + down];
+}
 let framed = false;
 /** The view to write orders from. */
 async function overview() {
     if (props.focus === 'world') { await look(0, [800, 400]); return; }
+    // Straight to what has to be decided: a retreat, or where to build.
+    const asked = [...(props.selected ? [props.selected] : []), ...(props.targets ?? [])];
+    if (asked.length) { await show(asked, false, 1.8); framed = false; return; }
     if (!props.focus?.length) { await look((1.8 * shapes.width) / width.value, [620, 340]); return; }
     await show(props.focus, false, 1.8);
     framed = false;
@@ -251,15 +292,18 @@ async function show(ids: string[], keepZoom = true, nearest = props.labels ? 2.8
     const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
     const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + (props.labels || narrow() ? 45 : 75)];
     const middle = [(left + right) / 2, (top + bottom) / 2];
-    if (!keepZoom) { await look((Math.min(visible(el) / (right - left), (el.clientHeight - floor()) / (bottom - top), nearest) * shapes.width) / width.value, middle); return; }
+    if (!keepZoom) { const to = Math.min(visible(el) / (right - left), (el.clientHeight - floor()) / (bottom - top), nearest); await look((to * shapes.width) / width.value, aloof(middle, spots, to)); return; }
     const inView = left * scale.value >= el.scrollLeft && right * scale.value <= el.scrollLeft + visible(el) && top * scale.value >= el.scrollTop && bottom * scale.value <= el.scrollTop + el.clientHeight - floor();
     if (inView) return;
     // A phone draws back until everything fits, but never so far that the names go.
     const whole = Math.min(visible(el) / (right - left), (el.clientHeight - floor()) / (bottom - top));
     const to = narrow() ? Math.min(scale.value, Math.max(whole, 0.87)) : scale.value;
-    const clamp = (value: number, room: number, [low, high]: number[]) => (high - low <= room ? (low + high) / 2 : Math.min(high - room / 2, Math.max(low + room / 2, value)));
-    // What does not fit is cut off on the side away from the unit.
-    await look((to * shapes.width) / width.value, [clamp(spots[0][0], visible(el) / to, [left, right]), clamp(spots[0][1], (el.clientHeight - floor()) / to, [top, bottom])], true);
+    // If they still do not all fit, as many as possible together with the unit. The rest is pointed at.
+    const [w, h] = [visible(el) / to - 70, (el.clientHeight - floor()) / to - 70];
+    const best = spots.flatMap(([x]) => spots.map(([, y]) => spots.filter((s) => s[0] >= x && s[0] <= x + w && s[1] >= y && s[1] <= y + h)))
+        .filter((group) => group.includes(spots[0])).reduce((a, b) => (b.length > a.length ? b : a), [spots[0]]);
+    const center = whole >= to ? middle : [0, 1].map((q) => (Math.min(...best.map((s) => s[q])) + Math.max(...best.map((s) => s[q]))) / 2);
+    await look((to * shapes.width) / width.value, center, true);
 }
 /** A unit picked in the list may be anywhere, so the map goes there. One picked on the map is already in view. */
 let fromMap = false;
@@ -272,13 +316,16 @@ watch(() => props.selected, async (id) => {
 watch(() => props.pointed, (id) => { if (id && !playing.value) void show([id]); });
 
 let sizes: ResizeObserver;
+let measure = () => {};
 onMounted(() => {
     if (props.still) return;
     const el = box.value!;
-    const measure = () => {
+    measure = () => {
         width.value = el.clientWidth;
+        room.value = visible(el);
         const outMost = zoom.value === closest.value;
-        closest.value = visible(el) / el.clientWidth;
+        const margin = props.labels ? 0 : room.value < 700 ? 8 : 16;
+        closest.value = Math.min((room.value - 2 * margin) / shapes.width, props.labels ? Infinity : (el.clientHeight - (narrow() && !big.value ? 0 : 72) - margin) / shapes.height) * (shapes.width / width.value);
         if (outMost || zoom.value < closest.value) zoom.value = closest.value;
     };
     measure();
@@ -309,9 +356,15 @@ const pinch = (e: TouchEvent) => {
     if (spread) void zoomAt((zoom.value * now) / spread, ...inBox((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2));
     spread = now;
 };
-function toggle() {
+async function toggle() {
+    const el = box.value!;
+    const whole = zoom.value === closest.value;
     big.value = !big.value;
     if (!big.value) keyOpen.value = false;
+    await nextTick();
+    measure();
+    // On a phone held upright the whole world is only a strip, so there it starts taller than that.
+    if (whole && big.value && narrow()) await look((el.clientHeight - floor()) / shapes.height * (shapes.width / width.value) * 0.8, [800, 400]);
 }
 const keys = (e: KeyboardEvent) => {
     const by = { '+': 1.35, '=': 1.35, '-': 1 / 1.35 }[e.key];
@@ -341,8 +394,8 @@ const click = (id: string) => {
 
 <template>
     <div class="map" :class="{ still, big, playing }" @keydown="keys">
-        <div ref="box" class="scroll" :tabindex="still ? undefined : 0" :role="still ? undefined : 'group'" :aria-label="still ? undefined : 'Map. Arrow keys move it, plus and minus zoom.'" @pointerdown="grab" @pointermove="drag">
-            <svg ref="drawing" :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'"
+        <div ref="box" class="scroll" :tabindex="still ? undefined : 0" :role="still ? undefined : 'group'" :aria-label="still ? undefined : 'Map. Arrow keys move it, plus and minus zoom.'" @pointerdown="grab" @pointermove="drag" @scroll.passive="moved">
+            <svg ref="drawing" :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%`, marginLeft: `${inset}px` }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'"
                 @mouseleave="info = ''" @dblclick="still || zoomAt(zoom * 1.7, ...inBox($event.clientX, $event.clientY))">
                 <defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" class="wild" /><path d="M0 0V7" class="stripe" /></pattern></defs>
                 <path
@@ -372,17 +425,20 @@ const click = (id: string) => {
                             </template>
                         </g>
                     </g>
-                    <g v-for="(l, i) in lines" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
+                    <g v-for="(l, i) in lines.filter((x) => !x.kind.startsWith('move'))" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
                     <template v-if="!still">
                         <g v-if="scale > 0.85">
-                            <text v-for="a in labels ? areas.filter((x) => labels!.includes(x.id)) : areas" :key="a.id" :class="['name', a.type]" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :y="(occupied.has(a.id) ? a.name : a.rest)[1]">
+                            <text v-for="a in labels ? areas.filter((x) => labels!.includes(x.id)) : areas" :key="a.id" :class="['name', a.type, { crossed: covered.has(a.id) }]" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :y="(occupied.has(a.id) ? a.name : a.rest)[1]">
                                 <tspan v-for="(l, i) in a.lines" :key="i" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :dy="i ? 11.5 : 0">{{ l }}</tspan>
                             </text>
                         </g>
                     </template>
-                    <!-- Over the names, because where an arrow ends matters more. -->
+                    <!-- Over the names, because where a move goes matters more. Support and convoys stay under them. -->
+                    <g v-for="(l, i) in lines.filter((x) => x.kind.startsWith('move'))" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
+                        <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
+                    </g>
                     <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /></g>
                     <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(p.where), '--push': p.push }">
                         <g :class="{ push: p.push }"><Piece :power="p.power" :type="p.type" /><path v-if="p.gone && !told" class="cross" d="M-11-11 11 11M11-11-11 11" /></g>
@@ -394,15 +450,16 @@ const click = (id: string) => {
                 </g>
             </svg>
         </div>
-        <div v-if="!still" class="grain" />
+        <div v-if="!still" class="grain" :style="{ backgroundPosition: paper }" />
+        <button v-for="(ids, side) in edges" :key="side" type="button" :class="['edge', side]" :aria-label="`Also possible, out of view: ${ids.map((id) => provinces[id].name).join(', ')}`" @click="show(ids)"><svg viewBox="0 0 20 20"><path d="M7 4 13 10 7 16" /></svg></button>
         <div v-if="big && !playing && (hint || seal)" class="dock">
             <p v-if="hint" class="hint" aria-live="polite">{{ hint }}</p>
             <div v-if="selected && actions?.length" class="acts" role="group" aria-label="What this unit does">
                 <button v-for="a in actions" :key="a.id" type="button" :aria-pressed="a.on" :disabled="a.off" @click="emit('act', a.id)">{{ a.text }}</button>
             </div>
-            <div v-else-if="seal" class="acts sum"><span>{{ seal.text }}</span><button type="button" class="wax" :disabled="seal.off" @click="toggle(); emit('seal')">Seal orders</button></div>
+            <div v-else-if="seal" class="acts sum"><span>{{ seal.text }}</span><button v-if="seal.label" type="button" :class="seal.stay ? 'on' : 'wax'" :disabled="seal.off" @click="seal.stay || toggle(); emit('seal')">{{ seal.label }}</button></div>
         </div>
-        <button v-if="told && playing" type="button" class="skip" :class="{ spare: skips }" @click="finish">Skip</button>
+        <button v-if="told && playing" type="button" class="skip" :class="skips" @click="finish">Skip</button>
         <template v-if="!still && !labels">
             <p v-if="info && !hint && !playing" class="info">{{ info }}</p>
             <div class="tools">
@@ -455,6 +512,8 @@ const click = (id: string) => {
 .ring.under { stroke: var(--ink); stroke-width: 3.4; stroke-dasharray: none; }
 .ring.chosen { stroke-width: 3; stroke-dasharray: none; }
 .name { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(240 243 230 / 0.8); stroke-width: 2.6px; stroke-linejoin: round; }
+.name { transition: opacity 0.3s; }
+.name.crossed { opacity: 0.35; }
 .name.sea { font: italic 500 11.5px var(--display); fill: #bdd8da; stroke: var(--sea); }
 .tag circle { fill: var(--ink); stroke: #eef1e4; stroke-width: 1.4; }
 .tag rect { fill: var(--owner); stroke: #fff; stroke-width: 1.1; }
@@ -496,6 +555,16 @@ const click = (id: string) => {
 @keyframes land { from { transform: translateY(-14px) scale(1.4); opacity: 0; } }
 /* A little tooth, as on printed paper. */
 .grain { position: absolute; inset: 0; pointer-events: none; opacity: 0.16; mix-blend-mode: multiply; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .12 0 0 0 0 .1 0 0 0 1.4 -.45'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.edge { position: absolute; display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: none; }
+.edge svg { width: 1.9rem; padding: 0.3rem; border-radius: 50%; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; background: var(--pencil); box-shadow: 0 1px 4px rgb(8 28 36 / 0.5); }
+.edge.east { right: 0.2rem; top: 38%; }
+.edge.west { left: 0.2rem; top: 38%; }
+.edge.west svg { rotate: 180deg; }
+.edge.north { left: calc(50% - 1.4rem); top: 0.2rem; }
+.edge.north svg { rotate: -90deg; }
+.edge.south { left: calc(50% - 1.4rem); bottom: 0.6rem; }
+.edge.south svg { rotate: 90deg; }
+.big .edge.south { bottom: 12.5rem; }
 .tools { position: absolute; left: 1rem; bottom: 1rem; display: flex; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
 .tools button { display: grid; place-items: center; min-width: 2.75rem; padding: 0 0.6rem; border: 0; border-radius: 3px; font-size: 0.94rem; }
 .tools button + button { border-left: 1px solid var(--rule); border-radius: 0 3px 3px 0; }
@@ -509,8 +578,9 @@ const click = (id: string) => {
 .acts .wax { color: #fff; background: var(--wax); border-radius: 999px; }
 .acts { display: flex; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
 .acts button { border: 0; padding-inline: 1rem; white-space: nowrap; }
-.acts [aria-pressed='true'] { color: #fff; background: var(--ink); }
+.acts [aria-pressed='true'], .acts .on { color: #fff; background: var(--ink); }
 .skip { position: absolute; left: calc(50% - var(--covered, 0px) / 2); top: 1rem; translate: -50%; color: #fff; background: rgb(16 40 50 / 0.82); border-color: transparent; }
+.map:not(.big) .skip.always { display: none; }
 .skip:hover:not(:disabled) { background: rgb(16 40 50); }
 .key { position: absolute; left: 1rem; max-width: min(26rem, calc(100% - 2rem)); bottom: 4.4rem; max-height: calc(100% - 5.4rem); overflow-y: auto; margin: 0; padding: 0.7rem 1rem; display: grid; gap: 0.35rem; font-size: 0.94rem; background: var(--paper); border-radius: 3px; box-shadow: 0 1px 8px rgb(8 28 36 / 0.5); }
 .key div { display: flex; align-items: center; gap: 0.7rem; }
@@ -523,7 +593,7 @@ const click = (id: string) => {
     .info { bottom: 1rem; left: 4.6rem; max-width: calc(100% - 5.6rem); }
     .big .info { bottom: 4.4rem; left: 1rem; }
     .dock { bottom: 4.6rem; }
-    .map:not(.big) .skip.spare { display: none; }
+    .map:not(.big) .skip.phone { display: none; }
     .skip { left: auto; right: 1rem; top: auto; bottom: 1rem; translate: none; }
 }
 @media (prefers-reduced-motion: reduce) { .stand, .area { transition: none; } .push, .fresh .piece, .opening, .opening path { animation: none !important; stroke-dasharray: revert-layer; } }

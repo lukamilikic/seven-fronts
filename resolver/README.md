@@ -9,6 +9,8 @@ build/resolver < input.json > output.json
 
 Building needs Linux or WSL, Blood 0.0.22, clang 16+ and `wasm-ld`. `build.sh` writes `build/resolver` and `build/resolver.wasm`.
 
+The committed `build/resolver` comes from `blood build resolver.main --release -o build/resolver`, and `build/resolver.sha256` holds its checksum. To check the copy you have, run `cd build && sha256sum -c resolver.sha256`, as GitHub does on every push. Whether another machine builds the same program byte for byte has not been tested. If yours differs, `tools/fuzz-resolver.mjs` shows whether it still gives the same answers.
+
 ## Input
 
 `{ "map": ..., "state": ..., "orders": [...] }`, where `map` is `data/map.json` as it is.

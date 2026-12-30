@@ -64,6 +64,28 @@ test('a page that lost its connection catches up when it is back', async ({ brow
     await expect(host.getByText('Player 3')).toBeVisible({ timeout: 30_000 }); // well before the page would ask by itself
 });
 
+test('orders that did not arrive are said to be unsealed, and a second window follows', async ({ browser }) => {
+    const [page, guest] = await Promise.all([signIn(browser, 4), signIn(browser, 5)]);
+    await join(guest, await startGame(page));
+    await page.getByRole('button', { name: 'Start now with 5 computer players' }).click();
+    await expect(page.getByRole('button', { name: 'Seal orders' })).toBeVisible();
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.getByRole('button', { name: 'Seal orders' })).toBeVisible();
+
+    await page.route('**/phases/*/orders', (route) => route.abort());
+    await page.getByRole('button', { name: 'Seal orders' }).click();
+    await expect(page.getByText('Not sealed. Check your connection')).toBeVisible();
+    await page.unroute('**/phases/*/orders');
+
+    const order = page.getByLabel(/^Order for /).first();
+    const label = (await order.getAttribute('aria-label'))!;
+    await order.selectOption('move');
+    await page.getByLabel(label.replace('Order', 'Destination'), { exact: true }).selectOption({ index: 1 });
+    await page.getByRole('button', { name: 'Save draft' }).click();
+    await expect(other.getByLabel(label, { exact: true })).toHaveValue('move');
+});
+
 test('a guest is told when the host cancels', async ({ browser }) => {
     const [host, guest] = await Promise.all([signIn(browser, 4), signIn(browser, 5)]);
     await join(guest, await startGame(host));
@@ -93,6 +115,8 @@ test('ideas can be tried over two turns and then used', async ({ browser }) => {
     await page.getByRole('button', { name: 'See what would happen' }).click();
     await page.getByRole('button', { name: 'On to Autumn 1939' }).click();
     await expect(page.getByRole('heading', { name: 'What if: Autumn 1939' })).toBeFocused();
+    await page.getByRole('button', { name: 'One turn back, to Spring 1939' }).click();
+    await page.getByRole('button', { name: 'On to Autumn 1939' }).click();
     await page.getByRole('button', { name: 'Use my Spring 1939 orders' }).click();
     await expect(page.getByLabel(`Order for ${label}`, { exact: true })).toHaveValue('move');
     await expect(page.getByLabel(`Destination for ${label}`, { exact: true })).toHaveValue(to);
