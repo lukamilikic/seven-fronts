@@ -19,12 +19,6 @@ class OrdersSaved implements ShouldBroadcast, ShouldDispatchAfterCommit
         return new PrivateChannel("users.{$this->userId}");
     }
 
-    /** Ahead of the alerts and of everything that can wait. */
-    public function broadcastQueue(): string
-    {
-        return 'turns';
-    }
-
     public function broadcastAs(): string
     {
         return 'orders';

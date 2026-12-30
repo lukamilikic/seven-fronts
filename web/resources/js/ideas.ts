@@ -1,7 +1,7 @@
 // Trying things out: orders for any unit on the board, turn after turn, with nothing saved and nobody told.
 import { useHttp } from '@inertiajs/vue3';
 import { computed, nextTick, ref, useTemplateRef, watch, type Ref } from 'vue';
-import { isComplete, provinces, type Order, type Report, type State } from './board.ts';
+import { describe, isComplete, provinces, type Order, type Report, type State } from './board.ts';
 import { useDrafting } from './drafting.ts';
 import type { After } from './explain.ts';
 
@@ -98,9 +98,16 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     function change() { tried.value = null; void land(); }
     /** Only the first turn can become real orders, and only the player's own units. */
     function adopt() {
-        orders.value = orders.value.map((o) => firstIdea.value.find((idea) => idea.at === o.at) ?? o);
+        const before = orders.value;
+        orders.value = before.map((o) => firstIdea.value.find((idea) => idea.at === o.at) ?? o);
+        const lines = orders.value.map((o, i) => ({ now: describe(o), was: describe(before[i]), at: o.at })).filter((l) => l.now !== l.was).map((l) => `${provinces[l.at].name}: ${l.now}, before: ${l.was}`);
+        swap.value = { lines, before, after: JSON.stringify(orders.value) };
         openLab(false);
     }
+    const swap = ref<{ lines: string[]; before: Order[]; after: string } | null>(null);
+    /** What the idea changed in the real orders, until the player writes on. */
+    const adopted = computed(() => (swap.value && JSON.stringify(orders.value) === swap.value.after ? swap.value.lines : null));
+    function undo() { orders.value = swap.value!.before; swap.value = null; }
     async function experiment() {
         lab.held.value = held.value;
         attempt.orders = mentioned(lab.orders.value, held.value);
@@ -121,5 +128,5 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     const labFrame = computed(() => (tried.value ? [...new Set(tried.value.results.filter((r) => r.order.action !== 'hold').flatMap((r) => [r.order.at, r.order.to ?? r.order.at]))].filter((id) => provinces[id]) : []));
     watch(() => phase()?.id, () => { begun = false; ahead.value = tried.value = null; past.value = []; later.value = []; trying.value = false; });
 
-    return { held, hold, author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus };
+    return { held, hold, author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, adopted, undo, experiment, labStep, labFrame, labFocus };
 }

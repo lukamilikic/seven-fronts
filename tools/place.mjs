@@ -2,6 +2,7 @@
 // Used by draw-map.mjs. The same input always gives the same layout.
 const UNIT = [-17, -13, 17, 13]; // the larger of the two pieces, drawn around its spot
 const LINE = 11.5;
+const EDGE = 16;
 const SEED = 7; // after a change to the map, try others until draw-map.mjs reports nothing covered and no codes
 const wide = (text, wet) => [...text].reduce((sum, c) => sum + ("iIl.,'".includes(c) ? 3.3 : "mwMW".includes(c) ? 9 : c === " " ? 3 : c < "a" ? 7.4 : 6), 0) * (wet ? 0.94 : 1);
 
@@ -35,6 +36,8 @@ export function place(items, owner, W, H) {
     let cost = (it.best - p.room) * (it.best < 18 ? 14 : 5);
     const box = nameBox(p.name, it.wet);
     if (box[0] < 3 || box[1] < 3 || box[2] > W - 3 || box[3] > H - 3) cost += 5000;
+    // The frame of the map lies over its edge.
+    for (const b of [unitBox(p.at), ...(p.center ? [centerBox(p.center, it.home)] : [])]) if (b[0] < EDGE || b[1] < EDGE || b[2] > W - EDGE || b[3] > H - EDGE) cost += 5000;
     let away = 0, n = 0;
     for (let x = box[0] + 1; x < box[2]; x += 4)
       for (let y = box[1] + 2; y < box[3]; y += 4) {

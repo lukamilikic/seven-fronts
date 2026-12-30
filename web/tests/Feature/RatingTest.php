@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\GameStatus;
 use App\Models\Game;
+use App\Models\RatingChange;
 use App\Models\User;
 use App\Services\Messenger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -103,11 +104,13 @@ class RatingTest extends GameTestCase
     public function test_a_draw_that_the_rules_call_goes_by_the_centers_and_a_voted_one_does_not(): void
     {
         $game = $this->startedGame();
+        $phase = $this->phase($game);
+        $phase->update(['state' => ['centers' => ['MOR' => 'FR'] + $phase->state['centers']] + $phase->state]);
         while ($game->refresh()->status === GameStatus::Active) {
             $this->expire($game); // everyone holds, so after three years it is over
         }
         $changes = $game->seats()->pluck('rating_change', 'power');
-        // It began with four centers for France and three for each of the others: 16 and 9 of 70 parts.
+        // Four centers for France and three for each of the others: 16 and 9 of 70 parts.
         $this->assertSame([GameStatus::Drawn, true, true], [$game->status, $changes['FR'] > 0, $changes['DE'] < 0]);
 
         $this->draw($voted = $this->startedGame());
@@ -125,6 +128,19 @@ class RatingTest extends GameTestCase
         $this->get('/players?press=public')->assertInertia(fn (Assert $page) => $page->has('players', 0));
         $this->get('/players?press=nonsense')->assertInertia(fn (Assert $page) => $page->where('press', null)->has('players', 14));
         $this->get('/players/'.rawurlencode($player->name))->assertInertia(fn (Assert $page) => $page->has('kinds', 1)->where('kinds.0.press', 'none')->where('kinds.0.games', 1));
+    }
+
+    public function test_three_finished_games_of_a_kind_come_before_a_better_average_from_fewer(): void
+    {
+        [$often, $once, $quitter] = User::factory()->count(3)->create()->all();
+        foreach (range(1, 3) as $i) {
+            $game = $this->startedGame();
+            RatingChange::create(['user_id' => $often->id, 'game_id' => $game->id, 'amount' => 5, 'rating' => 1000, 'left' => false]);
+            RatingChange::create(['user_id' => $quitter->id, 'game_id' => $game->id, 'amount' => 10, 'rating' => 1000, 'left' => true]);
+        }
+        RatingChange::create(['user_id' => $once->id, 'game_id' => $game->id, 'amount' => 50, 'rating' => 1050, 'left' => false]);
+        $this->actingAs($once)->get('/players?press=all')->assertInertia(fn (Assert $page) => $page
+            ->where('players', fn ($players) => collect($players)->pluck('name')->all() === [$often->name, $once->name, $quitter->name]));
     }
 
     public function test_a_narrow_lead_when_time_runs_out_is_no_full_win(): void

@@ -4,6 +4,7 @@
 //   node tools/fuzz-resolver.mjs gen COUNT SEED > cases.jsonl
 //   (run the resolver once per line, one output line each, into results.jsonl)
 //   node tools/fuzz-resolver.mjs check cases.jsonl results.jsonl
+//   node tools/fuzz-resolver.mjs second cases.jsonl > results.jsonl     (the answers of tools/resolver.mjs, to be checked in the same way)
 //   node tools/fuzz-resolver.mjs same cases.jsonl results.jsonl      (whether tools/resolver.mjs gives the very same documents)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -330,4 +331,9 @@ function same(casesFile, resultsFile) {
 const [mode, a, b] = process.argv.slice(2);
 if (mode === "gen") generate(Number(a), Number(b));
 else if (mode === "same") same(a, b);
+else if (mode === "second")
+  for (const line of readFileSync(a, "utf8").trim().split("\n")) {
+    const { map: on, state, orders } = JSON.parse(line);
+    console.log(JSON.stringify(second.resolve(second.board(on), state, orders)));
+  }
 else check(a, b);

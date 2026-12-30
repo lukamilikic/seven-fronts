@@ -22,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -76,7 +77,7 @@ class GameController extends Controller
             'computers' => $game->seats->whereNull('user_id')->count(),
             'orderHours' => $game->order_hours,
             'adjustHours' => $game->adjust_hours,
-            'terms' => $game->only('press', 'anonymous', 'computers', 'reliable', 'grace', 'reveal', 'weekends_off') + ['last_year' => $game->knownLastYear()],
+            'terms' => $game->only('press', 'anonymous', 'computers', 'reliable', 'grace', 'reveal', 'weekends_off', 'time_zone') + ['last_year' => $game->knownLastYear()],
             'turn' => $open?->label(),
             'deadline' => $open?->deadline_at->toIso8601String(),
             'hours' => $open && $open->state['phase'] !== 'orders' ? $game->adjust_hours : $game->order_hours,
@@ -137,8 +138,13 @@ class GameController extends Controller
     /** For the player's own eyes. A replacement starts with an empty page. */
     public function notes(Request $request, Game $game): RedirectResponse
     {
-        $notes = $request->validate(['notes' => ['present', 'nullable', 'string', 'max:10000']])['notes'];
-        $game->seats()->where('user_id', $request->user()->id)->firstOrFail()->update(['notes' => $notes]);
+        $sent = $request->validate(['notes' => ['present', 'nullable', 'string', 'max:10000'], 'over' => ['present', 'nullable', 'string', 'max:10000']]);
+        $seat = $game->seats()->where('user_id', $request->user()->id)->firstOrFail();
+        // Only over the notes that the writer had in front of them. Otherwise two devices would wipe out each other's.
+        $taken = $game->seats()->whereKey($seat->id)->whereRaw("coalesce(notes, '') = ?", [(string) $sent['over']])->update(['notes' => $sent['notes']]);
+        if (! $taken && (string) $seat->notes !== (string) $sent['notes']) {
+            throw ValidationException::withMessages(['over' => 'Your notes were changed on another device.']);
+        }
 
         return back();
     }
@@ -181,6 +187,7 @@ class GameController extends Controller
                 'grace' => $game->grace,
                 'reveal' => $game->reveal,
                 'weekendsOff' => $game->weekends_off,
+                'timeZone' => $game->time_zone,
                 'rated' => $game->is_public,
                 'press' => $game->status === GameStatus::Active || $game->status === GameStatus::Lobby ? $game->press : 'all',
                 'lastYear' => $game->knownLastYear(),

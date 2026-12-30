@@ -2,6 +2,7 @@
 import { Link, router } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import { lastYearRule, type Game, type Seat } from './game.ts';
+import { zone } from './time.ts';
 
 /** A game before the seventh player has come. */
 const props = defineProps<{ game: Game; seats: Seat[]; error?: string }>();
@@ -13,10 +14,10 @@ const copied = ref(false);
 const copy = async () => { await navigator.clipboard.writeText(props.game.inviteUrl!); copied.value = true; };
 /** What the host chose, where it is worth knowing before the first turn. */
 const terms = computed(() => {
-    const { orderHours, adjustHours, weekendsOff, reliable, grace, reveal, anonymous, press } = props.game;
+    const { orderHours, adjustHours, weekendsOff, timeZone, reliable, grace, reveal, anonymous, press } = props.game;
     return [
         `Orders: ${orderHours} hours. Retreats and builds: ${adjustHours} hours.`,
-        weekendsOff && 'Saturdays and Sundays do not count, in UTC.',
+        weekendsOff && `Saturdays and Sundays do not count (${zone(timeZone)}).`,
         lastYearRule(props.game),
         reliable && 'Only for players who rarely miss a turn or give up.',
         grace && 'Once for each player, the game waits a day longer if they have saved nothing.',

@@ -26,6 +26,8 @@ import Story from '../Story.vue';
 import Tally from '../Tally.vue';
 import { left, when } from '../time.ts';
 import TopBar from '../TopBar.vue';
+import { stay } from '../trouble.ts';
+import { unsent } from '../unsent.ts';
 import WaitingRoom from '../WaitingRoom.vue';
 import WorldMap from '../WorldMap.vue';
 import Years from '../Years.vue';
@@ -66,7 +68,8 @@ const { lost, busy, dirty, clash, theirs, ours, autosave, save, lastToSeal, aske
     send: (phase, body, quiet, answer) => router.put(`/phases/${phase}/orders`, { ...body, orders: JSON.parse(JSON.stringify(body.orders)) }, {
         ...(quiet ? { async: true, showProgress: false, preserveState: true, only: ['mine'] } : {}), preserveScroll: true,
         // Only what the server has now for this same phase says whether it took them.
-        onSuccess: ({ props: now }) => answer.saved((now.phase as { id: number } | null)?.id === phase ? (now.mine as Mine | null) : null), onError: (errors) => answer.refused(Object.values(errors)[0]), onNetworkError: () => { answer.offline(); return false; }, onFinish: answer.done,
+        onSuccess: ({ props: now }) => answer.saved((now.phase as { id: number } | null)?.id === phase ? (now.mine as Mine | null) : null), onError: (errors) => answer.refused(Object.values(errors)[0]), onNetworkError: () => { answer.offline(); return false; },
+        onHttpException: stay(() => answer.offline(true)), onFinish: answer.done,
     }),
     saved: (sealed) => { selected.value = null; if (sealed) play('seal'); },
 });
@@ -99,7 +102,7 @@ const differing = computed(() => {
 const pad = useTemplateRef<HTMLElement>('pad');
 
 // ---- trying things out: any unit on the board, nothing saved ----
-const { held, hold, author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus } =
+const { held, hold, author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, adopted, undo, experiment, labStep, labFrame, labFocus } =
     useIdeas(props.game.id, () => props.phase, () => !!props.mine?.decides && !props.mine.ready, orders, pad);
 /** Whoever may read a plan: one power, or everyone where that is the only way to write. */
 const readers = computed<Reader[]>(() => {
@@ -116,12 +119,23 @@ const openTurn = (then: () => void) => {
     sheet.value = 'orders';
     router.visit(props.unseen.length ? `/games/${props.game.id}/${last.value}` : `/games/${props.game.id}`, { preserveState: true, preserveScroll: true, onSuccess: async () => { await nextTick(); then(); } });
 };
+/** The words that go with a plan. */
+const words = ref('');
+/** The conversation the player came from, with what they had typed there. */
+const origin = ref<{ name: string; seats: number[]; draft: string } | null>(null);
+watch(trying, (on) => { if (!on) { origin.value = circle.value = null; words.value = ''; } });
+const aim = computed(() => (origin.value && reader.value?.join() === origin.value.seats.join() ? origin.value : null));
+/** The same text must not wait in the conversation once it is sent. It comes back if the sending fails. */
+const settleDraft = (sent: boolean) => { if (aim.value) unsent.keep(aim.value.draft, sent ? '' : words.value); };
 /** From a conversation, to put orders together for the people in it. */
-const compose = (name: string, seats: number[]) => openTurn(() => {
+const compose = (name: string, seats: number[], draft: string) => openTurn(() => {
     openLab(true);
+    words.value = unsent.read(draft) ?? '';
+    origin.value = { name, seats, draft };
     const there = readers.value.find((r) => r.seats.length === seats.length && r.seats.every((id) => seats.includes(id)));
     circle.value = there ? null : { name, seats };
     reader.value = there?.seats ?? seats;
+    origin.value.seats = reader.value;
 });
 /** Straight to the open turn, even if there are others still to be watched. */
 const showPlan = (sent: Order[], by: string, words: string) => openTurn(() => study(sent, by, words));
@@ -216,7 +230,7 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
 <template>
     <Head :title="game.name" />
     <a v-if="phase" href="#pad" class="skip" @click.prevent="pad?.focus()">Skip to orders</a>
-    <TopBar :title="phase ? game.name : ''" :back="chatting && thread ? `/games/${game.id}` : undefined" />
+    <TopBar :title="phase ? game.name : ''" :back="chatting ? `/games/${game.id}` : undefined" />
 
     <WaitingRoom v-if="!phase" :game :seats :error />
 
@@ -240,11 +254,13 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
             <template v-if="chatting && chats">
                 <p v-if="unseen.length" class="opened"><b>{{ label(unseen[0]) }} was opened.</b> <Link :href="`/games/${game.id}`" preserve-state preserve-scroll>See what happened</Link></p>
                 <Chat :game-id="game.id" :chats :thread :can-write="canWrite" :press="game.press" :intercepts="intercepts!" :seats :history 
-                    :phase="phase.open ? phase.number : null" :orders="phase.open && phase.state.phase === 'orders' && game.press !== 'none'" :status="seat?.power && phase.open ? `You are ${the(seat.power)}${left(phase.deadline, now) ? `, ${left(phase.deadline, now)} left` : ''}` : ''" @plan="showPlan" @compose="compose" />
+                    :phase="phase.open ? phase.number : null" :orders="phase.open && phase.state.phase === 'orders' && game.press !== 'none'" :status="seat?.power && phase.open ? `You are ${the(seat.power)}${left(phase.deadline, now) ? `, ${left(phase.deadline, now)} left` : ''}` : ''" @plan="showPlan" @compose="compose">
+                    <template v-if="notes !== null" #notes><Notes :game-id="game.id" :notes /></template>
+                </Chat>
             </template>
 
             <template v-else-if="sheet === 'orders' && trying">
-                <header><div><h1 ref="labTitle" tabindex="-1">{{ ahead ? `What if: ${named(board)}` : author ? `${author}, ${named(board)}` : 'Try it out' }}</h1><p class="note">{{ ahead ? 'One turn further, if it went as you tried it.' : author ? 'See how it would work out, or change it. Nobody is told unless you send it back.' : 'Give orders to any unit and see how they work out. Nobody is told unless you send it to them.' }}</p></div></header>
+                <header><div><h1 ref="labTitle" tabindex="-1">{{ ahead ? `What if: ${named(board)}` : author ? `${author}, ${named(board)}` : aim ? `A plan for ${aim.name}` : 'Try it out' }}</h1><p class="note">{{ ahead ? 'One turn further, if it went as you tried it.' : author ? 'See how it would work out, or change it. Nobody is told unless you send it back.' : aim ? 'Give orders to any unit, yours or not, and send them with your words.' : 'Give orders to any unit and see how they work out. Nobody is told unless you send it to them.' }}</p></div></header>
                 <blockquote v-if="author && remark && !ahead">{{ remark }}</blockquote>
                 <Filled v-if="ahead" :reports="ahead.filled" />
                 <template v-if="tried">
@@ -257,13 +273,13 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
                 <template v-else>
                     <p class="note lead tell" :class="{ warned: lab.warned.value }">{{ lab.hint.value }}</p>
                     <p v-if="labError" class="error lead" role="alert">{{ labError }}</p>
-                    <OrdersForm v-model:orders="lab.orders.value" v-model:selected="lab.selected.value" :state="board" power="*" :ready="false" :saved="false" dirty :busy="attempt.processing" :held @hold="hold" :sendable="!!readers.length && !!plan.length" @save="experiment" @send="toSending" />
+                    <OrdersForm v-model:orders="lab.orders.value" v-model:selected="lab.selected.value" :state="board" power="*" :ready="false" :saved="false" dirty :busy="attempt.processing" :held @hold="hold" :sendable="!readers.length || !plan.length ? '' : aim ? `Send to ${aim.name}` : 'Send plan'" @save="experiment" @send="toSending" />
                 </template>
                 <div class="step">
-                    <button v-if="usable" type="button" @click="adopt">Use my {{ ahead ? `${named(phase.state)} ` : '' }}orders</button>
+                    <button v-if="usable" type="button" @click="adopt">Make these my real {{ ahead ? `${named(phase.state)} ` : '' }}orders</button>
                     <button v-if="past.length" type="button" @click="goBack">One turn back, to {{ named(past.at(-1)!.ahead?.state ?? phase.state) }}</button>
                 </div>
-                <div v-if="readers.length && plan.length" ref="sending"><SendPlan v-model:reader="reader" :game-id="game.id" :plan :real="mine?.decides ? orders : []" :readers :turn="named(phase.state)" :interceptable="game.press === 'all'" @sent="openLab(false)" /></div>
+                <div v-if="readers.length && plan.length" ref="sending"><SendPlan v-model:reader="reader" v-model:words="words" :game-id="game.id" :plan :real="mine?.decides ? orders : []" :readers :turn="named(phase.state)" :interceptable="game.press === 'all'" @leaves="settleDraft(true)" @stays="settleDraft(false)" @sent="openLab(false)" /></div>
                 <p class="note lead ways"><button type="button" class="link" @click="openLab(false)">Close and return to the game</button><button type="button" class="link" @click="restart()">Start over</button><button v-if="plan.length || ahead" type="button" class="link" @click="restart([])">Clear the board</button></p>
             </template>
 
@@ -287,6 +303,11 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
                         <ul v-if="differing.length"><li v-for="d in differing" :key="d.at"><b>{{ provinces[d.at].name }}</b>: {{ d.here }} here, {{ d.there }} there</li></ul>
                         <div><button type="button" class="main" @click="settle(ours)">Keep these</button><button type="button" @click="settle(theirs)">Use the other ones</button></div>
                     </div>
+                    <div v-if="adopted?.length" class="clash" role="status">
+                        <p><b>Your real orders have changed.</b></p>
+                        <ul><li v-for="l in adopted" :key="l">{{ l }}</li></ul>
+                        <div><button type="button" @click="undo">Undo</button></div>
+                    </div>
                     <p v-if="hint" class="note lead tell" :class="{ warned }" aria-live="polite">{{ hint }}</p>
                     <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :torn="clash" :error="clash ? '' : error" :kept :last="lastToSeal" :asked :opening="!phase.waiting" @save="save" @wait="asked = false" @find="(at) => map?.find(at)" />
                 </template>
@@ -307,8 +328,9 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
                         <button v-if="news > 1" type="button" @click="seen(last!)">Skip to now</button>
                         <button v-if="phase.after" type="button" @click="hushed ? map?.finish() : map?.play()">{{ hushed ? 'Skip to the result' : 'Play it again' }}</button>
                     </div>
-                    <Story v-if="seat?.power" class="later" :class="{ hushed }" v-model:pointed="pointed" :power="seat.power" :before="phase.state" :results="phase.results" :after="phase.after" />
-                    <Results class="later" :class="{ hushed }" v-model:pointed="pointed" :results="phase.results" :mine="seat?.power" :before="phase.state" :after="phase.after" />
+                    <Tally v-if="hushed" :centers="phase.state.centers" />
+                    <Story v-if="seat?.power && !hushed" v-model:pointed="pointed" :power="seat.power" :before="phase.state" :results="phase.results" :after="phase.after" />
+                    <Results v-if="!hushed" v-model:pointed="pointed" :results="phase.results" :mine="seat?.power" :before="phase.state" :after="phase.after" />
                 </template>
 
                 <nav v-if="history.length > 1" class="turns" aria-label="Turns">
@@ -325,6 +347,7 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
                     <h1>Powers</h1>
                     <p v-if="error" class="error" role="alert">{{ error }}</p>
                     <PowersTable :game :seats="ranked" :state="shown!" :can-write="canWrite" :outlook />
+                    <Notes v-if="notes !== null && !game.practice" class="own" :game-id="game.id" :notes />
                     <Briefing v-if="seat?.power" :power="seat.power" :talks="game.press === 'all' && !game.practice" />
                 </section>
 
@@ -332,8 +355,6 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
                     <h2>Centers, year by year</h2>
                     <Years :years />
                 </section>
-
-                <Notes v-if="notes !== null && !game.practice" :game-id="game.id" :notes />
 
                 <Votes v-if="mine?.canVote" :mine :practice="game.practice" :phase />
 
@@ -349,6 +370,7 @@ const copy = async () => { await navigator.clipboard.writeText(props.game.invite
 </template>
 
 <style scoped>
+.own { padding: 0.9rem 0 0.2rem; }
 .invite { display: flex; gap: 0.5rem; align-items: end; }
 .invite label { flex: 1; min-width: 0; }
 .chatting aside { display: flex; flex-direction: column; height: calc(100% - 2.5rem); }

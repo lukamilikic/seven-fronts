@@ -5,6 +5,7 @@ import { powers, the, type Order } from './board.ts';
 import Emblem from './Emblem.vue';
 import Plan from './Plan.vue';
 import { when } from './time.ts';
+import { stay } from './trouble.ts';
 import { unsent } from './unsent.ts';
 
 export interface Sent { phase: number; orders: (Order & { power: string })[] }
@@ -12,7 +13,7 @@ export interface Chat { id: string; opened: boolean; isPublic: boolean; powers: 
 export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number; plan: Sent | null; spies: string[] }[] }
 export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; plan: Sent | null; at: string }[] }
 const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[]; phase: number | null; orders: boolean; status: string }>();
-const emit = defineEmits<{ plan: [orders: Order[], by: string, words: string]; compose: [name: string, seats: number[]] }>();
+const emit = defineEmits<{ plan: [orders: Order[], by: string, words: string]; compose: [name: string, seats: number[], draft: string] }>();
 const turnOf = (plan: Sent) => props.history.find((h) => h.number === plan.phase)?.label.replace(', orders', '');
 
 const base = `/games/${props.gameId}/messages`;
@@ -29,7 +30,10 @@ const starting = ref(false);
 const solo = ref<string | null>(null);
 /** Unsent text belongs to its conversation, so that a word for one power never turns up in front of another. */
 const me = usePage<{ user: { id: number } }>().props.user.id;
-const draftKey = () => `message-${me}-${props.gameId}-${props.thread?.id ?? solo.value ?? 'new'}`;
+const place = (where: string) => `message-${me}-${props.gameId}-${where}`;
+const draftKey = () => place(props.thread?.id ?? solo.value ?? 'new');
+/** What a row of the list says: words that still wait to be sent come before anything else. */
+const preview = (where: string, last: string) => { const text = unsent.read(place(where)); return text ? `Draft: ${text}` : last; };
 const form = useForm({ body: '', seats: [] as number[] });
 form.body = unsent.read(draftKey()) ?? '';
 /** Powers that have no private conversation with this player yet. They are listed all the same. */
@@ -43,16 +47,17 @@ async function begin(seats: number[]) {
     first.value?.focus();
 }
 const others = computed(() => props.seats.filter((s) => !s.mine && s.alive && !s.computer));
-const cut = ref(false);
-const error = computed(() => Object.values(form.errors)[0] ?? (cut.value ? 'Not sent. Check your connection and try again. Your text is still here.' : undefined));
+const cut = ref('');
+const error = computed(() => Object.values(form.errors)[0] ?? (cut.value ? `Not sent. ${cut.value} Your text is still here.` : undefined));
 function send() {
     if (!form.body.trim() || form.processing) return;
     const key = draftKey();
-    cut.value = false;
+    cut.value = '';
     form.post(props.thread ? `/conversations/${props.thread.id}/messages` : base, {
         preserveScroll: true, preserveState: true,
         onSuccess: () => { form.reset(); starting.value = false; solo.value = null; unsent.keep(key, ''); },
-        onNetworkError: () => { cut.value = true; return false; },
+        onNetworkError: () => { cut.value = 'Check your connection and try again.'; return false; },
+        onHttpException: stay(() => { cut.value = 'The server is busy. Try again in a moment.'; }),
     });
 }
 watch(() => form.body, (text) => unsent.keep(draftKey(), text), { flush: 'sync' });
@@ -89,7 +94,7 @@ const newest = computed(() => props.thread?.messages.at(-1)?.id);
 function markRead() {
     // Only what is really on screen counts as read. A hidden tab keeps its unread count.
     if (!open.value?.unread || !newest.value || document.visibilityState !== 'visible') return;
-    router.put(`/conversations/${open.value.id}/read`, { up_to: newest.value }, { async: true, showProgress: false, preserveScroll: true, preserveState: true, only: ['chats'] });
+    router.put(`/conversations/${open.value.id}/read`, { up_to: newest.value }, { async: true, showProgress: false, preserveScroll: true, preserveState: true, only: ['chats'], onHttpException: stay(() => {}) });
 }
 watch([() => props.thread?.id, newest], async () => {
     markRead();
@@ -112,6 +117,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <h2>{{ title(open) }}</h2>
             <p v-if="status" class="note">{{ status }}</p>
             <p v-if="open.muted" class="note">Muted: new messages here do not alert you.</p>
+            <details v-if="$slots.notes" class="own"><summary>Your notes</summary><slot name="notes" /></details>
         </header>
         <div ref="box" class="messages" tabindex="0" role="log" :aria-label="`Messages with ${title(open)}`">
             <button v-if="thread.earlier" type="button" @click="earlier">Show earlier messages</button>
@@ -130,8 +136,8 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <textarea v-model="form.body" rows="1" maxlength="2000" required :aria-label="`Message to ${title(open)}`" :placeholder="`Write to ${open.isPublic ? 'everyone' : title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
-            <button v-if="orders" type="button" class="link" @click="emit('compose', title(open), readers(open))">Add orders</button>
-            <span class="note keys">Ctrl and Enter send.</span>
+            <button v-if="orders" type="button" class="link" @click="emit('compose', title(open), readers(open), draftKey())">Add orders</button>
+            <span class="note keys">Ctrl+Enter sends</span>
             <span v-if="!thread.messages.some((m) => m.mine)" class="note">Nobody can edit or delete a message.<template v-if="!open.isPublic"> Another power could intercept it.</template></span>
         </form>
         <p v-else class="note out">{{ open.opened ? 'You were not in this conversation. It was opened when the game ended.' : canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
@@ -140,6 +146,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
     <div v-else-if="starting && solo" class="thread">
         <header>
             <button type="button" class="link" @click="starting = false; solo = null">All messages</button>
+            <Link class="map" :href="`/games/${gameId}`" preserve-state preserve-scroll>Map</Link>
             <h2>{{ powers[solo].name }}</h2>
         </header>
         <div class="messages"><p class="note">Nothing has been said here yet.</p></div>
@@ -147,8 +154,8 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <textarea ref="first" v-model="form.body" rows="1" maxlength="2000" required :aria-label="`Message to ${powers[solo].name}`" :placeholder="`Write to ${powers[solo].name}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
-            <button v-if="orders" type="button" class="link" @click="emit('compose', powers[solo].name, form.seats)">Add orders</button>
-            <span class="note keys">Ctrl and Enter send.</span>
+            <button v-if="orders" type="button" class="link" @click="emit('compose', powers[solo].name, form.seats, draftKey())">Add orders</button>
+            <span class="note keys">Ctrl+Enter sends</span>
             <span class="note">Nobody can edit or delete a message. Another power could intercept it.</span>
         </form>
     </div>
@@ -160,12 +167,12 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
                 <Link :href="`${base}/${c.id}`" preserve-state preserve-scroll :class="{ unread: c.unread && !c.muted }">
                     <strong><Emblem v-for="p in c.isPublic ? [] : c.powers" :key="p" :power="p" />{{ title(c) }}</strong>
                     <b v-if="c.unread" class="count">{{ c.unread }}<span class="hidden"> unread</span></b>
-                    <span class="note">{{ c.last ? `${powers[c.last.power].name}: ${c.last.body}` : 'Nothing has been said here yet.' }}</span>
+                    <span class="note">{{ preview(c.id, c.last ? `${powers[c.last.power].name}: ${c.last.body}` : 'Nothing has been said here yet.') }}</span>
                     <span v-if="c.muted" class="note">Muted</span>
                 </Link>
             </li>
             <template v-if="canWrite && press === 'all'">
-                <li v-for="s in quiet" :key="s.id"><button type="button" class="row" @click="begin([s.id])"><strong><Emblem :power="s.power!" />{{ powers[s.power!].name }}</strong><span class="note">Nothing has been said here yet.</span></button></li>
+                <li v-for="s in quiet" :key="s.id"><button type="button" class="row" @click="begin([s.id])"><strong><Emblem :power="s.power!" />{{ powers[s.power!].name }}</strong><span class="note">{{ preview(s.power!, 'Nothing has been said here yet.') }}</span></button></li>
             </template>
         </ul>
         <template v-if="canWrite && press === 'all'">
@@ -239,8 +246,9 @@ form fieldset, form .error, textarea { width: 100%; margin-top: 0; }
 /* One line that grows with the text, with the button beside it. */
 .thread textarea { flex: 1; width: auto; min-width: 0; field-sizing: content; min-height: 2.75rem; max-height: 9rem; resize: none; }
 .thread form .note:not(.keys) { width: 100%; }
-.thread form .link { padding-block: 0.4rem; }
-.keys { margin-left: auto; }
+.thread form .link { order: 1; padding-block: 0.2rem; }
+.keys { order: 1; margin-left: auto; }
+.thread form .note:not(.keys) { order: 2; }
 .map { display: none; }
 @media (hover: none), (pointer: coarse) { .keys { display: none; } }
 .intercepts { display: grid; gap: 0.8rem; width: 100%; padding: 1.1rem 0 0; border-top: 1px solid var(--rule); }
@@ -249,6 +257,11 @@ form fieldset, form .error, textarea { width: 100%; margin-top: 0; }
 .intercepts article { margin: 0 calc(-1 * var(--gutter)); }
 .intercepts article + article { margin-top: 0.5rem; }
 .thread { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.own { flex-basis: 100%; }
+.own summary { cursor: pointer; }
+.own :deep(h2) { position: absolute; clip-path: inset(50%); }
+.own :deep(textarea) { margin-top: 0.4rem; min-height: 4rem; max-height: 11rem; }
+.own :deep(.note) { color: inherit; }
 .thread header { --focus: var(--pencil); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 1rem; padding: 0.8rem var(--gutter) 0.9rem; color: #fff; background: var(--sea); }
 .thread header h2, .thread header p { width: 100%; }
 .thread header h2 { font-size: 1.4rem; }

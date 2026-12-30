@@ -19,7 +19,8 @@ function desk(server: Partial<Mine> = {}, waiting = 3) {
     const orders = ref<Order[]>([]);
     const calls: { orders: Order[]; ready: boolean; over: string; quiet: boolean; answer: Answer }[] = [];
     let drawn = 0;
-    const drafts = effectScope().run(() => useDrafts({
+    const scope = effectScope();
+    const drafts = scope.run(() => useDrafts({
         turn: () => page.turn, mine: () => page.mine, practice: false, orders,
         redraft: () => { drawn++; orders.value = page.mine.orders ? structuredClone(JSON.parse(JSON.stringify(page.mine.orders))) : paris(); },
         send: (_, body, quiet, answer) => calls.push({ ...body, quiet, answer }), saved: () => {},
@@ -35,7 +36,7 @@ function desk(server: Partial<Mine> = {}, waiting = 3) {
     };
     const write = async (to?: string) => { orders.value = paris(to); await nextTick(); };
     const wait = () => mock.timers.tick(1000);
-    return { page, orders, calls, drafts, accept, write, wait, resets: () => drawn };
+    return { page, scope, orders, calls, drafts, accept, write, wait, resets: () => drawn };
 }
 
 test('a draft saves itself after a pause, and the answer leaves the player at what they were doing', async () => {
@@ -67,7 +68,7 @@ test('one unfinished order does not hold up the others', async () => {
     d.wait();
     assert.deepEqual(d.calls[0].orders.map((o) => o.at), ['PAR']);
     await d.accept();
-    assert.equal(d.drafts.kept.value, 'Saved, except Bordeaux');
+    assert.equal(d.drafts.kept.value, 'Saved. Until you finish it, Bordeaux counts as: hold.');
     assert.equal(d.drafts.clash.value, false);
     d.wait();
     assert.equal(d.calls.length, 1, 'the same orders are not sent again');
@@ -81,7 +82,7 @@ test('one unfinished order does not hold up the others', async () => {
     d.wait();
     assert.deepEqual(d.calls[2].orders.map((o) => [o.at, o.action, o.to]), [['PAR', 'move', 'LOW'], ['AQU', 'hold', undefined]]);
     await d.accept();
-    assert.equal(d.drafts.kept.value, 'Saved, except Paris');
+    assert.equal(d.drafts.kept.value, 'Saved. Until you finish it, Paris counts as: move to Low Countries.');
     assert.equal(d.orders.value[0].action, 'support');
 });
 
@@ -143,6 +144,23 @@ test('without a connection nothing is lost, and the next change or return tries 
     await d.accept();
     assert.equal(d.drafts.lost.value, '');
     assert.equal(kept.size, 0);
+});
+
+test('a busy server is asked again by itself, until the page is left', async () => {
+    const d = desk();
+    await d.write('LOW');
+    d.wait();
+    const busy = () => { d.calls.at(-1)!.answer.offline(true); d.calls.at(-1)!.answer.done(); };
+    busy();
+    assert.match(d.drafts.lost.value, /The server is busy/);
+    mock.timers.tick(14_000);
+    assert.equal(d.calls.length, 1);
+    mock.timers.tick(1_000);
+    assert.equal(d.calls.length, 2);
+    d.scope.stop();
+    busy();
+    mock.timers.tick(60_000);
+    assert.equal(d.calls.length, 2);
 });
 
 test('orders from another window replace a page left alone, but not a draft that was worked on', async () => {

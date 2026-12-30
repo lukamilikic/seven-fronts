@@ -6,7 +6,7 @@
 
 1.2 Players may talk, promise and lie freely. Nothing said in chat binds anyone. Only orders count.
 
-1.3 **Intercepts.** Each power has 2 intercepts for the whole game. A player who uses one chooses another power and is shown one random message, with its writer and its readers, from the private conversations that power is in and the player is not. Every conversation has the same chance in every phase in which something was written in it, however much that was, so small talk does not hide a secret. Only messages from the current and the previous game year can be found. The same message never comes twice, and nobody is told. A player can try once per phase. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
+1.3 **Intercepts.** Each power has 2 intercepts for the whole game. Each shows its player one random message from the private conversations of a power they choose. Nobody is told. The details are in 12.10.
 
 ## 2. Map
 
@@ -20,11 +20,11 @@
 
 2.5 The map is flat. The United States is at the left end and Japan is at the right end. The Soviet Union runs across the top between Europe and Japan. Nothing wraps around: no unit can leave one edge and appear on the other.
 
-2.6 Some neighbors are not linked, and the map draws a thick line between them. No army passes between Paris and the Rhineland: that is the Maginot Line.
+2.6 Some neighbors are not linked, and the map draws a thick line between them. No army passes between Paris and the Rhineland: that is the Maginot Line. None passes between Algiers and Tunisia either, because of the mountains, but fleets can sail along that coast.
 
 ## 3. Setup and calendar
 
-3.1 The game starts in spring 1939. Each power owns 3 home centers, and France owns 4, with one unit in each:
+3.1 The game starts in spring 1939. Each power owns 3 home centers, with one unit in each:
 
 | Power | Armies | Fleets |
 |---|---|---|
@@ -34,9 +34,9 @@
 | Italy | Milan, Tripoli | Rome |
 | Germany | Berlin, Vienna | Hamburg |
 | Britain | Clydeside, Bengal | London |
-| France | Paris | Bordeaux, Algiers, Morocco |
+| France | Paris, Bordeaux | Algiers |
 
-The other 12 centers are neutral and empty: Low Countries, Rhineland, Bavaria, Denmark, Poland, Balkans, West Africa, Central America, Central Asia, Bombay, Yangtze Delta and Formosa.
+The other 13 centers are neutral and empty: Low Countries, Rhineland, Bavaria, Denmark, Poland, Balkans, Morocco, West Africa, Central America, Central Asia, Bombay, Yangtze Delta and Formosa.
 
 3.2 Each year runs in this order:
 
@@ -170,7 +170,7 @@ The other 12 centers are neutral and empty: Low Countries, Rhineland, Bavaria, D
 
 ## 12. Deadlines, missed turns and replacements
 
-12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds. The host can choose that Saturdays and Sundays do not count. They begin and end at midnight UTC.
+12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds. The host can choose that Saturdays and Sundays do not count. They begin and end at midnight in the host's time zone, or in UTC if names are hidden, and time that is added later (12.12 to 12.14) skips them as well.
 
 12.2 A phase resolves at its deadline, or as soon as every player who has a decision has sealed their orders. A player can break the seal until then. A private game waits for open seats (12.5) as well. A public game does not, unless only open seats have a decision.
 
@@ -188,7 +188,9 @@ The other 12 centers are neutral and empty: Low Countries, Rhineland, Bavaria, D
 
 12.9 **Hidden names.** The host can choose that players see only each other's powers until the game is over.
 
-12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write. A message can carry a plan: orders for any units, drawn on the reader's map. It is an idea and binds nobody. Intercepts (1.3) can find any private message, so think of a plan as something a rival may read.
+12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write. A message can carry a plan: orders for any units, drawn on the reader's map. It is an idea and binds nobody. Intercepts can find any private message, so think of a plan as something a rival may read.
+
+An intercept (1.3) shows the message with its writer and its readers, and it only looks in conversations that the chosen power is in and the player is not. Every conversation has the same chance in every phase in which something was written in it, however much that was, so small talk does not hide a secret. Only messages from the current and the previous game year can be found, and the same message never comes twice. A player can try once per phase. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
 
 12.11 **Reliable players only.** The host can close a game to players who gave up more than one in five of their seats, or missed more than one in twenty order phases. One missed phase is always forgiven, practice games do not count, and new players can always join.
 
@@ -227,4 +229,4 @@ The other 12 centers are neutral and empty: Low Countries, Rhineland, Bavaria, D
 
 14.5 Whoever left a seat in a public game for someone else to take over pays at once for a lost game, and 15 more. Whoever took it over loses nothing in that game, and gains by how far they brought it: the part they got, less the part that the seat's centers were worth, by their squares, when they took it.
 
-14.6 **Seasons.** Next to the list of ratings there is one for every quarter of a year, in UTC. It adds up what each rating gained and lost in that time, so everyone starts from zero. What a seat brought that was taken over (14.5) is left out, because it can only gain. Deleted accounts drop out.
+14.6 **Seasons.** Next to the list of ratings there is one for every quarter of a year, in UTC. It adds up what each rating gained and lost in that time, so everyone starts from zero. The lists for one kind of messages show the average per game instead, and a place in them takes three games. What a seat brought that was taken over (14.5) is left out, because it can only gain. Deleted accounts drop out.

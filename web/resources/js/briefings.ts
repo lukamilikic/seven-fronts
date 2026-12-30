@@ -2,10 +2,10 @@
 export interface Briefing { reach: string; danger: string; opening: string; talk: string }
 export const briefings: Record<string, Briefing> = {
     US: {
-        reach: 'Central America is yours for the taking. Formosa is a race with Japan. West Africa is three moves away, and France, Italy and Britain want it too.',
+        reach: 'Central America is yours for the taking. Formosa is a race with Japan. West Africa and Morocco are three moves away, and France and Italy want them too.',
         danger: 'The Philippines are your only port in Asia, and help from New York is too far away. If your fleet leaves for Formosa, Japan can walk in from the Philippine Sea.',
-        opening: 'The Gulf States to Central America. New York to the Caribbean Sea, and in autumn to the Middle Atlantic, next to West Africa.',
-        talk: 'Japan, about Formosa and the Philippines. France, about West Africa.',
+        opening: 'The Gulf States to Central America. New York to the Northwest Atlantic, and in autumn to the Middle Atlantic, next to West Africa and Morocco.',
+        talk: 'Japan, about Formosa and the Philippines. France, about Morocco and West Africa.',
     },
     SU: {
         reach: 'Poland and Denmark in the west, Central Asia in the middle.',
@@ -20,10 +20,10 @@ export const briefings: Record<string, Briefing> = {
         talk: 'The Soviet Union, about Vladivostok and Manchuria, and Britain, about China.',
     },
     IT: {
-        reach: 'Bavaria, the Balkans and the Rhineland, all wanted by others too, and West Africa behind Algiers.',
-        danger: 'Germany can attack Milan with two units in the first year. If your fleet leaves Rome, France can walk in from the Western Mediterranean.',
-        opening: 'Milan to the Balkans, and Tripoli to Tunisia, next to Algiers. Rome to the Western Mediterranean keeps the French fleets out of it.',
-        talk: 'Germany, about the line between you. France, about Africa and the sea between you.',
+        reach: 'Bavaria, the Balkans and the Rhineland, all wanted by others too, and Morocco by sea.',
+        danger: 'Germany can attack Milan with two units in the first year, and once your army has left it, France can walk in through Provence. If your fleet leaves Rome, France can walk in from the Western Mediterranean.',
+        opening: 'Milan to the Balkans. Tripoli to Tunisia, and Rome to the Western Mediterranean, where it keeps the French fleet out. In autumn it can carry the army from Tunisia to Morocco.',
+        talk: 'Germany, about the line between you. France, about Milan, Africa and the sea between you.',
     },
     DE: {
         reach: 'Six neutral centers: the Low Countries, Bavaria, Denmark, Poland, the Balkans and the Rhineland. All of them have other takers.',
@@ -33,14 +33,14 @@ export const briefings: Record<string, Briefing> = {
     },
     GB: {
         reach: 'Bombay is close to Bengal. In Europe, the Low Countries and Denmark.',
-        danger: 'When your fleet leaves London, France can walk in through the English Channel. Bengal is far from home and gets no help except from what you build there.',
-        opening: 'London to the North Sea in spring. In autumn it carries the army from Clydeside to Denmark or the Low Countries. Before that, get a promise from France to stay out of the English Channel, or let the army guard London.',
-        talk: 'France, about the English Channel, before anything else. Germany, and side with one of the two. Japan, about the border in the east.',
+        danger: 'When your fleet leaves London and not for the North Sea, Germany can walk in from there. Bengal is far from home and gets no help except from what you build there.',
+        opening: 'London to the North Sea in spring. In autumn it carries the army from Clydeside to Denmark or the Low Countries. An army that sails cannot guard London.',
+        talk: 'France and Germany, about the Low Countries, and side with one of the two. Japan, about the border in the east.',
     },
     FR: {
-        reach: 'The Low Countries, West Africa next to Morocco, and later the Rhineland.',
-        danger: 'You start with four centers, so others look at you first. Italy can attack Algiers with two units in the first year, and Britain can walk into Bordeaux or Paris through the English Channel.',
-        opening: 'Paris to the Low Countries, and Morocco to West Africa. Let Algiers hold until you know what Italy wants.',
+        reach: 'The Low Countries and Morocco are one move away. West Africa and the Rhineland come after them.',
+        danger: 'Your only fleet is in Algiers. If it leaves, Italy can walk in from the Western Mediterranean, and if your armies leave, Britain can walk into Bordeaux or Paris through the English Channel.',
+        opening: 'Paris to the Low Countries, or Bordeaux to Provence, next to Milan, but not both before you know what Britain wants. Algiers to Morocco takes a sure center and leaves Algiers open, so settle that with Italy first.',
         talk: 'Italy, about Algiers, and Britain, about the English Channel and the Low Countries.',
     },
 };

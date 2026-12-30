@@ -53,6 +53,7 @@ const degrees = [
 
 // ---- playing a turn ----
 const { stage, playing, told, pieces, beside, play, finish } = usePlayback(props, {
+    grown: () => grown.value,
     starts: () => { keyOpen.value = false; if (props.frame?.length && document.visibilityState === 'visible' && (narrow() || zoom.value > closest.value)) void show(props.frame, false, undefined, true); },
     over: () => emit('settled'),
     cleared: () => { if (framed) { framed = false; void overview(); } },
@@ -107,11 +108,11 @@ const tell = (id: string) => {
 };
 
 const kindAt = (id: string) => [...(props.units ?? []), ...(props.dislodged ?? [])].find((u) => u.at === id)?.type;
-const lines = computed(() => {
-    if (props.results && stage.value === 0) return [];
+const drawn = computed(() => {
     const list = props.results ? props.results.map((r) => ({ ...r.order, bad: failed(r) })) : (props.orders ?? []).map((o) => ({ ...o, bad: false }));
     return arrows(list, !!props.results, kindAt, occupied.value, beside);
 });
+const lines = computed(() => (props.results && stage.value === 0 ? [] : drawn.value));
 /** Moves are drawn over support and convoys. */
 const ordered = computed(() => [false, true].flatMap((moves) => lines.value.filter((l) => l.kind.startsWith('move') === moves)));
 /** Markers that an arrow runs over step back while it is there. */
@@ -124,8 +125,10 @@ const grown = computed(() => (props.still || props.labels || posing.value ? 1 : 
 /** From very far away a piece is only a mark in its owner's color: a square for an army, a disc for a fleet. */
 const plain = computed(() => !props.still && !props.labels && !posing.value && scale.value < 0.5);
 const letters = computed(() => 11 * Math.max(1, Math.min(2.1, 1 / scale.value)) * fine.value);
+/** While a turn plays, names keep clear of where every unit begins and ends, so that they stay put and nothing runs over them. */
 const written = computed(() => (props.still || scale.value < 0.15 ? [] : letter({
-    lines: lines.value, taken: occupied.value, stands: stands.value, beaten: pieces.value.filter((p) => p.out).map((p) => p.where), labels: props.labels, scale: scale.value, size: letters.value, grow: grown.value, plain: plain.value,
+    lines: playing.value ? drawn.value : lines.value, taken: playing.value ? new Set([...props.units, ...(props.after?.units ?? [])].map((u) => u.at)) : occupied.value, stands: stands.value,
+    beaten: [...(props.dislodged ?? []), ...(told.value ? (props.after!.dislodged ?? []) : [])].map((u) => beside(u.at)), labels: props.labels, scale: scale.value, size: letters.value, grow: grown.value, plain: plain.value,
 })));
 
 // ---- looking around ----
@@ -202,7 +205,7 @@ function moved() {
     edges.value = found;
 }
 /** Once a turn has played: where else something happened to the player. */
-const more = computed(() => (props.frame && told.value && !playing.value ? props.results!.filter((r) => r.order.action !== 'hold' && r.order.to && [r.order.at, r.order.to].every((id) => props.frame!.includes(id))).map((r) => r.order.to!) : []));
+const more = computed(() => (props.frame && told.value && stage.value > 0 ? props.results!.filter((r) => r.order.action !== 'hold' && r.order.to && [r.order.at, r.order.to].every((id) => props.frame!.includes(id))).map((r) => r.order.to!) : []));
 watch(() => [props.selected, props.targets, more.value, zoom.value], () => void nextTick(moved));
 const step = (by: number) => { const el = box.value!; void zoomAt(zoom.value * by, visible(el) / 2, el.clientHeight / 2); };
 /** The button in the corner of a phone's map should not sit on a unit: moves the view just enough. */
@@ -353,7 +356,7 @@ const click = (id: string) => {
 </script>
 
 <template>
-    <div class="map" :class="{ still, big, playing }" @keydown="keys">
+    <div class="map" :class="{ still, big, playing, set: stage === 0 }" @keydown="keys">
         <div ref="box" class="scroll" :tabindex="still ? undefined : 0" :role="still ? undefined : 'group'" :aria-label="still ? undefined : 'Map. Arrow keys move it, plus and minus zoom.'" @pointerdown="grab" @pointermove="drag" @scroll.passive="moved">
             <svg ref="drawing" :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%`, marginLeft: `${inset}px`, '--fine': fine }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'"
                 @mouseleave="info = ''" @dblclick="still || zoomAt(zoom * 1.7, ...inBox($event.clientX, $event.clientY))">
@@ -387,6 +390,7 @@ const click = (id: string) => {
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
                     <!-- Names step aside for the arrows. Where one cannot, it stays readable on top. -->
+                    <template v-for="n in written.filter((x) => x.tie)" :key="`line ${n.id}`"><path class="lead-line under" :d="`M${n.tie!.slice(0, 2)}L${n.tie!.slice(2)}`" /><path class="lead-line" :d="`M${n.tie!.slice(0, 2)}L${n.tie!.slice(2)}`" /></template>
                     <text v-for="n in written" :key="n.id" :class="['name', n.type, { wide: n.wide }]" :x="n.x" :y="n.y" :style="{ fontSize: `${n.type === 'sea' ? n.size * 1.045 : n.size}px` }" @click="click(n.id)" @mouseenter="tell(n.id)">
                         <tspan v-for="(l, i) in n.lines" :key="i" :x="n.x" :dy="i ? n.size * 1.045 : 0">{{ l }}</tspan>
                     </text>
@@ -466,6 +470,8 @@ const click = (id: string) => {
 .ring.under { stroke: var(--ink); stroke-width: 4.4; stroke-dasharray: none; }
 .ring.chosen { stroke-width: 3; stroke-dasharray: none; }
 .name { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(240 243 230 / 0.8); stroke-width: calc(2.6px * var(--fine, 1)); stroke-linejoin: round; }
+.lead-line { fill: none; stroke: var(--ink); stroke-width: 1.3; stroke-linecap: round; }
+.lead-line.under { stroke: rgb(240 243 230 / 0.85); stroke-width: 3.4; }
 .name.wide { letter-spacing: 0.07em; font-weight: 550; }
 .name.sea { font: italic 500 11.5px var(--display); fill: #bdd8da; stroke: var(--sea); }
 .tag circle { fill: var(--ink); stroke: #eef1e4; stroke-width: 1.4; }
@@ -478,6 +484,8 @@ const click = (id: string) => {
 .degrees { fill: none; stroke: #15303b; stroke-width: 4; }
 .neat { fill: none; stroke: #15303b; stroke-width: 1.6; }
 .stand { transition: transform 0.75s cubic-bezier(0.45, 0.05, 0.25, 1), opacity 0.5s; }
+/* Back to where the turn began, in one go. */
+.set .stand { transition: none; }
 .out :deep(.top) { stroke: var(--pencil); stroke-dasharray: 3 2; }
 .out .piece { rotate: -9deg; }
 .gone { opacity: 0.45; }
@@ -533,6 +541,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.3em; margin-left: 
 .acts .wax { color: #fff; background: var(--wax); border-radius: 999px; }
 .acts { display: flex; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
 .acts button { border: 0; padding-inline: 1rem; white-space: nowrap; }
+.acts.sum { flex-wrap: wrap; justify-content: flex-end; max-width: calc(100vw - 1.4rem); }
 .acts .on-to { padding-inline: 0.7rem; border-left: 1px solid var(--rule); }
 .on-to svg { display: block; width: 1.25rem; fill: none; stroke: currentColor; stroke-width: 2; }
 .acts [aria-pressed='true'], .acts .on { color: #fff; background: var(--ink); }

@@ -1,5 +1,5 @@
 // Why an order came to what it came to, and what a turn meant for one power.
-import { failed, isLost, startingCenters, the, The, type Order, type Report, type State, type Unit } from './board.ts';
+import { failed, isLost, neighbors, startingCenters, the, The, type Order, type Report, type State, type Unit } from './board.ts';
 
 export type After = Pick<State, 'units' | 'dislodged' | 'centers'>;
 const who = (r: Report) => the(r.order.power);
@@ -126,7 +126,10 @@ export const touches = (r: Report, power: string, before: Pick<State, 'units' | 
 export function sights(power: string, before: Pick<State, 'units' | 'centers'> & { dislodged?: Unit[] }, results: Report[]): string[] {
     const own = [...before.units, ...(before.dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at);
     const near = new Set([...own, ...Object.entries(before.centers).filter(([, p]) => p === power).map(([id]) => id)]);
-    return [...near, ...results.filter((r) => touches(r, power, before)).flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
+    // Whoever arrives next door is news as well.
+    const doors = new Set(before.units.filter((u) => u.power === power).flatMap((u) => neighbors(u.type, u.at)));
+    const seen = results.filter((r) => touches(r, power, before) || (r.order.action === 'move' && r.order.power !== power && doors.has(r.order.to!)));
+    return [...near, ...seen.flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
 }
 
 /** Where this power stands: its units, and the centers it started with and still owns. */

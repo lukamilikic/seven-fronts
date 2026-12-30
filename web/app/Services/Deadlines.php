@@ -24,21 +24,38 @@ class Deadlines
 
     public function __construct(private Deciding $deciding) {}
 
-    /** When so many hours have passed from now. A game that rests on weekends does not count Saturdays and Sundays, in UTC (12.1). */
+    /** When so many hours have passed from now. A game that rests on weekends does not count Saturdays and Sundays in its own time zone (12.1). */
     public function in(Game $game, int $hours): CarbonInterface
     {
-        $at = now()->utc()->toImmutable();
+        return $this->later($game, now(), $hours * 60);
+    }
+
+    private function later(Game $game, CarbonInterface $from, int $minutes): CarbonInterface
+    {
+        $at = $from->toImmutable()->setTimezone($game->time_zone);
         if (! $game->weekends_off) {
-            return $at->addHours($hours);
+            return $at->addMinutes($minutes)->utc();
         }
         $at = $at->isWeekend() ? $at->next('Monday') : $at;
-        $left = $hours * 60;
-        while (($rest = (int) ceil($at->diffInMinutes($weekend = $at->next('Saturday')))) < $left) {
-            $left -= $rest;
+        while (($rest = (int) ceil($at->diffInMinutes($weekend = $at->next('Saturday')))) < $minutes) {
+            $minutes -= $rest;
             $at = $weekend->addDays(2);
         }
 
-        return $at->addMinutes($left);
+        return $at->addMinutes($minutes)->utc();
+    }
+
+    /** How many minutes of a game's time have passed since then. */
+    private function counted(Game $game, CarbonInterface $since): int
+    {
+        $now = now()->toImmutable()->setTimezone($game->time_zone);
+        $minutes = 0;
+        for ($at = $since->toImmutable()->setTimezone($game->time_zone); $at < $now; $at = $next) {
+            $next = $at->addDay()->startOfDay()->min($now);
+            $minutes += $game->weekends_off && $at->isWeekend() ? 0 : $at->diffInMinutes($next);
+        }
+
+        return (int) ceil($minutes);
     }
 
     /** The deadline moves once every player who could vote on a draw wants it to (12.12). */
@@ -63,7 +80,7 @@ class Deadlines
             return;
         }
         $phase->timeVotes()->delete();
-        $phase->update(['deadline_at' => $phase->deadline_at->addDays(self::EXTRA_DAYS), 'extra_days' => $phase->extra_days + self::EXTRA_DAYS]);
+        $phase->update(['deadline_at' => $this->later($game, $phase->deadline_at, self::EXTRA_DAYS * 1440), 'extra_days' => $phase->extra_days + self::EXTRA_DAYS]);
         $this->remind($game, $phase);
     }
 
@@ -78,15 +95,15 @@ class Deadlines
     /** Nobody loses a turn because the site was down: every open phase gets back the time since `$last` (12.13). */
     public function giveBack(CarbonInterface $last): void
     {
-        $lost = (int) ceil($last->diffInMinutes(now()));
         $open = Phase::whereNull('resolved_at')->where('deadline_at', '>', $last)->pluck('game_id', 'id');
         foreach ($open as $id => $gameId) {
-            $this->locked($gameId, function (Game $game) use ($id, $lost) {
+            $this->locked($gameId, function (Game $game) use ($id, $last) {
                 $phase = Phase::findOrFail($id);
-                if ($phase->resolved_at) {
+                $lost = $this->counted($game, $last);
+                if ($phase->resolved_at || $lost === 0) {
                     return;
                 }
-                $phase->update(['deadline_at' => $phase->deadline_at->addMinutes($lost), 'lost_minutes' => $phase->lost_minutes + $lost]);
+                $phase->update(['deadline_at' => $this->later($game, $phase->deadline_at, $lost), 'lost_minutes' => $phase->lost_minutes + $lost]);
                 if ($game->order_hours !== Game::PRACTICE_HOURS) {
                     $game->seats()->whereNotNull('user_id')->pluck('id')->each(fn (int $seat) => SendAlert::dispatch('moved', $seat, $phase->id));
                     $this->remind($game, $phase);

@@ -22,6 +22,9 @@ class PlayerController extends Controller
 
     private const MEASURED = 300;
 
+    /** Games of one kind before an average says anything. Players with fewer come last and get no place. */
+    private const ENOUGH = 3;
+
     /** Steps of a rating on a player's own page. */
     private const STEPS = 60;
 
@@ -53,7 +56,10 @@ class PlayerController extends Controller
         return RatingChange::selectRaw("distinct to_char(created_at, 'YYYY-Q') as season")->pluck('season')->push(now()->format('Y').'-'.now()->quarter)->unique()->sortDesc()->values()->all();
     }
 
-    /** What the ratings gained and lost, from zero for everyone: in a season, or in games with one kind of messages, or both. A seat taken over can only gain, so it does not count here. */
+    /**
+     * What the ratings gained and lost: added up in a season, and on average in games with one kind of messages, so that playing well counts there and not playing often.
+     * A seat taken over can only gain, so it does not count here.
+     */
     private function standings(?Carbon $season, ?string $press): Collection
     {
         return RatingChange::with('user')
@@ -61,8 +67,9 @@ class PlayerController extends Controller
             ->when($press, fn ($q) => $q->whereIn('game_id', Game::where('press', $press)->select('id')))
             ->whereHas('user', fn ($q) => $q->whereNull('deleted_at'))
             ->where(fn ($q) => $q->where('left', true)->orWhereNotExists(fn ($q) => $q->from('seats')->whereColumn('seats.game_id', 'rating_changes.game_id')->whereColumn('seats.user_id', 'rating_changes.user_id')->where('replaced', true)))
-            ->groupBy('user_id')->selectRaw('user_id, sum(amount) as total, count(*) filter (where not "left") as games')->orderByDesc('total')->orderBy('user_id')->limit(self::LISTED)->get()
-            ->map(fn (RatingChange $row) => ['name' => $row->user->name, 'rating' => (int) $row->getAttribute('total'), 'games' => (int) $row->getAttribute('games')]);
+            ->groupBy('user_id')->selectRaw('user_id, '.($press ? 'round(avg(amount), 1)' : 'sum(amount)').' as total, count(*) filter (where not "left") as games')
+            ->when($press, fn ($q) => $q->orderByRaw('(count(*) filter (where not "left") >= ?) desc', [self::ENOUGH]))->orderByDesc('total')->orderBy('user_id')->limit(self::LISTED)->get()
+            ->map(fn (RatingChange $row) => ['name' => $row->user->name, 'rating' => (float) $row->getAttribute('total'), 'games' => (int) $row->getAttribute('games')]);
     }
 
     /** How each power has done in the last rated games. People play the map differently than computers do. */

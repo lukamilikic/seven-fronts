@@ -160,6 +160,7 @@ function report(names, games) {
   row("", names);
   row("Share of the rating, %", percent(each((g, i) => ends.reduce((sum, year, k) => sum + odds[k] * share(g, i, year), 0))));
   for (const year of [1939, 1943, 1946]) row(`Average centers after ${year}`, tenths(each((g, i) => after(g, year)[i])));
+  row("Leads alone after 1939, %", percent(each((g, i) => Number(lead(g, i, 1939) === 1))));
   for (const year of [1943, 1946]) row(`Leads after ${year}, %`, percent(each((g, i) => lead(g, i, year))));
   row("One center or none after 1946, %", percent(each((g, i) => Number(after(g, 1946)[i] < 2))));
   row("Out by 1950, %", percent(each((g, i) => Number(!after(g, 1950)[i]))));

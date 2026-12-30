@@ -17,6 +17,14 @@ The committed `build/resolver` comes from `blood build resolver.main --release -
 
 To put it in place of the first, set `RESOLVER_PATH` to its full path. On a server, `docker/Dockerfile.prod` has to copy the file into the image first and install Node 24 there: the site itself needs neither. Expect each call to take about 50 milliseconds, nearly all of it for starting Node.
 
+## Changing a rule
+
+1. Write the rule in `docs/rules.md`.
+2. Change `tools/resolver.mjs`, and the reading of the same rule in `tools/fuzz-resolver.mjs`. Write the two apart from each other, because they only prove something as long as they do not share a mistake.
+3. Compare them: `node tools/fuzz-resolver.mjs gen 7000 1 > cases.jsonl`, then `second cases.jsonl > results.jsonl`, then `check cases.jsonl results.jsonl`.
+4. Run the PHP tests with the second resolver: `RESOLVER_PATH=$PWD/../tools/resolver.mjs php artisan test` in `web/`, with Node 24 installed.
+5. With the compiler, change the `.blood` files too, run `./build.sh` and commit the new program with its checksum. Without it, send the change as it is. On GitHub the job `second` then passes and the job `rules` fails until the maintainer has built the program, which is expected.
+
 ## Input
 
 `{ "map": ..., "state": ..., "orders": [...] }`, where `map` is `data/map.json` as it is.

@@ -45,7 +45,7 @@ const LAND = {
     "89 32, 81 34, 74 37.5, 95 31, 85 29, 78 32, 97 29, 86 48.5, 92 48, 98 48.5, 99.5 45, 117 48.5, 124 52, 130 49.7, 134 48, 131.8 45.6, 131 44.6, 130.4 43.6, 121 52.5, 113 47.5",
 };
 const SEA = {
-  NWA: "-55 43, -73 37.8, -66 40, -50 53, -45 47, -60 58", NEA: "-20 47, -11 48, -9 44.5, -11 54, -25 54, -5 54.3, -5.6 52.6", MAT: "-32 27, -38 4, -30 2, -15 36, -25 16, -45 32, -13 30, -20 10", SAT: "-20 -18, 0 -20, -35 -33, -8 -4, 8 -30, -30 -8",
+  NWA: "-50 30, -50 20, -47 12, -46 5, -55 43, -73 37.8, -66 40, -50 53, -45 47, -60 58", NEA: "-20 47, -11 48, -9 44.5, -11 54, -25 54, -5 54.3, -5.6 52.6", MAT: "-32 27, -38 4, -30 2, -15 36, -25 16, -40 32, -13 30, -20 10", SAT: "-20 -18, 0 -20, -35 -33, -8 -4, 8 -30, -30 -8",
   CRB: "-75 15, -75 35.6, -75.5 34.4, -78 32.8, -90 25, -65 21, -55 13, -73 26, -83 20", ARC: "20 72.5, 35 71.5, 50 71, 38 66", NWS: "-3 65, -5 59.5, 3 68, -15 62, -28 62", NTH: "3 56, 9.5 57.9, 10.6 58.8, 0 59, 3 53.4", BLS: "19 57, 11.8 56.8, 20 61.5, 24 59.7, 14 54.8, 22 64.5", CHN: "-2 49.9, -5.2 51, 1.8 50.8, 2.3 51.1, -5 49.6, 0.5 50.2",
   WME: "5 39.5, 0 37.5, 7 42.8, 9.9 42.6, -3 36", CME: "18 36, 17.5 41.7, 13 35, 14 44, 19 33, 12 39.5", EME: "29 34, 24 37, 25 39.3, 32 32.5, 34 35", BLK: "34 43, 29.5 43, 38 43, 36.5 46",
   RED: "38 20, 45 11.9, 35 27, 42 14", ARB: "63 15, 52 5, 52.5 12.5, 49.5 12.3, 54 9, 58 24, 70 10, 51 28, 66 22", BOB: "88 14, 91 7, 96 9, 90 3, 82 6, 97 8", SIO: "75 -25, 105 -9.5, 99 -4, 96 0, 94.6 5, 50 -28, 100 -20, 60 -8, 38 -35, 118 -36, 90 -10, 45 -12",
@@ -254,6 +254,9 @@ const seam = new Set([...edges].filter((e) => { const [a, b] = e.split(" "); ret
 const apart = [...seam].filter((e) => !((touch[e] ?? 0) >= 4));
 const closed = Object.keys(touch).filter((e) => { const [a, b] = e.split(" "); return touch[e] >= 6 && type(a) && type(b) && !edges.has(e) && !([type(a), type(b)].includes("sea") && [type(a), type(b)].includes("land")); });
 console.log("linked but not touching (drawn as dashed lines):", apart.join(", ") || "none");
+// Where ships can pass along the coast and armies cannot, the border is just as thick.
+const barred = Object.keys(touch).filter((e) => { const [a, b] = e.split(" "); return touch[e] >= 6 && [a, b].every((p) => type(p) && type(p) !== "sea") && edges.has(e) && !map.edges.army.some((x) => x.includes(a) && x.includes(b)); });
+console.log("closed to armies only:", barred.join(", ") || "none");
 console.log("touching but not linked (drawn as closed borders):", closed.map((e) => `${e}:${touch[e]}`).join(", ") || "none");
 const boxes = items.flatMap((it) => {
   const l = layout[it.id];
@@ -282,7 +285,7 @@ const shapes = {
   width: W, height: H,
   provinces: Object.fromEntries(Object.keys(map.provinces).map((id) => [id, { path: outline(names.indexOf(id)), ...layout[id], ...leader(id) }])),
   scenery: { land: outline(names.indexOf(".land")), sea: outline(names.indexOf(".sea")) },
-  closed: lines.filter((l) => closed.includes(l.sides.map((r) => names[r]).sort().join(" "))).map((l) => start(l.pts) + text(l.pts)).join(""),
+  closed: lines.filter((l) => [...closed, ...barred].includes(l.sides.map((r) => names[r]).sort().join(" "))).map((l) => start(l.pts) + text(l.pts)).join(""),
   links: apart.map(crossing),
 };
 writeFileSync(new URL("../web/resources/js/map-shapes.json", import.meta.url), JSON.stringify(shapes));

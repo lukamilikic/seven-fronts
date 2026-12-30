@@ -9,7 +9,7 @@
     "IT": { "name": "Italy", "home": ["MIL", "RME", "TRI"], "units": [["army", "MIL"], ["fleet", "RME"], ["army", "TRI"]] },
     "DE": { "name": "Germany", "home": ["HAM", "BER", "VIE"], "units": [["fleet", "HAM"], ["army", "BER"], ["army", "VIE"]] },
     "GB": { "name": "Britain", "home": ["LON", "SCO", "BEN"], "units": [["fleet", "LON"], ["army", "SCO"], ["army", "BEN"]] },
-    "FR": { "name": "France", "home": ["PAR", "AQU", "ALG", "MOR"], "units": [["army", "PAR"], ["fleet", "AQU"], ["fleet", "ALG"], ["fleet", "MOR"]] }
+    "FR": { "name": "France", "home": ["PAR", "AQU", "ALG"], "units": [["army", "PAR"], ["army", "AQU"], ["fleet", "ALG"]] }
   },
   "provinces": {
     "NYC": { "name": "New York", "type": "coast", "center": true },
@@ -118,7 +118,7 @@
       ["POL", "LEN"], ["POL", "MOS"], ["POL", "UKR"], ["LEN", "MUR"], ["LEN", "MOS"], ["MOS", "UKR"], ["MOS", "VOL"], ["MOS", "SIB"],
       ["UKR", "VOL"], ["UKR", "CAU"], ["VOL", "CAU"], ["VOL", "CAS"], ["VOL", "SIB"], ["CAS", "SIB"], ["CAS", "PER"], ["CAS", "WCH"],
       ["CAU", "TUR"], ["CAU", "PER"], ["SIB", "VLA"], ["SIB", "NCH"], ["VLA", "KOR"],
-      ["MOR", "ALG"], ["MOR", "WAF"], ["ALG", "WAF"], ["ALG", "TUN"], ["TUN", "TRI"], ["TRI", "EGY"], ["EGY", "LEV"], ["EGY", "EAF"],
+      ["MOR", "ALG"], ["MOR", "WAF"], ["ALG", "WAF"], ["TUN", "TRI"], ["TRI", "EGY"], ["EGY", "LEV"], ["EGY", "EAF"],
       ["WAF", "EAF"], ["WAF", "SAF"], ["EAF", "SAF"], ["LEV", "TUR"], ["LEV", "ARA"], ["LEV", "PER"], ["TUR", "PER"], ["ARA", "PER"],
       ["PER", "BOM"], ["BOM", "BEN"], ["BEN", "BUR"], ["BUR", "MAL"], ["BUR", "IDC"], ["BUR", "WCH"], ["MAL", "IDC"],
       ["IDC", "SCH"], ["IDC", "WCH"], ["SCH", "WCH"], ["SCH", "ECH"], ["ECH", "WCH"], ["ECH", "NCH"], ["NCH", "WCH"], ["NCH", "MAN"], ["MAN", "KOR"],
@@ -126,7 +126,7 @@
     ],
     "fleet": [
       ["NYC", "CAN"], ["GUL", "CAM"],
-      ["LON", "SCO"], ["PAR", "LOW"], ["PAR", "AQU"], ["AQU", "IBE"], ["PRO", "IBE"], ["LOW", "HAM"], ["HAM", "DEN"], ["HAM", "BER"],
+      ["LON", "SCO"], ["PAR", "LOW"], ["AQU", "IBE"], ["PRO", "IBE"], ["LOW", "HAM"], ["HAM", "DEN"], ["HAM", "BER"],
       ["BER", "POL"], ["DEN", "SWE"], ["SWE", "FIN"], ["FIN", "LEN"], ["LEN", "POL"], ["NOR", "MUR"],
       ["BAL", "TUR"], ["ROM", "TUR"], ["ROM", "UKR"], ["UKR", "CAU"], ["CAU", "TUR"], ["TUR", "LEV"], ["LEV", "EGY"],
       ["MOR", "ALG"], ["MOR", "WAF"], ["ALG", "TUN"], ["TUN", "TRI"], ["TRI", "EGY"], ["EGY", "EAF"], ["WAF", "SAF"], ["EAF", "SAF"],
@@ -134,7 +134,7 @@
       ["NCH", "MAN"], ["MAN", "KOR"], ["KOR", "VLA"], ["TOK", "KYU"],
 
       ["NYC", "NWA"], ["NYC", "CRB"], ["CAN", "NWA"], ["GUL", "CRB"], ["CAM", "CRB"],
-      ["BRA", "CRB"], ["BRA", "MAT"], ["BRA", "SAT"],
+      ["BRA", "CRB"], ["BRA", "NWA"], ["BRA", "MAT"], ["BRA", "SAT"],
       ["LON", "NTH"], ["LON", "CHN"], ["SCO", "NTH"], ["SCO", "NWS"], ["SCO", "NEA"], ["PAR", "CHN"], ["AQU", "CHN"], ["AQU", "NEA"],
       ["IBE", "NEA"], ["IBE", "MAT"], ["IBE", "WME"], ["PRO", "WME"], ["LOW", "CHN"], ["LOW", "NTH"], ["HAM", "NTH"], ["HAM", "BLS"],
       ["DEN", "NTH"], ["DEN", "BLS"], ["BER", "BLS"], ["POL", "BLS"], ["LEN", "BLS"], ["FIN", "BLS"], ["SWE", "BLS"],
@@ -150,7 +150,7 @@
       ["EIN", "SCS"], ["EIN", "JAV"], ["EIN", "SIO"], ["AUS", "JAV"], ["AUS", "SIO"],
 
       ["ARC", "NWS"], ["NWS", "NTH"], ["NWS", "NEA"], ["NWS", "NWA"], ["NTH", "CHN"], ["CHN", "NEA"], ["NEA", "NWA"], ["NEA", "MAT"],
-      ["NWA", "MAT"], ["NWA", "CRB"], ["MAT", "CRB"], ["MAT", "SAT"], ["MAT", "WME"], ["CRB", "SAT"], ["WME", "CME"], ["CME", "EME"],
+      ["NWA", "MAT"], ["NWA", "CRB"], ["MAT", "SAT"], ["MAT", "WME"], ["CRB", "SAT"], ["WME", "CME"], ["CME", "EME"],
       ["SAT", "SIO"], ["RED", "ARB"], ["ARB", "SIO"], ["ARB", "BOB"], ["BOB", "SIO"], ["BOB", "JAV"], ["SIO", "JAV"],
       ["JAV", "SCS"], ["JAV", "PHS"], ["SCS", "ECS"], ["SCS", "PHS"], ["ECS", "SOJ"], ["ECS", "PHS"]
     ]

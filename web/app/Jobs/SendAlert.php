@@ -13,6 +13,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Arr;
 use NotificationChannels\WebPush\WebPushChannel;
+use RuntimeException;
 
 /**
  * One alert for one seat. Everything is decided when it is delivered, not when it is queued:
@@ -66,11 +67,22 @@ class SendAlert implements ShouldQueue
         }
 
         // Email covers having no device, an expired one, and a push service that is down.
-        $reports = rescue(fn () => app(WebPushChannel::class)->send($user, $alert), []);
-        $pushed = collect($reports)->contains(fn ($report) => $report->isSuccess());
-        if (! $pushed && $user->email_alerts && $alert->mayEmail) {
-            $user->notifyNow($alert, ['mail']);
+        $down = false;
+        $reports = collect(rescue(fn () => app(WebPushChannel::class)->send($user, $alert), function () use (&$down) {
+            $down = true;
+
+            return [];
+        }));
+        if ($reports->contains(fn ($report) => $report->isSuccess())) {
+            return;
         }
+        if ($user->email_alerts && $alert->mayEmail) {
+            $user->notifyNow($alert, ['mail']);
+
+            return;
+        }
+        // A device that is gone stays gone. Anything else is worth another try, because nothing else reaches this player.
+        throw_if($down || $reports->contains(fn ($report) => ! $report->isSubscriptionExpired()), new RuntimeException('No push service took the alert.'));
     }
 
     private function message(Seat $seat, array $powers): ?Alert

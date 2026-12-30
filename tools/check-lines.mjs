@@ -14,7 +14,7 @@ const LINES = {
     inside: "KOR SOJ TOK KYU MAN ECS PHS ECH FOR SCS SCH IDC MAL PHI",
   },
   "Northern Europe": {
-    units: "army BAV, army VIE, army BER>VIE, fleet POL, fleet BLS>POL, army LEN>POL, fleet NEA, fleet NWS>NEA, fleet CHN>NEA, army AQU, fleet PAR>AQU",
+    units: "army BAV, army VIE, army BER>VIE, fleet POL, fleet BLS>POL, army LEN>POL, fleet NEA, fleet NWS>NEA, fleet CHN>NEA, army AQU, army PAR>AQU",
     inside: "RHI HAM FIN SWE DEN MUR NOR ARC LOW NTH LON SCO",
   },
   "All of Europe": {

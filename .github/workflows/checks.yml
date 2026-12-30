@@ -131,9 +131,21 @@ jobs:
           headers=$(curl -sfI http://localhost/login)
           grep -qi "content-security-policy: default-src 'self'; script-src 'self';" <<< "$headers"
           grep -q 'ws://localhost' <<< "$headers"
+          grep -qi 'strict-transport-security: max-age=31536000' <<< "$headers"
           answer=$(curl -s -i -N --http1.1 --max-time 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
             -H 'Sec-WebSocket-Key: c2V2ZW4gZnJvbnRzIHRlcw==' 'http://localhost/app/ci-key?protocol=7' --output - || true)
           grep -aq '101 Switching Protocols' <<< "$answer"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: A visitor signs up and plays a turn, and the browser refuses nothing
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          SITE=http://localhost npx playwright test visitor
       - name: Every process keeps running
         run: |
           sleep 20
@@ -143,6 +155,19 @@ jobs:
           test -z "$(docker ps --format '{{.Status}}' | grep -i restarting)"
       - if: failure()
         run: $PROD logs --tail 60
+
+  # Rules can be changed without the compiler of the first resolver: this job looks only at the second one and at the slow reading.
+  second:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          node tools/fuzz-resolver.mjs gen 7000 ${{ github.run_number }} > cases.jsonl
+          node tools/fuzz-resolver.mjs second cases.jsonl > results.jsonl
+          node tools/fuzz-resolver.mjs check cases.jsonl results.jsonl
 
   # The committed resolver has to be the one its checksum names, and has to agree with a second reading of the rules.
   rules:

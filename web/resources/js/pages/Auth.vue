@@ -30,7 +30,7 @@ const isNew = computed(() => props.mode === 'register' || props.mode === 'reset'
 
 const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map(([type, at]) => ({ power, type, at })));
 /** A first turn as it opens: who is in whose way. */
-const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM', 'LOW', 0], ['FR', 'PAR', 'LOW', 0], ['FR', 'MOR', 'WAF', 1], ['GB', 'LON', 'NTH', 1], ['IT', 'MIL', 'BAL', 1], ['FR', 'ALG', 'TUN', 0], ['IT', 'TRI', 'TUN', 0], ['SU', 'LEN', 'FIN', 1]]
+const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM', 'LOW', 0], ['FR', 'PAR', 'LOW', 0], ['FR', 'AQU', 'PRO', 1], ['GB', 'LON', 'NTH', 1], ['IT', 'MIL', 'BAL', 1], ['FR', 'ALG', 'MOR', 1], ['IT', 'RME', 'WME', 1], ['IT', 'TRI', 'TUN', 1], ['SU', 'LEN', 'FIN', 1]]
     .map(([power, at, to, moved]) => ({ order: { power, at, to, action: 'move' }, outcome: moved ? 'moved' : 'bounced' }) as Report)
     .concat({ order: { power: 'DE', at: 'VIE', action: 'support', from: 'BER', to: 'POL' }, outcome: 'supported' } as Report);
 </script>

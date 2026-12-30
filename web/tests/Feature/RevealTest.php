@@ -75,7 +75,7 @@ class RevealTest extends GameTestCase
             $this->expire($game);
         }
         $this->actingAs($this->seat($game, 'DE')->user)->get("/games/{$game->id}/1")->assertInertia(fn (Page $page) => $page->has('years', 2)
-            ->where('years.0.year', null)->where('years.0.centers.FR', 4)->where('years.1.year', 1939));
+            ->where('years.0.year', null)->where('years.0.centers.FR', 3)->where('years.1.year', 1939));
     }
 
     public function test_trying_orders_saves_nothing_and_reveals_nothing(): void

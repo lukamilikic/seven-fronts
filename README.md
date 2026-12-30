@@ -58,10 +58,10 @@ npx playwright install chromium && npm run test:browser   # needs the site runni
 node ../tools/check-map.mjs && node ../tools/check-lines.mjs
 ```
 
-GitHub runs these on every push, and looks for known security holes in the libraries. It also gives the resolver 7,000 random positions, for orders, retreats and builds, and checks each answer twice: against a slower reading of the rules in `tools/fuzz-resolver.mjs`, and against a second resolver in JavaScript, `tools/resolver.mjs`.
+GitHub runs these on every push, and looks for known security holes in the libraries. It also gives the resolver 7,000 random positions, for orders, retreats and builds, and checks each answer twice: against a slower reading of the rules in `tools/fuzz-resolver.mjs`, and against a second resolver in JavaScript, `tools/resolver.mjs`. The second one is checked against the slow reading on its own as well.
 
 - After changing `data/map.json`, run `node tools/draw-map.mjs`. It redraws the map and lists every place where the drawing and the rules disagree.
-- After changing a `.blood` file, run `resolver/build.sh` and commit the new program with its checksum. Without the compiler, open an issue or send the `.blood` change alone: the maintainer builds it. The PHP tests and the fuzz test then show whether it does what you meant.
+- **Changing a rule does not take the Blood compiler.** [resolver/README.md](resolver/README.md#changing-a-rule) says how.
 
 ## Put it on a server
 

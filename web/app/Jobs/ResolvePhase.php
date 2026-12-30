@@ -15,7 +15,7 @@ class ResolvePhase implements ShouldQueue
 
     public function __construct(public int $phaseId)
     {
-        // Ahead of every broadcast and alert: people are waiting for this one.
+        // People are waiting for this one, so saved orders and alerts come after it. Only messages and the news of a turn share its queue.
         $this->onQueue('turns');
     }
 

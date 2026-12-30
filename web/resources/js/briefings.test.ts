@@ -5,12 +5,12 @@ import { briefings } from './briefings.ts';
 
 /** The moves that each opening recommends. `via` is a move that needs a fleet at sea to carry the army. */
 const moves: Record<string, { from: string; to: string; via?: string }[]> = {
-    US: [{ from: 'GUL', to: 'CAM' }, { from: 'NYC', to: 'CRB' }, { from: 'CRB', to: 'MAT' }, { from: 'MAT', to: 'WAF' }],
+    US: [{ from: 'GUL', to: 'CAM' }, { from: 'NYC', to: 'NWA' }, { from: 'NWA', to: 'MAT' }, { from: 'MAT', to: 'WAF' }],
     SU: [{ from: 'MOS', to: 'VOL' }, { from: 'VOL', to: 'CAS' }, { from: 'MOS', to: 'POL' }],
     JP: [{ from: 'MAN', to: 'NCH' }, { from: 'NCH', to: 'ECH' }, { from: 'TOK', to: 'PHS' }, { from: 'KYU', to: 'FOR', via: 'PHS' }],
-    IT: [{ from: 'MIL', to: 'BAL' }, { from: 'TRI', to: 'TUN' }, { from: 'TUN', to: 'ALG' }, { from: 'RME', to: 'WME' }],
+    IT: [{ from: 'MIL', to: 'BAL' }, { from: 'TRI', to: 'TUN' }, { from: 'RME', to: 'WME' }, { from: 'TUN', to: 'MOR', via: 'WME' }],
     GB: [{ from: 'LON', to: 'NTH' }, { from: 'SCO', to: 'DEN', via: 'NTH' }, { from: 'SCO', to: 'LOW', via: 'NTH' }],
-    FR: [{ from: 'PAR', to: 'LOW' }, { from: 'MOR', to: 'WAF' }],
+    FR: [{ from: 'PAR', to: 'LOW' }, { from: 'AQU', to: 'PRO' }, { from: 'ALG', to: 'MOR' }],
 };
 
 test('every opening that a briefing recommends can be played', () => {
@@ -27,15 +27,16 @@ test('every opening that a briefing recommends can be played', () => {
     }
 });
 
-/** Who can walk into a home center in the first year, and through where: enemy, its starting unit, the way, the home center. */
+/** Who can walk into a home center in the first year, and through where: enemy, its starting unit, the way, the home center.
+ * Every home center that falls in more than a tenth of the first years of bot games (docs/map-balance.md) has to be here. */
 const walks: Record<string, [string, string, string, string][]> = {
     US: [['JP', 'TOK', 'PHS', 'PHI']],
     SU: [['DE', 'BER', 'POL', 'LEN'], ['DE', 'HAM', 'BLS', 'LEN'], ['JP', 'MAN', 'KOR', 'VLA'], ['JP', 'TOK', 'SOJ', 'VLA']],
     JP: [['SU', 'VLA', 'KOR', 'MAN']],
-    IT: [['FR', 'ALG', 'WME', 'RME']],
+    IT: [['FR', 'PAR', 'PRO', 'MIL'], ['FR', 'ALG', 'WME', 'RME']],
     DE: [['GB', 'LON', 'NTH', 'HAM']],
-    GB: [['FR', 'AQU', 'CHN', 'LON']],
-    FR: [['GB', 'LON', 'CHN', 'AQU'], ['GB', 'LON', 'CHN', 'PAR']],
+    GB: [['DE', 'HAM', 'NTH', 'LON']],
+    FR: [['GB', 'LON', 'CHN', 'AQU'], ['GB', 'LON', 'CHN', 'PAR'], ['IT', 'RME', 'WME', 'ALG']],
 };
 
 test('every danger that a briefing names is a real one', () => {
@@ -47,6 +48,11 @@ test('every danger that a briefing names is a real one', () => {
             assert.ok(powers[power].home.includes(home));
             for (const name of [powers[enemy].name, provinces[through].name, provinces[home].name]) assert.ok(briefings[power].danger.includes(name), `${power} does not mention ${name}`);
         }
+});
+
+test('the home centers that fall most often are named', () => {
+    for (const [owner, home, enemy] of [['DE', 'HAM', 'GB'], ['SU', 'VLA', 'JP'], ['FR', 'ALG', 'IT'], ['IT', 'MIL', 'FR'], ['JP', 'MAN', 'SU']])
+        assert.ok(walks[owner].some(([who, , , where]) => who === enemy && where === home), `${owner} is not warned about ${home}`);
 });
 
 test('no other opening names a place', () => {

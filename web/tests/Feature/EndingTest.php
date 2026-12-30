@@ -30,8 +30,8 @@ class EndingTest extends GameTestCase
         $this->yearEnds($game, ['year' => 1942]);
         $this->assertSame(GameStatus::Active, $game->refresh()->status);
 
-        $this->yearEnds($game, ['year' => 1943]);
-        $this->assertSame([GameStatus::Won, 'FR'], [$game->refresh()->status, $game->winner]); // it began with four
+        $this->yearEnds($game, ['year' => 1943, 'centers' => ['MOR' => 'FR'] + $this->phase($game)->state['centers']]);
+        $this->assertSame([GameStatus::Won, 'FR'], [$game->refresh()->status, $game->winner]); // one center more than the others
         $final = $game->phases()->latest('number')->first();
         $this->assertSame(['finished', 1943, 'FR'], [$final->state['phase'], $final->state['year'], $final->state['winner']]);
         $this->assertSame(1, $final->number - $game->phases()->whereNotNull('results')->max('number'));

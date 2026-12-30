@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Enums\GameStatus;
 use App\Models\User;
 use App\Services\Deadlines;
+use App\Services\Lobby;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -29,7 +31,7 @@ class PhaseTest extends GameTestCase
         $units = $this->unitsAt($new);
         $this->assertSame('DE', $units['POL']);
         $this->assertArrayNotHasKey('BER', $units);
-        $this->assertCount(22, $units);
+        $this->assertCount(21, $units);
         $this->assertTrue($new->deadline_at->equalTo($old->resolved_at->addHours(48)));
     }
 
@@ -254,5 +256,49 @@ class PhaseTest extends GameTestCase
         $this->phase($game)->update(['deadline_at' => now()]);
         $this->assertTrue($this->games->resolve($this->phase($game)->id));
         $this->assertSame('Tue 10:00', $this->phase($game)->deadline_at->format('D H:i'));
+    }
+
+    public function test_the_weekend_is_the_one_where_the_host_lives(): void
+    {
+        $game = $this->startedGame(['weekends_off' => true, 'time_zone' => 'America/New_York']);
+        $in = function (string $now, int $hours) use ($game) {
+            $this->travelTo($now);
+
+            return app(Deadlines::class)->in($game, $hours)->format('D H:i');
+        };
+        $this->assertSame('Sat 04:00', $in('2027-01-09 02:00', 2)); // still Friday evening there
+        $this->assertSame('Tue 02:00', $in('2027-01-09 02:00', 24));
+        $this->assertSame('Tue 04:00', $in('2027-03-13 03:00', 26)); // the clocks change on that weekend
+
+        $input = ['name' => 'Zones', 'is_public' => false, 'order_hours' => 24, 'adjust_hours' => 12, 'weekends_off' => true, 'time_zone' => 'Asia/Tokyo'];
+        $lobby = app(Lobby::class);
+        $host = User::factory()->create();
+        $this->assertSame('Asia/Tokyo', $lobby->create($host, $input)->refresh()->time_zone);
+        $this->assertSame('Asia/Kolkata', $lobby->create($host, ['time_zone' => 'Asia/Calcutta'] + $input)->refresh()->time_zone); // as Chrome still calls it
+        $this->assertSame('UTC', $lobby->create($host, ['time_zone' => 'Mars/Olympus'] + $input)->refresh()->time_zone);
+        // It would give away something about a host whose name is hidden.
+        $this->assertSame('UTC', $lobby->create($host, ['anonymous' => true] + $input)->refresh()->time_zone);
+    }
+
+    public function test_time_that_is_added_skips_the_weekend_too(): void
+    {
+        $game = $this->startedGame(['weekends_off' => true]);
+        $phase = $this->phase($game);
+        $due = fn () => $phase->refresh()->deadline_at->format('D H:i');
+        $this->travelTo('2027-01-07 10:00');
+        $phase->update(['deadline_at' => '2027-01-07 23:00']); // a Thursday
+        $game->seats->each(fn ($seat) => app(Deadlines::class)->voteTime($seat->user, $phase, true));
+        $this->assertSame('Tue 23:00', $due());
+
+        // Down from Friday evening to early on Monday: three hours of this game's time.
+        $phase->update(['deadline_at' => '2027-01-15 22:30']);
+        $this->travelTo('2027-01-18 01:00');
+        app(Deadlines::class)->giveBack(CarbonImmutable::parse('2027-01-15 22:00'));
+        $this->assertSame(['Mon 01:30', 180], [$due(), $phase->lost_minutes]);
+        // Down only while nothing counted.
+        $phase->update(['deadline_at' => '2027-01-25 08:00']);
+        $this->travelTo('2027-01-24 12:00');
+        app(Deadlines::class)->giveBack(CarbonImmutable::parse('2027-01-23 12:00'));
+        $this->assertSame('Mon 08:00', $due());
     }
 }

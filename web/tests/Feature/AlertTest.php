@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Minishlink\WebPush\VAPID;
+use RuntimeException;
 use Tests\GameTestCase;
 
 class AlertTest extends GameTestCase
@@ -205,6 +206,13 @@ class AlertTest extends GameTestCase
         $this->assertSame(0, $seat->user->pushSubscriptions()->count());
 
         $seat->user->update(['email_alerts' => false]);
+        $this->assertNull($this->deliver('turn', $seat, $id));
+
+        // Without email, only another try can still reach the player.
+        $this->addDevice($seat->user)->assertSessionHasNoErrors();
+        $status = 503;
+        $this->assertThrows(fn () => $this->deliver('turn', $seat, $id), RuntimeException::class);
+        $status = 410; // but not on a device that is gone
         $this->assertNull($this->deliver('turn', $seat, $id));
     }
 

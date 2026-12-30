@@ -1,11 +1,11 @@
 // Keeping the player's orders safe: a draft saves itself, survives a closed tab, and is never replaced behind the player's back.
-import { computed, nextTick, ref, watch, type Ref } from 'vue';
-import { isComplete, provinces, type Order, type State } from './board.ts';
+import { computed, nextTick, onScopeDispose, ref, watch, type Ref } from 'vue';
+import { describe, isComplete, provinces, type Order, type State } from './board.ts';
 
 export interface Mine { power: string; decides: boolean; orders: Order[] | null; ready: boolean; version: string }
 export interface Turn { id: number; open: boolean; waiting: number; state: State }
 /** `saved` gets what the server has now, or null if the page has moved on. */
-export interface Answer { saved: (now: Mine | null) => void; refused: (why: string) => void; offline: () => void; done: () => void }
+export interface Answer { saved: (now: Mine | null) => void; refused: (why: string) => void; offline: (busy?: boolean) => void; done: () => void }
 /** What the page brings along. `send` puts the orders on the server, quietly for a draft that saves itself. */
 export interface Desk {
     turn: () => Turn | null;
@@ -20,6 +20,8 @@ export interface Desk {
 }
 
 const PAUSE = 900;
+/** After a failure that was not about the orders. */
+const AGAIN = 15_000;
 
 /** The server gives the same orders back with their parts in another sequence. */
 const plain = (orders: Order[]) => JSON.stringify(orders.map((o) => Object.entries(o).filter(([, v]) => v != null && v !== false).sort(([a], [b]) => a.localeCompare(b))).sort());
@@ -97,6 +99,8 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
     }
 
     let timer: ReturnType<typeof setTimeout>;
+    let gone = false;
+    onScopeDispose(() => { gone = true; }, true);
     /** Pressed while a draft was still on its way. */
     let sealNext = false;
     /** The server said no to exactly these, so only a change is worth another try. */
@@ -114,13 +118,14 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         const sent = finished();
         if (sent === refusedAs || empty(sent)) return;
         saving.value = true;
-        lost.value = '';
+        let again = false;
         send(turn()!.id, { orders: JSON.parse(sent), ready: false, over: base.value }, true, {
-            saved: (now) => { if (!arrived(sent, false, now)) return; savedAs.value = untouched = agreed = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); },
+            saved: (now) => { if (!arrived(sent, false, now)) return; lost.value = ''; savedAs.value = untouched = agreed = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); },
             refused: (why) => { refusedAs = sent; lost.value = why; },
-            offline: () => { lost.value = 'Not saved. Check your connection.'; },
+            offline: (busy) => { again = true; lost.value = busy ? 'Not saved. The server is busy, trying again soon.' : 'Not saved. Check your connection.'; },
             done: () => {
                 saving.value = false;
+                if (again && !gone) timer = setTimeout(autosave, AGAIN);
                 // Only after the page has the version that this save became.
                 void nextTick(() => { if (sealNext) { sealNext = false; save(true); } else if (!lost.value) later(); });
             },
@@ -147,7 +152,7 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         send(turn()!.id, { orders: JSON.parse(sent), ready, over: base.value }, false, {
             saved: (now) => { if (!arrived(sent, ready, now)) return; savedAs.value = untouched = agreed = sent; saved(ready); },
             refused: () => {}, // the page shows the reason
-            offline: () => { lost.value = `${ready ? 'Not sealed' : 'Not saved'}. Check your connection and try again.`; },
+            offline: (busy) => { lost.value = `${ready ? 'Not sealed' : 'Not saved'}. ${busy ? 'The server is busy. Try again in a moment.' : 'Check your connection and try again.'}`; },
             done: () => { busy.value = false; },
         });
     }
@@ -161,7 +166,11 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         const open = orders.value.filter((o) => !isComplete(o));
         // The reason is on the page already, right above.
         if (open.length && lost.value) return '';
-        if (open.length && savedAs.value && finished() === savedAs.value) return `Saved, except ${open.length > 1 ? `${open.length} units` : provinces[open[0].at].name}`;
+        if (open.length && savedAs.value && finished() === savedAs.value) {
+            if (open.length > 1) return `Saved, except ${open.length} units. What they had before still counts.`;
+            const before = (JSON.parse(savedAs.value) as Order[]).find((o) => o.at === open[0].at);
+            return `Saved. Until you finish it, ${provinces[open[0].at].name} counts as: ${before ? describe(before) : turn()!.state.phase === 'retreats' ? 'disband' : 'hold'}.`;
+        }
         return dirty.value ? 'Not saved yet' : savedAt.value ? `Draft saved, ${savedAt.value}` : 'Draft saved';
     });
 

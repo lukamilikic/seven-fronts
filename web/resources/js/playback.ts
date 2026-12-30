@@ -9,12 +9,12 @@ export const at = ([x, y]: number[]) => `translate(${x}px, ${y}px)`;
 
 export interface Board { units: Unit[]; dislodged?: Unit[]; orders?: Order[]; results?: Report[] | null; after?: After | null; still?: boolean }
 /** What the map does when a turn starts to play, when it is over, and when the results are gone again. */
-export interface Stage { starts: () => void; over: () => void; cleared: () => void }
+export interface Stage { grown: () => number; starts: () => void; over: () => void; cleared: () => void }
 export interface Shown { key: string; at: string; power: string; type: Unit['type']; where: number[]; out?: boolean; gone?: boolean; fresh?: boolean; ghost?: boolean; push?: string }
 
-export function usePlayback(props: Board, { starts, over, cleared }: Stage) {
+export function usePlayback(props: Board, { grown, starts, over, cleared }: Stage) {
     /** 0 the board before, 1 everyone's orders open, 2 the pieces move, 3 the provinces change hands. */
-    const stage = ref(3);
+    const stage = ref(props.results && props.after && !props.still ? 0 : 3);
     const playing = computed(() => stage.value < 3);
     let timers: number[] = [];
     const stop = () => { timers.forEach(clearTimeout); timers = []; };
@@ -40,13 +40,19 @@ export function usePlayback(props: Board, { starts, over, cleared }: Stage) {
     onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
 
     const told = computed(() => !!(props.results && props.after));
-    /** A beaten unit waits on the side of its province that is most free. Over another land it would look as if it stood there. */
+    /**
+     * A beaten unit waits beside the piece that beat it, clear of it and of everything else, with a line to the province it lost.
+     * Over another land it would look as if it stood there, and over a sea a little.
+     */
     const beside = (id: string) => {
-        const others = [...props.units.filter((u) => u.at !== id), ...(props.after?.units ?? []).filter((u) => u.at !== id)].map((u) => spot(u.at)).concat(lands.flatMap((a) => (a.center ? [a.center] : [])));
-        const room = ([x, y]: number[]) => Math.min(30, ...others.map(([a, b]) => Math.hypot((a - x) * 0.7, b - y)));
-        const abroad = ([x, y]: number[]) => [-12, 0, 12].filter((d) => lands.some((a) => a.id !== id && within(a.id, [x + d, y]))).length;
-        const worth = (p: number[]) => room(p) - abroad(p) * 7;
-        return [[25, -13], [-25, -13], [28, 12], [-28, 12], [0, -24]].map(([x, y]) => [spot(id)[0] + x, spot(id)[1] + y]).reduce((best, p) => (worth(p) > worth(best) + 2 ? p : best));
+        const g = grown();
+        const all = [...props.units, ...(props.after?.units ?? [])].filter((u) => u.at !== id).map((u) => spot(u.at)).concat(lands.flatMap((a) => (a.center ? [a.center] : [])));
+        const [x, y] = spot(id);
+        const room = (p: number[]) => Math.min(1.3, ...all.map(([a, b]) => Math.max(Math.abs(a - p[0]) / (35 * g), Math.abs(b - p[1]) / (22 * g))));
+        const abroad = (p: number[]) => [-12, 0, 12].reduce((sum, d) => sum + (lands.some((a) => a.id !== id && within(a.id, [p[0] + d, p[1]])) ? 0.12 : within(id, [p[0] + d, p[1]]) ? 0 : 0.05), 0);
+        const worth = (p: number[]) => room(p) - abroad(p);
+        return [[30, -21], [-30, -21], [37, -6], [-37, -6], [30, 23], [-30, 23], [0, -25], [0, 26], [44, -20], [-44, -20], [44, 20], [-44, 20]]
+            .map(([dx, dy]) => [x + dx * g, y + dy * g]).filter(([px, py]) => px > 30 && px < 1570 && py > 25).reduce((best, p) => (worth(p) > worth(best) + 0.04 ? p : best));
     };
     /** Every piece keeps its key for as long as the turn plays, so the browser slides it from one place to the next. */
     const pieces = computed<Shown[]>(() => {

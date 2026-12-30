@@ -6,9 +6,11 @@ import Emblem from '../Emblem.vue';
 import TopBar from '../TopBar.vue';
 interface Row { name: string; rating: number; games: number }
 const props = defineProps<{ players: Row[]; press: string | null; season: { id: string; from: string; until: string; over: boolean } | null; seasons: string[]; powers: { power: string; games: number; first: number; shared: number; out: number; centers: number }[] }>();
-/** Added up from zero, and not the rating itself. */
+/** What was gained, and not the rating itself: on average for one kind of game, and added up for a season. */
 const gains = computed(() => !!props.season || !!props.press);
-const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'));
+const signed = (n: number) => { const text = props.press ? n.toFixed(1) : `${n}`; return n > 0 ? `+${text}` : text.replace('-', '−'); };
+const ENOUGH = 3;
+const placed = (p: Row) => !props.press || p.games >= ENOUGH;
 const day = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const months = ['Jan. to March', 'April to June', 'July to Sept.', 'Oct. to Dec.'];
 const title = (id: string) => `${months[Number(id[5]) - 1]} ${id.slice(0, 4)}`;
@@ -25,14 +27,14 @@ const page = usePage<{ user: { name: string } }>();
         <section class="pad">
             <div class="which"><label>Show <select :value="season?.id ?? ''" @change="pick(($event.target as HTMLSelectElement).value, press ?? '')"><option value="">All time</option><option v-for="s in seasons" :key="s" :value="s">Season: {{ title(s) }}</option></select></label>
                 <label>Games <select :value="press ?? ''" @change="pick(season?.id ?? '', ($event.target as HTMLSelectElement).value)"><option value="">of every kind</option><option v-for="(text, kind) in kinds" :key="kind" :value="kind">{{ text }}</option></select></label></div>
-            <p v-if="season" class="note">What ratings gained and lost{{ press ? ` in games ${kinds[press as keyof typeof kinds]}` : '' }}, from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. Everyone starts a season from zero. {{ season.over ? 'This one is over.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
-            <p v-else-if="press" class="note">What ratings gained and lost in games {{ kinds[press as keyof typeof kinds] }}, over all time. Everyone starts from zero. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <p v-if="season" class="note">What ratings gained and lost{{ press ? ` per game ${kinds[press as keyof typeof kinds]}` : '' }}, from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. {{ press ? 'A place takes three such games.' : 'Everyone starts a season from zero.' }} {{ season.over ? 'This one is over.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <p v-else-if="press" class="note">What ratings gained and lost on average in a game {{ kinds[press as keyof typeof kinds] }}. A place takes three such games. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
             <p v-else class="note">Everyone starts at 1000. Public games with at least four people are rated: among equals, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14. When the last year or a stalemate ends a game, the point is shared by centers. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
             <table v-if="players.length">
-                <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">{{ gains ? 'Gained' : 'Rating' }}</th></tr></thead>
+                <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">{{ press ? 'Per game' : gains ? 'Gained' : 'Rating' }}</th></tr></thead>
                 <tbody>
                     <tr v-for="p in players" :key="p.name" :class="{ you: p.name === page.props.user.name }">
-                        <td class="n">{{ players.findIndex((q) => q.rating === p.rating) + 1 }}</td><td><Link :href="`/players/${encodeURIComponent(p.name)}`">{{ p.name }}</Link></td><td class="n">{{ p.games }}</td><td class="n"><b>{{ gains ? signed(p.rating) : p.rating }}</b></td>
+                        <td class="n">{{ placed(p) ? players.findIndex((q) => q.rating === p.rating) + 1 : '' }}</td><td><Link :href="`/players/${encodeURIComponent(p.name)}`">{{ p.name }}</Link></td><td class="n">{{ p.games }}</td><td class="n"><b>{{ gains ? signed(p.rating) : p.rating }}</b></td>
                     </tr>
                 </tbody>
             </table>

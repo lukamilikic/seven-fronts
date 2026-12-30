@@ -9,3 +9,6 @@ export function left(iso: string, now: number): string | null {
     const [d, h, m] = [Math.floor(minutes / 1440), Math.floor(minutes / 60) % 24, minutes % 60];
     return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`;
 }
+
+/** A time zone in words: "Europe/Podgorica" is "Podgorica time". */
+export const zone = (id: string) => (id === 'UTC' || id.startsWith('Etc/') ? id.replace('Etc/', '') : `${id.split('/').at(-1)!.replaceAll('_', ' ')} time`);

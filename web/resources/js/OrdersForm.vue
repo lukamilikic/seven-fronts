@@ -4,7 +4,7 @@ import { actionsFor, builds, carriers, couldHelp, helps, isComplete, optionsFor,
 import Piece from './Piece.vue';
 import Seal from './Seal.vue';
 
-const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean; sendable?: boolean; torn?: boolean; held?: string[] }>();
+const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean; sendable?: string; torn?: boolean; held?: string[] }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
 const emit = defineEmits<{ save: [ready: boolean]; wait: []; send: []; find: [at: string]; hold: [at: string, on: boolean] }>();
@@ -202,7 +202,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
 
         <div v-if="power === '*'" class="foot">
             <p v-if="missing.length" class="error">Finish the order for {{ missing.map((o) => name(o.at)).join(', ') }}.</p>
-            <div class="buttons"><button class="main" :disabled="busy || !!missing.length || !listed.length">See what would happen</button><button v-if="sendable" type="button" @click="emit('send')">Send plan</button></div>
+            <div class="buttons"><button class="main" :disabled="busy || !!missing.length || !listed.length">See what would happen</button><button v-if="sendable" type="button" @click="emit('send')">{{ sendable }}</button></div>
         </div>
         <div v-else class="foot">
             <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -252,7 +252,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ask { padding: 0 var(--gutter) 0.4rem; }
 .tick input { flex: none; }
 .foot { position: sticky; bottom: 0; display: grid; gap: 0.6rem; padding: 0.85rem var(--gutter); background: var(--paper); }
-.buttons { display: flex; align-items: center; gap: 0.9rem; }
+.buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 0.9rem; }
 .kept { min-width: 0; }
 .buttons button { white-space: nowrap; }
 .unit { scroll-margin-block: 3.6rem 8.5rem; }

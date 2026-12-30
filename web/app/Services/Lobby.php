@@ -34,7 +34,10 @@ class Lobby
             'grace' => ['sometimes', 'boolean'],
             'reveal' => ['sometimes', 'boolean'],
             'weekends_off' => ['sometimes', 'boolean'],
+            'time_zone' => ['sometimes', 'nullable', 'string'], // sent by the browser, not chosen
         ])->validate();
+        // Where the host lives would be a hint at who they are.
+        $data['time_zone'] = ($data['weekends_off'] ?? false) && ! ($data['anonymous'] ?? false) ? User::zone($data['time_zone'] ?? null) : 'UTC';
         $this->require(! $data['is_public'] || $host->hasVerifiedEmail(), 'Confirm your email address before you start a public game.');
 
         return $this->open($host, $data);
@@ -100,7 +103,7 @@ class Lobby
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
                 + ['last_year' => $game->last_year_drawn ? 'drawn' : $game->last_year]
-                + $game->only('order_hours', 'adjust_hours', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal', 'weekends_off'));
+                + $game->only('order_hours', 'adjust_hours', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal', 'weekends_off', 'time_zone'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 

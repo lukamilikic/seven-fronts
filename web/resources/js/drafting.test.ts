@@ -30,7 +30,7 @@ test('picking a unit and then a lit province moves it, and a slip keeps the unit
 });
 
 test('a support takes over the move that the helped unit already has', () => {
-    const d = pad({ state: state('orders', units('FR army PAR, FR fleet AQU, FR army LOW')) });
+    const d = pad({ state: state('orders', units('FR army PAR, FR army AQU, FR army LOW')) });
     d.pick('PAR');
     d.pick('AQU');
     assert.equal(d.orders.value[0].to, 'AQU');
@@ -45,7 +45,7 @@ test('a support takes over the move that the helped unit already has', () => {
 });
 
 test('builds go from nothing to an army, a fleet and nothing, and never beyond what is owed', () => {
-    const centers = { PAR: 'FR', AQU: 'FR', MOR: 'FR' };
+    const centers = { PAR: 'FR', AQU: 'FR', ALG: 'FR' };
     const d = pad({ state: state('builds', units('FR army LOW, FR army HAM'), { centers, season: 'autumn' }) });
     d.pick('AQU');
     assert.deepEqual(d.orders.value, [{ at: 'AQU', action: 'build', unit: 'army' }]);

@@ -2,7 +2,7 @@
 export interface Seat { id: number; power: string | null; player: string | null; computer: boolean; mine: boolean; open: boolean; alive: boolean; rating: number | null; ratingChange: number | null }
 export interface Game {
     id: number; name: string; status: 'lobby' | 'active' | 'won' | 'drawn' | 'ended'; orderHours: number; adjustHours: number; winner: string | null; sharers: string[] | null; anonymous: boolean; reliable: boolean; grace: boolean; reveal: boolean; rated: boolean; press: 'all' | 'public' | 'none'; inviteUrl: string | null;
-    weekendsOff: boolean; lastYear: number | 'drawn' | null; computers: boolean; practice: boolean; isHost: boolean; rematch: { id: number; status: string; seats_count: number } | null;
+    weekendsOff: boolean; timeZone: string; lastYear: number | 'drawn' | null; computers: boolean; practice: boolean; isHost: boolean; rematch: { id: number; status: string; seats_count: number } | null;
 }
 
 /** What this board would do to the player's rating (14.4): if the rules ended the game on it, with a draw that everyone voted for, and with 18 centers. */

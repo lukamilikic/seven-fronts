@@ -47,7 +47,7 @@ class DemoTest extends GameTestCase
         $props = $this->get('/demo/year')->inertiaProps();
         $this->assertTrue($props['ended']);
         $this->assertContains('PAR', array_column($props['state']['units'], 'at'));
-        $this->assertCount(5, array_keys(array_column($props['state']['units'], 'power'), 'FR', true));
+        $this->assertCount(4, array_keys(array_column($props['state']['units'], 'power'), 'FR', true));
     }
 
     public function test_computer_players_only_give_orders_that_are_possible(): void

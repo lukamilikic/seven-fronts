@@ -4,19 +4,19 @@ import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch 
 import { powers, startingCenters } from '../board.ts';
 import Dial from '../Dial.vue';
 import Emblem from '../Emblem.vue';
-import { left } from '../time.ts';
+import { left, zone } from '../time.ts';
 import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 
 interface Row {
-    id: number; name: string; status: string; players: number; computers: number; orderHours: number; adjustHours: number; terms: { press: string; reliable: boolean; grace: boolean; reveal: boolean; weekends_off: boolean; last_year: number | 'drawn' | null; anonymous: boolean; computers: boolean }; turn: string | null; deadline: string | null; hours: number; unread: number;
+    id: number; name: string; status: string; players: number; computers: number; orderHours: number; adjustHours: number; terms: { press: string; reliable: boolean; grace: boolean; reveal: boolean; weekends_off: boolean; time_zone: string; last_year: number | 'drawn' | null; anonymous: boolean; computers: boolean }; turn: string | null; deadline: string | null; hours: number; unread: number;
     centers: Record<string, string> | null; mine: { power: string; decides: boolean; sealed: boolean; waiting: number } | null;
 }
 interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 'drawn' as number | 'drawn' | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, weekends_off: false, press: 'all' });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 'drawn' as number | 'drawn' | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, weekends_off: false, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, press: 'all' });
 /** What the closed part of the form has set. */
 const chosen = computed(() => [`${form.adjust_hours} hours for retreats and builds`, ...choices(form)].join(', '));
 const starting = ref(false);
@@ -38,7 +38,7 @@ const dueFirst = (rows: Row[]) => [...rows].sort((a, b) => due(b) - due(a));
 const others = (n: number) => (n === 1 ? '1 other' : `${n} others`);
 type Terms = Row['terms'];
 /** What the host chose besides the deadlines, where it is worth a word. */
-const choices = (t: Terms) => [t.last_year ? `ends ${t.last_year === 'drawn' ? 'at a secret time between 1945 and 1950' : `after ${t.last_year}`}` : 'no fixed end', t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.weekends_off && 'rests on weekends', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean);
+const choices = (t: Terms) => [t.last_year ? `ends ${t.last_year === 'drawn' ? 'at a secret time between 1945 and 1950' : `after ${t.last_year}`}` : 'no fixed end', t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.weekends_off && `rests on weekends (${zone(t.anonymous ? 'UTC' : t.time_zone)})`, t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean);
 const terms = ({ terms: t, orderHours, adjustHours }: Row) => {
     const length = weeks(t.last_year ?? 1950, orderHours, adjustHours, t);
     return [`${orderHours} hours for orders`, t.last_year ? `${length} weeks at most` : `about ${length} weeks if it takes until 1950`, ...choices(t)].join(', ');
@@ -97,17 +97,16 @@ const status = (g: Row) => {
                     <label>Messages
                         <select v-model="form.press"><option value="all">Private and public</option><option value="public">Public only</option><option value="none">None during the game</option></select>
                     </label>
-                    <label class="tick"><input v-model="form.weekends_off" type="checkbox" />Rest on weekends: Saturdays and Sundays, in UTC, do not count toward any deadline</label>
+                    <label class="tick"><input v-model="form.weekends_off" type="checkbox" />Rest on weekends: Saturdays and Sundays do not count toward any deadline. They begin and end at midnight in {{ form.anonymous ? 'UTC, because names are hidden' : zone(form.time_zone) }}</label>
                     <label class="tick"><input v-model="form.grace" type="checkbox" />Wait one more day, once for each player, when someone has saved nothing at the deadline</label>
                     <label class="tick"><input v-model="form.reveal" type="checkbox" />Open all private messages and intercepts to everyone when the game is over</label>
                     <label class="tick"><input v-model="form.anonymous" type="checkbox" />Hide names until the game is over, so players know each other only by their powers</label>
                     <label class="tick"><input v-model="form.reliable" type="checkbox" />Only players who rarely miss a turn or give up. New players can join</label>
+                    <p class="note">The {{ form.last_year ? 'longest time' : 'number of weeks' }} is with every deadline used up. Players who seal early make it shorter, and it gets longer only if everyone agrees.{{ form.last_year === 'drawn' ? ' From 1945 on, every autumn may be the last, so nobody can count on one more turn.' : '' }}{{ form.is_public ? ' A public game needs at least four people to count for the rating, and only 18 centers bring a full win.' : ' Private games do not count for the rating.' }} If a player stops sending orders, their seat opens, and the first person to take it gets it. {{ form.is_public ? 'The game does not wait for an open seat.' : 'The game still waits for an open seat until each deadline.' }}</p>
                 </div>
             </details>
-            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours, form) }} weeks</b>, if every deadline is used up, and longer only if everyone agrees on more time. Players who seal early make it shorter. If nobody has 18 centers by then, whoever has the most comes first, and that is how most games are likely to end.{{ form.last_year === 'drawn' ? ' From 1945 on, every autumn may be the last, so nobody can count on one more turn.' : '' }}</template>
-                <template v-else><b>No fixed end.</b> If it takes until 1946, that is up to {{ weeks(1946, form.order_hours, form.adjust_hours, form) }} weeks, and until 1950 up to {{ weeks(1950, form.order_hours, form.adjust_hours, form) }}.</template></p>
-            <p class="note">It begins when seven players have joined. Powers are dealt at random.{{ form.is_public ? ' Public games with at least four people count for the rating, and only 18 centers bring a full win.' : ' Private games do not count for the rating.' }}</p>
-            <p class="note">If a player stops sending orders, their seat opens, and the first person to take it gets it. {{ form.is_public ? 'The game does not wait for an open seat.' : 'The game still waits for an open seat until each deadline.' }}</p>
+            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours, form) }} weeks.</b> If nobody has 18 centers by then, whoever has the most comes first, and that is how most games are likely to end.</template><template v-else><b>No fixed end.</b> If it takes until 1950, that is up to {{ weeks(1950, form.order_hours, form.adjust_hours, form) }} weeks.</template>
+                It begins when seven players have joined.{{ form.is_public ? ' Public games count for the rating.' : '' }}</p>
             <div class="buttons">
                 <button class="main" :disabled="form.processing">Start game</button>
                 <button type="button" @click="starting = false">Cancel</button>
@@ -192,8 +191,9 @@ li:hover h3 a { text-decoration: underline; }
 form { --focus: #1c6ea4; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.4rem; margin-top: 1.2rem; padding: 1.7rem 1.6rem 1.5rem; color: var(--ink); }
 form > :is(h2, .name, p, details, .buttons) { grid-column: 1 / -1; margin: 0; }
 summary { padding: 0.3rem 0; font-weight: 600; cursor: pointer; }
-.options .note { display: block; font-weight: 400; }
-.options[open] .note { display: none; }
+summary .note { display: block; font-weight: 400; }
+.options[open] summary .note { display: none; }
+.options p { grid-column: 1 / -1; margin: 0; }
 .options > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.4rem; padding-top: 0.6rem; }
 .options .tick { grid-column: 1 / -1; }
 fieldset { border: 0; padding: 0; }
