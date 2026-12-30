@@ -57,7 +57,7 @@ header > nav > :is(a, button.link) { padding: 0.35rem 0; }
 nav a:not(:hover), button.link:not(:hover) { text-decoration: none; }
 button.link:hover:not(:disabled) { background: none; }
 .narrow { display: none; }
-@media (max-width: 40rem) {
+@media (max-width: 40rem), (max-width: 60rem) and (max-height: 30rem) {
     header { padding: 0 1.4rem; }
     header .wide { display: none; }
     .home { margin-right: auto; }

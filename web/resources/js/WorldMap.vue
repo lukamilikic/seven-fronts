@@ -52,7 +52,7 @@ const degrees = [
 ].join('');
 
 // ---- playing a turn ----
-const { stage, playing, told, pieces, play, finish } = usePlayback(props, {
+const { stage, playing, told, pieces, beside, play, finish } = usePlayback(props, {
     starts: () => { keyOpen.value = false; if (props.frame?.length && document.visibilityState === 'visible') void show(props.frame, false); },
     over: () => emit('settled'),
     cleared: () => { if (framed) { framed = false; void overview(); } },
@@ -110,8 +110,10 @@ const kindAt = (id: string) => [...(props.units ?? []), ...(props.dislodged ?? [
 const lines = computed(() => {
     if (props.results && stage.value === 0) return [];
     const list = props.results ? props.results.map((r) => ({ ...r.order, bad: failed(r) })) : (props.orders ?? []).map((o) => ({ ...o, bad: false }));
-    return arrows(list, !!props.results, kindAt, occupied.value);
+    return arrows(list, !!props.results, kindAt, occupied.value, beside);
 });
+/** Moves are drawn over support and convoys. */
+const ordered = computed(() => [false, true].flatMap((moves) => lines.value.filter((l) => l.kind.startsWith('move') === moves)));
 /** Markers that an arrow runs over step back while it is there. */
 const crossed = computed(() => new Set(lands.filter((a) => a.center && lines.value.some((l) => along(l).some(([x, y]) => Math.hypot(x - a.center![0], y - a.center![1]) < 10))).map((a) => a.id)));
 // ---- names ----
@@ -122,7 +124,7 @@ const plain = computed(() => !props.still && !props.labels && !posing.value && s
 /** From that far, names keep their size on the screen as well, and only the wide seas have room for one. */
 const letters = computed(() => (plain.value ? 10.5 / scale.value : 11 * Math.max(1, Math.min(2.1, 1 / scale.value))));
 const written = computed(() => (props.still || scale.value < 0.15 ? [] : letter({
-    lines: lines.value, taken: occupied.value, stands: stands.value, labels: props.labels, scale: scale.value, size: letters.value, grow: grown.value, plain: plain.value,
+    lines: lines.value, taken: occupied.value, stands: stands.value, beaten: pieces.value.filter((p) => p.out).map((p) => p.where), labels: props.labels, scale: scale.value, size: letters.value, grow: grown.value, plain: plain.value,
 })));
 
 // ---- looking around ----
@@ -378,16 +380,13 @@ const click = (id: string) => {
                             </template>
                         </g>
                     </g>
-                    <g v-for="(l, i) in lines.filter((x) => !x.kind.startsWith('move'))" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
+                    <g v-for="(l, i) in ordered" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
-                    <text v-for="n in written" :key="n.id" :class="['name', n.type, { crossed: n.crossed }]" :x="n.x" :y="n.y" :style="{ fontSize: `${n.type === 'sea' ? letters * 1.045 : letters}px` }" @click="click(n.id)" @mouseenter="tell(n.id)">
+                    <!-- Names step aside for the arrows. Where one cannot, it stays readable on top. -->
+                    <text v-for="n in written" :key="n.id" :class="['name', n.type]" :x="n.x" :y="n.y" :style="{ fontSize: `${n.type === 'sea' ? letters * 1.045 : letters}px` }" @click="click(n.id)" @mouseenter="tell(n.id)">
                         <tspan v-for="(l, i) in n.lines" :key="i" :x="n.x" :dy="i ? letters * 1.045 : 0">{{ l }}</tspan>
                     </text>
-                    <!-- Over the names, because where a move goes matters more. Support and convoys stay under them. -->
-                    <g v-for="(l, i) in lines.filter((x) => x.kind.startsWith('move'))" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
-                        <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
-                    </g>
                     <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /><circle v-if="l.power" class="tail" :cx="l.from[0]" :cy="l.from[1]" r="3.6" :fill="`var(--${l.power})`" /></g>
                     <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(place(p)), '--push': p.push }">
                         <rect v-if="!still" class="hit" x="-18" y="-15" width="36" height="30" @click="click(p.at)" @mouseenter="tell(p.at)" />
@@ -461,8 +460,6 @@ const click = (id: string) => {
 .ring.under { stroke: var(--ink); stroke-width: 4.4; stroke-dasharray: none; }
 .ring.chosen { stroke-width: 3; stroke-dasharray: none; }
 .name { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(240 243 230 / 0.8); stroke-width: 2.6px; stroke-linejoin: round; }
-.name { transition: opacity 0.3s; }
-.name.crossed { opacity: 0.55; }
 .name.sea { font: italic 500 11.5px var(--display); fill: #bdd8da; stroke: var(--sea); }
 .tag circle { fill: var(--ink); stroke: #eef1e4; stroke-width: 1.4; }
 .tag rect { fill: var(--owner); stroke: #fff; stroke-width: 1.1; }
@@ -539,12 +536,18 @@ kbd { display: inline-grid; place-items: center; min-width: 1.3em; margin-left: 
 .skip:hover:not(:disabled) { background: rgb(16 40 50); }
 /* A phone has little map to spare: pinching zooms, and the rest waits until only the map is shown. */
 @media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) { .dock.beside { display: none; } }
+/* Where both do not fit side by side, what a unit does goes above the buttons for looking around. */
+@media (max-width: 86rem), (max-height: 30rem) { .dock, .dock.beside { bottom: 4.6rem; } }
+@media (max-height: 30rem) {
+    .dock.beside { left: 1rem; translate: none; }
+    kbd { display: none; }
+    .acts:not(.sum) button { padding-inline: 0.68rem; }
+}
 @media (max-width: 40rem) {
     .map:not(.big) .more { display: none; }
     .acts:not(.sum) button { padding-inline: 0.68rem; }
     .info { bottom: 1rem; left: 4.6rem; max-width: calc(100% - 5.6rem); }
     .big .info { bottom: 4.4rem; left: 1rem; }
-    .dock { bottom: 4.6rem; }
     .map:not(.big) .skip.phone { display: none; }
     .skip { left: auto; right: 1rem; top: auto; bottom: 1rem; translate: none; }
 }

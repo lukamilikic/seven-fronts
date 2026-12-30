@@ -5,5 +5,10 @@ export interface Game {
     lastYear: number | 'drawn' | null; computers: boolean; practice: boolean; isHost: boolean; rematch: { id: number; status: string; seats_count: number } | null;
 }
 
-/** When a game with a last year ends, in words (11.3). */
-export const endsAfter = ({ lastYear }: Game) => (lastYear === 'drawn' ? '1945, 1946 or 1947 (drawn at random, and kept secret)' : String(lastYear));
+/** What this board would do to the player's rating (14.4). */
+export interface Outlook { last: number | null; draw: number; win: number }
+
+/** How a game with a last year ends, in words (11.3). */
+export const lastYearRule = ({ lastYear }: Game) => (!lastYear ? '' : lastYear === 'drawn'
+    ? 'From 1945 on, every autumn has a one in three chance to be the last, and 1950 is the last at the latest. Then whoever has the most centers comes first.'
+    : `The game ends after ${lastYear} at the latest, and then whoever has the most centers comes first.`);

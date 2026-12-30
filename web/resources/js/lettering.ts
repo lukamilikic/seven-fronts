@@ -3,7 +3,7 @@ import { along, areas, lands, spot, within, type arrows } from './arrows.ts';
 import { provinces, startingCenters } from './board.ts';
 import shapes from './map-shapes.json';
 
-export interface Name { id: string; type: string; lines: string[]; x: number; y: number; crossed: boolean }
+export interface Name { id: string; type: string; lines: string[]; x: number; y: number }
 type Box = [number, number, number, number];
 const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
 export interface Sheet {
@@ -11,6 +11,8 @@ export interface Sheet {
     /** Where units stand, and where their pieces are drawn if not in the usual place. */
     taken: Set<string>;
     stands: Record<string, number[]>;
+    /** Beaten units, beside the province they lost. */
+    beaten: number[][];
     /** Only these are named, as in a small scene. */
     labels?: string[];
     /** Screen pixels per map unit, the size of a letter, and how much pieces have grown. */
@@ -24,22 +26,26 @@ export interface Sheet {
 export const RIM = 11;
 
 /** Every name where the arrows leave room for it. Zoomed out, the important ones come first and the rest are left out. */
-export function letter({ lines, taken, stands, labels, scale, size, grow, plain }: Sheet): Name[] {
+export function letter({ lines, taken, stands, beaten, labels, scale, size, grow, plain }: Sheet): Name[] {
     // In a small scene support matters as much as moves, and there is room to keep clear of it.
     const paths = lines.filter((l) => labels || l.kind.startsWith('move')).map(along);
     const around = (x: number, y: number, half: number, rows: number): Box => [x - half, y - size * 0.85, x + half, y + size * 1.05 * (rows - 1) + size * 0.25];
     const hit = ([l, t, r, b]: Box) => paths.some((path) => path.some(([x, y]) => x > l - 4 && x < r + 4 && y > t - 4 && y < b + 4));
     const [wide, high] = plain ? [9 * (0.75 / scale), 9 * (0.75 / scale)] : [17 * grow, 10 * grow];
-    const pieces = [...taken].map((id): Box => { const [x, y] = stands[id] ?? spot(id); return [x - wide, y - high, x + wide, y + high]; });
+    const piece = ([x, y]: number[]): Box => [x - wide, y - high, x + wide, y + high];
+    const losers = beaten.map(piece);
+    const pieces = [...[...taken].map((id) => piece(stands[id] ?? spot(id))), ...losers];
     const markers = plain || labels ? [] : lands.filter((a) => a.center).map(({ center: [x, y] = [] }): Box => [x - 7, y - 7, x + 7, y + 7]);
     const list = (labels ? areas.filter((a) => labels.includes(a.id)) : areas).map((a) => {
         const held = taken.has(a.id);
         const [x, y] = held ? a.name : a.rest;
         const usual = held ? y + (y - a.spot[1]) * (grow - 1) + (size - 11) * 0.7 : y;
-        return { id: a.id, type: a.type, lines: a.lines, x, y: usual, crossed: false, half: (Math.max(...a.lines.map((l) => l.length)) * size) / 11 * 3.1 + 3, held, spot: a.spot };
+        return { id: a.id, type: a.type, lines: a.lines, x, y: usual, half: (Math.max(...a.lines.map((l) => l.length)) * size) / 11 * 3.1 + 3, held, spot: a.spot };
     });
     type Try = (typeof list)[number];
     const boxed = (n: Try, x = n.x, y = n.y) => around(x, y, n.half, n.lines.length);
+    /** Two names in one line need a gap, or they read as one. */
+    const apart = ([l, t, r, b]: Box): Box => [l - size * 0.5, t, r + size * 0.5, b];
     /** A name written over another province would name the wrong one, so most of it has to stay at home or over the sea. A small scene names only a few, right beside their pieces. */
     const strays = (n: Try, [l, t, r, b]: Box, most = labels ? 5 : 2) => {
         // Nor may it be nearer to another place, or to a piece that stands in one.
@@ -70,20 +76,27 @@ export function letter({ lines, taken, stands, labels, scale, size, grow, plain 
         return true;
     };
     if (scale > 0.85 || labels) {
-        // A name that an arrow runs over steps aside. Where it cannot, it goes pale.
-        const settled = list.filter((n) => !hit(boxed(n))).map((n) => boxed(n));
-        for (const n of list.filter((l) => hit(boxed(l)))) {
-            n.crossed = !move(n, (box) => !hit(box) && ![...pieces, ...settled, ...markers].some((b) => meet(box, b)));
-            settled.push(boxed(n));
+        // A name that an arrow or a beaten unit runs over steps aside.
+        const covered = (n: Try) => hit(boxed(n)) || losers.some((b) => meet(boxed(n), b));
+        const settled = list.filter((n) => !covered(n)).map((n) => apart(boxed(n)));
+        const hidden = new Set<Try>();
+        for (const n of list.filter(covered)) {
+            const moved = move(n, (box) => !hit(box) && ![...pieces, ...settled, ...markers].some((b) => meet(box, b)));
+            // Half a name under a beaten unit is worse than none.
+            if (!moved && !n.held && losers.some((b) => meet(boxed(n), b))) hidden.add(n);
+            else settled.push(apart(boxed(n)));
         }
-        return list;
+        return list.filter((n) => !hidden.has(n));
     }
     const rank = (n: Try) => (startingCenters[n.id] ? 0 : provinces[n.id].center ? 1 : n.type === 'sea' ? 2 : 3);
     const full = [...pieces, ...markers];
     const free = (box: Box) => box[0] > RIM && box[2] < shapes.width - RIM && box[1] > RIM && !hit(box) && !full.some((t) => meet(box, t));
+    /** With no unit beside it, a name that is mostly elsewhere says nothing. Starting centers are too well known to leave out. */
+    const adrift = (n: Try) => { const [l, t, r, b] = boxed(n); return n.type !== 'sea' && !n.held && !startingCenters[n.id] && [0.1, 0.3, 0.5, 0.7, 0.9].filter((f) => within(n.id, [l + (r - l) * f, (t + b) / 2])).length < 2; };
     return list.filter((n) => !plain || (n.type === 'sea' && !strays(n, boxed(n), 0))).sort((a, b) => rank(a) - rank(b)).filter((n) => {
         if (!free(boxed(n)) && (plain || !move(n, free))) return false;
-        full.push(boxed(n));
+        if (adrift(n)) return false;
+        full.push(apart(boxed(n)));
         return true;
     });
 }

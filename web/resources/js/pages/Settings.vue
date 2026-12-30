@@ -128,6 +128,7 @@ function change() {
                 <PasswordField v-model="account.current_password" label="Your password now" :error="account.errors.current_password" />
                 <PasswordField v-if="doing === 'password'" v-model="account.password" label="New password" fresh :error="account.errors.password" />
                 <div v-if="doing === 'email'"><label>New address <input v-model="account.email" type="email" autocomplete="email" required :aria-invalid="!!account.errors.email" /></label><p v-if="account.errors.email" class="error" role="alert">{{ account.errors.email }}</p></div>
+                <p v-if="page.props.errors.game" class="error" role="alert">{{ page.props.errors.game }}</p>
                 <div class="ways"><button class="main" :class="{ danger: doing === 'delete' }" :disabled="account.processing">{{ texts[doing].button }}</button><button type="button" @click="begin(null)">Cancel</button></div>
             </form>
         </section>

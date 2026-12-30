@@ -10,6 +10,7 @@ use App\Models\Seat;
 use App\Services\ComputerPlayer;
 use App\Services\Deadlines;
 use App\Services\Deciding;
+use App\Services\Endings;
 use App\Services\GameService;
 use App\Services\Lobby;
 use App\Services\Messenger;
@@ -27,7 +28,7 @@ use Inertia\Response;
 /** Turns requests into calls of the services, and games into pages. The rules live in the services. */
 class GameController extends Controller
 {
-    public function __construct(private GameService $games, private Lobby $lobby, private Deadlines $deadlines, private Deciding $deciding, private Messenger $messenger) {}
+    public function __construct(private GameService $games, private Lobby $lobby, private Deadlines $deadlines, private Deciding $deciding, private Messenger $messenger, private Endings $endings) {}
 
     public function index(Request $request): Response
     {
@@ -190,6 +191,7 @@ class GameController extends Controller
                 'ratingChange' => $s->rating_change,
                 'alive' => $latest?->fields((string) $s->power) ?? true,
             ]),
+            'outlook' => $seat && $latest ? $this->endings->outlook($game, $seat, $latest) : null,
             'phase' => $phase ? [
                 'id' => $phase->id,
                 'number' => $phase->number,
@@ -252,16 +254,19 @@ class GameController extends Controller
         $orders = array_filter(array_map(fn (array $o) => ['power' => $owners[$o['at']] ?? null] + $o, $orders), fn (array $o) => $o['power']);
         $output = $resolver->resolve($state, array_values($orders));
         $next = $output['state'];
+        $filled = [];
         while (in_array($next['phase'], ['retreats', 'builds'], true)) {
             // Filled in by the computer, because ideas are about orders.
-            $filled = collect($resolver->map()['powers'])->keys()->flatMap(fn (string $power) => $computer->orders($next, $power));
-            $next = $resolver->resolve($next, $filled->all())['state'];
+            $orders = collect($resolver->map()['powers'])->keys()->flatMap(fn (string $power) => $computer->orders($next, $power));
+            $step = $resolver->resolve($next, $orders->all());
+            $next = $step['state'];
+            $filled = [...$filled, ...$step['results']];
         }
 
         return response()->json([
             'results' => $output['results'],
             'after' => Arr::only($output['state'], ['units', 'dislodged', 'centers']),
-            'next' => $next['phase'] === 'orders' ? ['state' => $next, 'from' => Crypt::encrypt($next)] : null,
+            'next' => $next['phase'] === 'orders' ? ['state' => $next, 'from' => Crypt::encrypt($next), 'filled' => $filled] : null,
         ]);
     }
 

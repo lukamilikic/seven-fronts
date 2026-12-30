@@ -79,6 +79,15 @@ class AccountTest extends GameTestCase
         $this->post('/login', ['email' => $email, 'password' => 'password'])->assertSessionHasErrors();
     }
 
+    public function test_an_eliminated_player_can_delete_the_account_while_the_game_goes_on(): void
+    {
+        $game = $this->position('orders', ['DE army BER', 'GB fleet LON'], ['BER' => 'DE', 'LON' => 'GB']);
+        $user = $this->seat($game, 'FR')->user;
+        $this->actingAs($user)->delete('/account', ['current_password' => 'password'])->assertRedirect('/login');
+        $this->assertNotNull($user->refresh()->deleted_at);
+        $this->assertSame(GameStatus::Active, $game->refresh()->status);
+    }
+
     public function test_a_server_with_example_secrets_is_recognized(): void
     {
         config(['app.debug' => false, 'broadcasting.connections.reverb.secret' => 'something long']);

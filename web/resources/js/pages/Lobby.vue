@@ -16,7 +16,7 @@ interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 1946 as number | 'drawn' | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, press: 'all' });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 'drawn' as number | 'drawn' | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, press: 'all' });
 const starting = ref(false);
 const lessonsHidden = ref(localStorage.getItem('no-lessons') === 'yes');
 watch(lessonsHidden, () => localStorage.setItem('no-lessons', 'yes'));
@@ -35,9 +35,9 @@ const due = (g: Row) => Number(!!g.mine?.decides && !g.mine.sealed);
 const dueFirst = (rows: Row[]) => [...rows].sort((a, b) => due(b) - due(a));
 const others = (n: number) => (n === 1 ? '1 other' : `${n} others`);
 /** What the host chose, where it is not the usual. */
-const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends after ${t.last_year === 'drawn' ? '1945, 1946 or 1947' : t.last_year}, in ${weeks(t.last_year, orderHours, adjustHours, t.grace)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours, t.grace)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
+const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends ${t.last_year === 'drawn' ? 'at a secret time between 1945 and 1950' : `after ${t.last_year}`}, in ${weeks(t.last_year, orderHours, adjustHours, t.grace)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours, t.grace)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
 /** Every deadline used up: two turns of orders and retreats a year, and one of builds. Seven players may each be a day late once. */
-const weeks = (last: number | 'drawn', orders: number, adjust: number, grace: boolean) => Math.ceil((((last === 'drawn' ? 1947 : last) - 1938) * (2 * (orders + adjust) + adjust) + (grace ? 7 * 24 : 0)) / 168);
+const weeks = (last: number | 'drawn', orders: number, adjust: number, grace: boolean) => Math.ceil((((last === 'drawn' ? 1950 : last) - 1938) * (2 * (orders + adjust) + adjust) + (grace ? 7 * 24 : 0)) / 168);
 const status = (g: Row) => {
     if (g.status === 'lobby') return `Waiting for players, ${g.players} of 7`;
     if (g.status === 'won') return 'Finished with a winner';
@@ -73,7 +73,7 @@ const status = (g: Row) => {
                 <select v-model="form.adjust_hours"><option v-for="h in [12, 24]" :key="h" :value="h">{{ h }} hours</option></select>
             </label>
             <label>The game ends
-                <select v-model="form.last_year"><option :value="null">With a win or a draw</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }}, at the latest</option><option value="drawn">After 1945, 1946 or 1947, drawn in secret</option></select>
+                <select v-model="form.last_year"><option value="drawn">Between 1945 and 1950, drawn in secret</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }}, at the latest</option><option :value="null">Only with a win or a draw</option></select>
             </label>
             <label>When a player disappears
                 <select v-model="form.computers"><option :value="false">Their units hold</option><option :value="true">The computer plays</option></select>
@@ -81,7 +81,7 @@ const status = (g: Row) => {
             <label>Messages
                 <select v-model="form.press"><option value="all">Private and public</option><option value="public">Public only</option><option value="none">None during the game</option></select>
             </label>
-            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours, form.grace) }} weeks</b>, if every deadline is used up, and longer only if everyone agrees on more time. Players who seal early make it shorter. If nobody has won by then, whoever has the most centers comes first.</template>
+            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours, form.grace) }} weeks</b>, if every deadline is used up, and longer only if everyone agrees on more time. Players who seal early make it shorter. If nobody has won by then, whoever has the most centers comes first.{{ form.last_year === 'drawn' ? ' From 1945 on, every autumn may be the last, so nobody can count on one more turn.' : '' }}</template>
                 <template v-else><b>No fixed end.</b> If it takes until 1946, that is up to {{ weeks(1946, form.order_hours, form.adjust_hours, form.grace) }} weeks, and until 1950 up to {{ weeks(1950, form.order_hours, form.adjust_hours, form.grace) }}.</template></p>
             <label class="tick"><input v-model="form.grace" type="checkbox" />Wait one more day, once for each player, when someone has saved nothing at the deadline</label>
             <label class="tick"><input v-model="form.reveal" type="checkbox" />Open all private messages and intercepts to everyone when the game is over</label>

@@ -42,7 +42,7 @@ class Lobby
     private function open(User $host, array $data): Game
     {
         if (($data['last_year'] ?? null) === 'drawn') { // 11.3
-            $data = ['last_year' => random_int(...Game::LAST_YEARS_DRAWN), 'last_year_drawn' => true] + $data;
+            $data = ['last_year' => Game::drawLastYear(), 'last_year_drawn' => true] + $data;
         }
 
         return DB::transaction(function () use ($host, $data) {
@@ -124,7 +124,7 @@ class Lobby
         foreach ($user->seats()->with('game')->get() as $seat) {
             if ($seat->game->status === GameStatus::Lobby) {
                 $this->leave($user, $seat->game);
-            } elseif ($seat->game->status === GameStatus::Active && ! $seat->flagged_at) {
+            } elseif ($seat->game->status === GameStatus::Active && ! $seat->flagged_at && $seat->game->openPhase?->fields($seat->power) !== false) { // a power that is out has no seat to give up
                 $this->games->resign($user, $seat->game);
             }
         }

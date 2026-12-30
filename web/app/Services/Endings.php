@@ -137,6 +137,37 @@ class Endings
         return $weights->map(fn (float $weight) => $weight / $weights->sum());
     }
 
+    /**
+     * What this board would do to a player's rating: if the last year ended on it, with a draw, and with 18 centers.
+     * Left out while names are hidden, because the numbers depend on everyone's rating.
+     *
+     * @return array{last: ?int, draw: int, win: int}|null
+     */
+    public function outlook(Game $game, Seat $seat, Phase $board): ?array
+    {
+        $seats = $game->seats;
+        $left = $this->survivors($game, $board);
+        if (! $game->is_public || $game->status !== GameStatus::Active || $game->hidesNames() || $seat->flagged_at
+            || $seats->whereNotNull('user_id')->count() < self::RATED_PEOPLE || ! in_array($seat->power, $left, true)) {
+            return null;
+        }
+        $expected = $this->expected($seats)[$seat->id];
+
+        return [
+            'last' => $game->last_year ? $this->change($seat, $this->bySquares($board, $left)[$seat->power], $expected) : null,
+            'draw' => $this->change($seat, 1 / count($left), $expected),
+            'win' => $this->change($seat, 1, $expected),
+        ];
+    }
+
+    /** By how much a rating moves for this part of the point (14.4, and 14.5 for a seat that was taken over). */
+    private function change(Seat $seat, float $part, float $expected): int
+    {
+        return $seat->replaced && ! $seat->flagged_at
+            ? max(0, (int) round(self::STAKE * ($part - ($seat->part_at_start ?? $expected))))
+            : (int) round(self::STAKE * ($part - $expected));
+    }
+
     /** 14.5: whoever leaves a seat pays for a lost game, and something on top once somebody else has to play it. */
     public function leavingCosts(Seat $seat): int
     {
@@ -179,10 +210,7 @@ class Endings
             if ($seat->user->deleted_at) {
                 continue;
             }
-            $part = $parts[$seat->power] ?? 0;
-            $change = $seat->replaced && ! $seat->flagged_at
-                ? max(0, (int) round(self::STAKE * ($part - ($seat->part_at_start ?? $expected[$seat->id])))) // 14.5
-                : (int) round(self::STAKE * ($part - $expected[$seat->id]));
+            $change = $this->change($seat, $parts[$seat->power] ?? 0, $expected[$seat->id]);
             $seat->update(['rating_change' => $change]);
             User::whereKey($seat->user_id)->incrementEach(['rating' => $change, 'rated_games' => 1]);
             $this->note($seat, $change);

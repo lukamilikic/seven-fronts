@@ -5,9 +5,9 @@ import { isComplete, provinces, type Order, type Report, type State } from './bo
 import { useDrafting } from './drafting.ts';
 import type { After } from './explain.ts';
 
-interface Tried { results: Report[]; after: After; next: { state: State; from: string } | null }
+interface Tried { results: Report[]; after: After; next: { state: State; from: string; filled: Report[] } | null }
 /** One turn of an idea, as it was tried. */
-interface Step { ahead: Tried['next']; orders: Order[]; tried: Tried | null }
+interface Step { ahead: Tried['next']; orders: Order[]; held: string[]; tried: Tried | null }
 
 export const named = ({ season, year }: State) => `${season[0].toUpperCase()}${season.slice(1)} ${year}`;
 
@@ -25,16 +25,24 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     const past = ref<Step[]>([]);
     /** Turns the player stepped back from. They still fit for as long as the turn before them comes out the same. */
     const later = ref<Step[]>([]);
-    const present = (): Step => ({ ahead: ahead.value, orders: lab.orders.value, tried: tried.value });
+    /** Units that hold because the idea says so, such as a neighbor who should stay put. The others hold because nobody mentioned them. */
+    const held = computed(() => lab.orders.value.filter((o) => o.action === 'hold' && (lab.held.value.includes(o.at) || lab.selected.value === o.at)).map((o) => o.at));
+    function hold(at: string, on: boolean) {
+        lab.held.value = [...lab.held.value.filter((id) => id !== at), ...(on ? [at] : [])];
+        if (!on) lab.selected.value = null;
+    }
+    const mentioned = (orders: Order[], holding: string[]) => orders.filter((o) => o.action !== 'hold' || holding.includes(o.at));
+    const present = (): Step => ({ ahead: ahead.value, orders: lab.orders.value, held: held.value, tried: tried.value });
     function put(step: Step) {
         ahead.value = step.ahead;
         tried.value = step.tried;
         lab.reset();
         lab.orders.value = step.orders;
+        lab.held.value = step.held;
     }
     /** The orders of the turn that is really open. Only those can be used, or sent to someone. */
     const firstIdea = computed(() => past.value[0]?.orders ?? lab.orders.value);
-    const plan = computed(() => firstIdea.value.filter((o) => o.action !== 'hold' && isComplete(o)));
+    const plan = computed(() => mentioned(firstIdea.value, past.value[0]?.held ?? held.value).filter(isComplete));
     const usable = computed(() => own() && plan.value.some((o) => orders.value.some((mine) => mine.at === o.at)));
 
     /** Whose plan it is, when it came with a message. */
@@ -64,6 +72,7 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     /** Lays out a plan that came with a message. */
     function study(sent: Order[], by: string, words: string) {
         restart(sent.map(({ at, action, from, to, convoy }) => ({ at, action, from, to: action === 'support' ? (to ?? null) : to, convoy })));
+        lab.held.value = sent.filter((o) => o.action === 'hold').map((o) => o.at);
         author.value = by;
         remark.value = words;
         openLab(true);
@@ -93,7 +102,8 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
         openLab(false);
     }
     async function experiment() {
-        attempt.orders = lab.orders.value.filter((o) => o.action !== 'hold');
+        lab.held.value = held.value;
+        attempt.orders = mentioned(lab.orders.value, held.value);
         attempt.from = ahead.value?.from ?? null;
         labError.value = '';
         try { tried.value = await attempt.post(`/games/${gameId}/try`); } catch { labError.value = 'That did not work. Try again in a moment.'; }
@@ -103,13 +113,13 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     /** The next step, for the map without the pad. */
     const labStep = computed(() => {
         if (tried.value) return { text: 'This is how it would go', label: tried.value.next ? `On to ${named(tried.value.next.state)}` : '', off: false, stay: true };
-        const given = lab.orders.value.filter((o) => o.action !== 'hold');
+        const given = mentioned(lab.orders.value, held.value);
         return { text: `${given.length} ${given.length === 1 ? 'order' : 'orders'}`, label: 'See what would happen', off: attempt.processing || !given.length || !given.every(isComplete), stay: true };
     });
     /** Where to look first: at the units a plan is about. */
-    const labFocus = computed(() => (author.value && !ahead.value ? [...new Set(firstIdea.value.filter((o) => o.action !== 'hold').flatMap((o) => [o.at, o.to ?? o.at]))] : null));
+    const labFocus = computed(() => (author.value && !ahead.value ? [...new Set(plan.value.flatMap((o) => [o.at, o.to ?? o.at]))] : null));
     const labFrame = computed(() => (tried.value ? [...new Set(tried.value.results.filter((r) => r.order.action !== 'hold').flatMap((r) => [r.order.at, r.order.to ?? r.order.at]))].filter((id) => provinces[id]) : []));
     watch(() => phase()?.id, () => { begun = false; ahead.value = tried.value = null; past.value = []; later.value = []; trying.value = false; });
 
-    return { author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus };
+    return { held, hold, author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus };
 }

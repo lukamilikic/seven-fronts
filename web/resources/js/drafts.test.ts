@@ -182,6 +182,34 @@ test('a draft from before the page was closed does not replace what was saved el
     assert.equal(same.drafts.clash.value, false, 'it was saved after all');
 });
 
+test('sealing does not settle which of two drafts counts', async () => {
+    const before = desk();
+    await before.write('LOW');
+    const d = desk({ orders: paris('BOR'), version: 'other' });
+    assert.equal(d.drafts.clash.value, true);
+    d.drafts.save(true);
+    assert.equal(d.calls.length, 0, 'not while the question is open');
+    d.page.mine = { ...d.page.mine }; // a live update
+    await nextTick();
+    d.wait();
+    assert.deepEqual([d.orders.value[0].to, d.drafts.clash.value, d.calls.length], ['LOW', true, 0]);
+    d.drafts.ours();
+    assert.deepEqual([d.calls[0].orders[0].to, d.calls[0].over], ['LOW', 'other']);
+    await d.accept();
+    assert.equal(d.drafts.clash.value, false);
+});
+
+test('two windows that say the same have nothing to settle', async () => {
+    const d = desk();
+    await d.write('LOW');
+    d.page.mine = { ...d.page.mine, orders: paris('LOW'), version: 'other' };
+    await nextTick();
+    assert.deepEqual([d.drafts.clash.value, d.drafts.dirty.value], [false, false]);
+    await d.write('BOR');
+    d.wait();
+    assert.equal(d.calls[0].over, 'other');
+});
+
 test('a live update changes nothing, and a new turn starts afresh', async () => {
     const d = desk();
     await d.write('LOW');

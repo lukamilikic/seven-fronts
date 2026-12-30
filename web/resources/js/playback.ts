@@ -40,14 +40,14 @@ export function usePlayback(props: Board, { starts, over, cleared }: Stage) {
     onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
 
     const told = computed(() => !!(props.results && props.after));
+    /** A beaten unit waits on the side of its province that is most free. */
+    const beside = (id: string) => {
+        const others = [...props.units.filter((u) => u.at !== id), ...(props.after?.units ?? []).filter((u) => u.at !== id)].map((u) => spot(u.at)).concat(lands.flatMap((a) => (a.center ? [a.center] : [])));
+        const room = ([x, y]: number[]) => Math.min(...others.map(([a, b]) => Math.hypot((a - x) * 0.7, b - y)));
+        return [[25, -13], [-25, -13], [28, 12], [-28, 12]].map(([x, y]) => [spot(id)[0] + x, spot(id)[1] + y]).reduce((best, p) => (room(p) > room(best) + 2 ? p : best));
+    };
     /** Every piece keeps its key for as long as the turn plays, so the browser slides it from one place to the next. */
     const pieces = computed<Shown[]>(() => {
-        /** A beaten unit waits on the side of its province that is most free. */
-        const beside = (id: string) => {
-            const others = [...props.units.filter((u) => u.at !== id), ...(props.after?.units ?? []).filter((u) => u.at !== id)].map((u) => spot(u.at)).concat(lands.flatMap((a) => (a.center ? [a.center] : [])));
-            const room = ([x, y]: number[]) => Math.min(...others.map(([a, b]) => Math.hypot((a - x) * 0.7, b - y)));
-            return [[25, -13], [-25, -13], [28, 12], [-28, 12]].map(([x, y]) => [spot(id)[0] + x, spot(id)[1] + y]).reduce((best, p) => (room(p) > room(best) + 2 ? p : best));
-        };
         const list: Shown[] = [
             ...props.units.map((u) => ({ key: u.at, at: u.at, power: u.power, type: u.type, where: spot(u.at) })),
             ...(props.dislodged ?? []).map((u) => ({ key: `out ${u.at}`, at: u.at, power: u.power, type: u.type, where: beside(u.at), out: true })),
@@ -76,5 +76,5 @@ export function usePlayback(props: Board, { starts, over, cleared }: Stage) {
         return list.filter((p) => !(p.gone && stage.value === 3 && props.results!.some((r) => r.outcome === 'disbanded')));
     });
 
-    return { stage, playing, told, pieces, play, finish };
+    return { stage, playing, told, pieces, beside, play, finish };
 }

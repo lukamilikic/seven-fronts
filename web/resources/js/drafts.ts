@@ -31,6 +31,8 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
     const base = ref('');
     /** What the player started from in this window. */
     let untouched = '';
+    /** The orders behind `base`, or nothing while two drafts are waiting for the player's word. */
+    let agreed = '';
     /** The request never arrived, so the page has to say so itself. */
     const lost = ref('');
     const written = () => JSON.stringify(orders.value);
@@ -49,12 +51,15 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         untouched = written();
         savedAs.value = mine()?.orders ? untouched : '';
         base.value = mine()?.version ?? '';
+        agreed = savedAs.value;
         const kept = mine()?.decides && !mine()!.ready ? sessionStorage.getItem(key()) : null;
         if (!kept) return;
         const draft = JSON.parse(kept) as { orders: Order[]; over: string };
         if (plain(draft.orders) === plain(mine()!.orders ?? [])) return;
         orders.value = draft.orders;
-        base.value = draft.over; // if something else was saved since, there are two drafts
+        if (draft.over === base.value) return;
+        base.value = draft.over; // something else was saved since, so there are two drafts
+        agreed = '';
     }
     // Only a new phase replaces the draft: a live update must not undo what the player is writing, or drop the unit they have picked.
     watch(() => `${turn()?.id} ${mine()?.power} ${mine()?.decides}`, reset, { immediate: true });
@@ -64,13 +69,15 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
      */
     watch([() => turn()?.id, () => mine()?.version, busy, saving], ([id], [before]) => {
         if (busy.value || saving.value || id !== before || !mine()?.decides || mine()!.version === base.value) return;
-        const own = savedAs.value !== '' && !!mine()!.orders && plain(mine()!.orders!) === plain(JSON.parse(savedAs.value)); // this window's own save, coming back
-        if (own && !(mine()!.ready && dirty.value)) base.value = mine()!.version;
+        // Nothing to choose between: this window's own save is coming back, or both windows say the same.
+        const same = (text: string) => text !== '' && !!mine()!.orders && plain(mine()!.orders!) === plain(JSON.parse(text));
+        if (same(written())) savedAs.value = agreed = written();
+        if (same(agreed) && !(mine()!.ready && dirty.value)) base.value = mine()!.version;
         else if (mine()!.ready || written() === untouched) theirs();
     });
     const clash = computed(() => !busy.value && !saving.value && !!mine()?.decides && !mine()!.ready && mine()!.version !== base.value);
     function theirs() { sessionStorage.removeItem(key()); lost.value = ''; reset(); }
-    function ours() { base.value = mine()!.version; save(false); }
+    function ours() { base.value = mine()!.version; agreed = JSON.stringify(mine()!.orders ?? []); save(false); }
     watch([orders, dirty, base], () => {
         if (!mine()?.decides) return;
         if (dirty.value && !pristine()) sessionStorage.setItem(key(), JSON.stringify({ orders: orders.value, over: base.value }));
@@ -98,7 +105,7 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         saving.value = true;
         lost.value = '';
         send(turn()!.id, { orders: JSON.parse(sent), ready: false, over: base.value }, true, {
-            saved: (now) => { if (!arrived(sent, false, now)) return; savedAs.value = untouched = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); },
+            saved: (now) => { if (!arrived(sent, false, now)) return; savedAs.value = untouched = agreed = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); },
             refused: (why) => { refusedAs = sent; lost.value = why; },
             offline: () => { lost.value = 'Not saved. Check your connection.'; },
             done: () => {
@@ -118,7 +125,7 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
     let askedAt = 0;
     watch([orders, () => turn()?.id], () => { asked.value = false; });
     function save(ready: boolean) {
-        if (!orders.value.every(isComplete)) return;
+        if (clash.value || !orders.value.every(isComplete)) return;
         clearTimeout(timer);
         if (saving.value) { sealNext ||= ready; return; }
         if (ready && lastToSeal.value && !asked.value && turn()!.state.phase === 'orders' && orders.value.every((o) => o.action === 'hold')) { asked.value = true; askedAt = Date.now(); return; }
@@ -127,7 +134,7 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         busy.value = true;
         lost.value = '';
         send(turn()!.id, { orders: JSON.parse(sent), ready, over: base.value }, false, {
-            saved: (now) => { if (!arrived(sent, ready, now)) return; savedAs.value = untouched = sent; saved(ready); },
+            saved: (now) => { if (!arrived(sent, ready, now)) return; savedAs.value = untouched = agreed = sent; saved(ready); },
             refused: () => {}, // the page shows the reason
             offline: () => { lost.value = `${ready ? 'Not sealed' : 'Not saved'}. Check your connection and try again.`; },
             done: () => { busy.value = false; },

@@ -91,10 +91,12 @@ class RatingTest extends GameTestCase
 
         $this->actingAs($winner)->get('/players?season=2027-1')->assertInertia(fn (Assert $page) => $page
             ->where('season.over', true)->where('season.until', '2027-03-31')->where('seasons', ['2027-2', '2027-1'])
-            ->has('season.players', 8)->where('season.players.0', ['name' => $winner->name, 'rating' => 86, 'games' => 1])
-            ->where('season.players.7', ['name' => $left->name, 'rating' => -29, 'games' => 0]));
+            ->has('season.players', 7) // not the one who stepped in
+            ->where('season.players.0', ['name' => $winner->name, 'rating' => 86, 'games' => 1])
+            ->where('season.players.6', ['name' => $left->name, 'rating' => -29, 'games' => 0]));
         $this->get('/players')->assertInertia(fn (Assert $page) => $page->where('season', null));
         $this->get('/players?season=nonsense')->assertInertia(fn (Assert $page) => $page->where('season', null));
+        $this->get('/players?season[]=2027-1')->assertInertia(fn (Assert $page) => $page->where('season', null));
         $this->get('/players/'.rawurlencode($winner->name))->assertInertia(fn (Assert $page) => $page->has('steps', 1)->where('steps.0.rating', 1086)->where('steps.0.amount', 86));
     }
 
@@ -131,6 +133,30 @@ class RatingTest extends GameTestCase
         $this->assertSame([1000, 0], [$gone->refresh()->rating, $gone->rated_games]);
         $this->actingAs($this->seat($game, 'DE')->user)->get('/players')->assertInertia(fn (Assert $page) => $page->has('players', 6)
             ->has('powers', 7)->where('powers.0.games', 1));
+    }
+
+    public function test_the_page_says_what_the_board_would_do_to_the_rating(): void
+    {
+        $game = $this->position('orders', ['DE army BER', 'FR army PAR', 'GB fleet LON'], ['BER' => 'DE', 'HAM' => 'DE', 'VIE' => 'DE', 'PAR' => 'FR', 'LON' => 'GB']);
+        $game->update(['last_year' => 1946]);
+        $user = $this->seat($game, 'FR')->user;
+        $says = fn (?array $outlook) => $this->actingAs($user)->get("/games/{$game->id}")->assertInertia(fn (Assert $page) => $page->where('outlook', $outlook));
+        $says(['last' => -5, 'draw' => 19, 'win' => 86]); // 1 of 9 + 1 + 1, one of three, all
+        $this->seat($game, 'GB')->update(['flagged_at' => now()]);
+        $says(['last' => -4, 'draw' => 36, 'win' => 86]); // an open seat gets nothing
+        $game->update(['anonymous' => true]);
+        $says(null);
+    }
+
+    public function test_a_seat_that_was_taken_over_does_not_count_for_the_season(): void
+    {
+        $game = $this->startedGame(['is_public' => true]);
+        $this->games->resign($this->seat($game, 'FR')->user, $game);
+        $new = User::factory()->create(['rating' => 400]);
+        $this->lobbies->takeSeat($new, $this->seat($game, 'FR'));
+        $this->draw($game);
+        $this->actingAs($new)->get('/players?season='.now()->format('Y').'-'.now()->quarter)->assertInertia(fn (Assert $page) => $page
+            ->where('season.players', fn ($players) => ! collect($players)->contains('name', $new->name)));
     }
 
     public function test_two_accounts_from_one_address_cannot_share_a_public_game(): void

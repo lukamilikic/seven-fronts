@@ -209,6 +209,27 @@ const layout = place(items, (x, y) => names[at(x, y)], W, H);
 // The roomiest spot of the Low Countries is in the corner between Paris and the Rhineland, where nobody can tell whose it is.
 for (const part of ["spot", "name", "rest"]) layout.LOW[part][0] -= 10;
 
+// Two names in one line need a gap, or they read as one: "Korea Sea of Japan". The sea gives way first.
+const GAP = 8;
+const written = (it, l) => ["name", "rest"].map((part) => nameBox({ lines: l.lines, at: l[part] }, it.wet));
+const tooClose = (a, b) => overlap([a[0] - GAP, a[1] + 2, a[2] + GAP, a[3] - 2], b) > 0;
+for (const it of [...items].sort((a, b) => Number(b.wet) - Number(a.wet))) {
+  const l = layout[it.id];
+  const others = items.filter((o) => o !== it);
+  const around = others.flatMap((o) => written(o, layout[o.id]));
+  const solid = [...others.map((o) => unitBox(layout[o.id].spot)), ...items.filter((o) => layout[o.id].center).map((o) => centerBox(layout[o.id].center, o.home))];
+  for (const part of ["name", "rest"]) {
+    const box = (dx, dy) => nameBox({ lines: l.lines, at: [l[part][0] + dx, l[part][1] + dy] }, it.wet);
+    if (!around.some((b) => tooClose(box(0, 0), b))) continue;
+    const steps = [];
+    for (let dx = -14; dx <= 14; dx++) for (let dy = -10; dy <= 10; dy++) steps.push([dx, dy]);
+    const clear = (b) => !around.some((o) => tooClose(b, o)) && ![...solid, ...(part === "name" ? [unitBox(l.spot)] : [])].some((o) => overlap(b, o));
+    const step = steps.sort((a, b) => Math.hypot(...a) - Math.hypot(...b)).find(([dx, dy]) => clear(box(dx, dy)));
+    if (step) l[part] = [l[part][0] + step[0], l[part][1] + step[1]];
+    else console.log("reads as one with its neighbor:", it.id, part);
+  }
+}
+
 // ---- compare what touches on the drawing with the rules ----
 const touch = {};
 for (const l of lines) {

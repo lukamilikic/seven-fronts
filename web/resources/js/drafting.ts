@@ -115,13 +115,25 @@ export function useDrafting(turn: () => Turn | null) {
 
     /** After a key, the keyboard goes on in the row of that unit. Escape comes back out of a menu. */
     const focusRow = (part: string) => void nextTick(() => document.querySelector<HTMLElement>(`form[data-seal] .unit.on ${part}`)?.focus({ preventScroll: true }));
-    /** H, M, S and C choose what the picked unit does, and N goes to the next one without an order. In a menu or a text field, letters belong to that. */
+    /** When a letter last went to a menu, which may be the start of a word. */
+    let typed = 0;
+    const unfolded = (menu: Element) => CSS.supports('selector(:open)') && menu.matches(':open');
+    /** H, M, S and C choose what the picked unit does, and N goes to the next one without an order. A text field, and a menu that still waits for a choice, keep their letters. */
     const escape = (e: KeyboardEvent) => {
         if (phase.value !== 'orders') return;
         const menu = (e.target as Element).closest?.('.unit select');
-        if (e.key === 'Escape') { selected.value = null; menu?.closest('.unit')?.querySelector<HTMLElement>('.who')?.focus(); return; }
-        if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('input, select, textarea')) return;
-        if (e.key.toLowerCase() === 'n' && idle.value.length) { next(); focusRow('.who'); return; }
+        const row = (e.target as Element).closest?.<HTMLElement>('.unit[data-at]');
+        /** Out of a menu, back to its unit, which stays picked. */
+        const leave = () => { selected.value = row!.dataset.at!; row!.querySelector<HTMLElement>('.who')?.focus(); };
+        if (e.key === 'Escape') { if (menu && row) leave(); else selected.value = null; return; }
+        if (e.ctrlKey || e.metaKey || e.altKey || (!menu && (e.target as Element).closest?.('input, select, textarea'))) return;
+        if (menu) {
+            if (unfolded(menu)) return;
+            if (e.key === 'Enter') { e.preventDefault(); if (row) leave(); return; }
+            if (menu.matches('.todo') || Date.now() - typed < 1000) { if (e.key.length === 1) typed = Date.now(); return; }
+        }
+        if (e.key.toLowerCase() === 'n') { if (menu) e.preventDefault(); if (idle.value.length) { next(); focusRow('.who'); } return; }
+        if (row && !selected.value) selected.value = row.dataset.at!;
         const action = { h: 'hold', m: 'move', s: 'support', c: 'convoy' }[e.key.toLowerCase()];
         if (!actions.value.some((a) => a.id === action && !a.off)) return;
         e.preventDefault(); // the menu that gets the focus would take the letter as its own
@@ -131,5 +143,5 @@ export function useDrafting(turn: () => Turn | null) {
     onMounted(() => document.addEventListener('keydown', escape));
     onUnmounted(() => document.removeEventListener('keydown', escape));
 
-    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, idle, next, actions, act, reset };
+    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, idle, next, actions, act, reset, held };
 }

@@ -4,15 +4,15 @@ import { actionsFor, builds, carriers, couldHelp, helps, isComplete, optionsFor,
 import Piece from './Piece.vue';
 import Seal from './Seal.vue';
 
-const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean; sendable?: boolean }>();
+const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean; sendable?: boolean; torn?: boolean; held?: string[] }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
-const emit = defineEmits<{ save: [ready: boolean]; wait: []; send: []; find: [at: string] }>();
+const emit = defineEmits<{ save: [ready: boolean]; wait: []; send: []; find: [at: string]; hold: [at: string, on: boolean] }>();
 
 const name = (id: string) => provinces[id].name;
 const units = computed(() => (props.state.phase === 'retreats' ? (props.state.dislodged ?? []).filter((d) => d.options.length) : props.state.units).filter((u) => plays(props.power, u)));
 /** Trying things out covers the whole board, so only units with something to do are listed. */
-const listed = computed(() => (props.power === '*' ? units.value.filter((u) => u.at === selected.value || orderAt(u.at)?.action !== 'hold') : units.value));
+const listed = computed(() => (props.power === '*' ? units.value.filter((u) => u.at === selected.value || props.held?.includes(u.at) || orderAt(u.at)?.action !== 'hold') : units.value));
 const options = computed<Record<string, Options>>(() =>
     props.state.phase === 'orders' ? Object.fromEntries(units.value.map((u) => [u.at, optionsFor(u, props.state.units)])) : {});
 const plan = computed(() => builds(props.state, props.power));
@@ -109,7 +109,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
         <fieldset ref="rows" :disabled="ready || busy">
             <legend class="hidden">Your {{ state.phase }}</legend>
             <template v-if="state.phase === 'orders'">
-                <div v-for="u in listed" :key="u.at" class="unit row" :class="{ on: selected === u.at }" @click="press($event, u.at)">
+                <div v-for="u in listed" :key="u.at" class="unit row" :data-at="u.at" :class="{ on: selected === u.at }" @click="press($event, u.at)">
                     <svg class="chip" viewBox="-18 -14 36 28" aria-hidden="true"><Piece :power="u.power" :type="u.type" /></svg>
                     <div>
                         <button type="button" class="who" :aria-pressed="selected === u.at" @click="selected = selected === u.at ? null : u.at">{{ kinds[u.type] }} in <b>{{ name(u.at) }}</b></button>
@@ -135,6 +135,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
                                 </select>
                             </template>
                         </div>
+                        <p v-if="power === '*' && orderAt(u.at)!.action === 'hold'" class="aid"><button type="button" class="link" :aria-label="`Leave ${name(u.at)} out`" @click="emit('hold', u.at, false)">Leave it out</button></p>
                         <p v-if="backers(u.at).length" class="aid">Strength {{ backers(u.at).length + 1 }}, with {{ backers(u.at).join(' and ') }}.</p>
                         <p v-if="jam(u.at)" class="aid warn">{{ jam(u.at) }}</p>
                         <p v-if="stray(u.at)" class="aid warn">{{ stray(u.at)!.why }} <button v-if="stray(u.at)!.order" type="button" class="link" @click="set(stray(u.at)!.order!)">{{ stray(u.at)!.fix }}</button></p>
@@ -149,7 +150,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
                     </div>
                 </div>
                 <label v-if="power === '*'" class="add">Add a unit
-                    <select value="" @change="selected = value($event); ($event.target as HTMLSelectElement).value = ''">
+                    <select value="" @change="selected = value($event); emit('hold', value($event), true); ($event.target as HTMLSelectElement).value = ''">
                         <option value="" disabled>pick it here or on the map</option>
                         <optgroup v-for="g in others" :key="g.power" :label="powers[g.power].name"><option v-for="u in g.units" :key="u.at" :value="u.at">{{ kinds[u.type] }} in {{ name(u.at) }}</option></optgroup>
                     </select>
@@ -206,7 +207,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
                 </div>
             </div>
             <div v-else class="buttons">
-                <button class="seal" :disabled="busy || !!missing.length || short > 0">{{ asked ? 'Yes, open the turn' : last ? 'Seal and open the turn' : 'Seal orders' }}</button>
+                <button class="seal" :disabled="busy || torn || !!missing.length || short > 0">{{ asked ? 'Yes, open the turn' : last ? 'Seal and open the turn' : 'Seal orders' }}</button>
                 <button v-if="asked" type="button" @click="emit('wait')">Not yet</button>
                 <span v-if="kept && !asked" class="note kept" aria-live="polite">{{ kept }}</span>
             </div>
@@ -259,7 +260,8 @@ form > .note { padding: 0 var(--gutter) 1.1rem; }
     .foot { box-shadow: 0 -1px 0 var(--rule); }
     .seal { flex: none; }
     .foot { gap: 0.4rem; padding-block: 0.6rem; }
-    .buttons { gap: 0.6rem; }
+    .buttons { flex-wrap: wrap; gap: 0.3rem 0.6rem; }
+    .kept { flex: 1 1 8rem; }
     .buttons button { padding-inline: 0.9rem; }
     .buttons .seal { padding-inline: 1.4rem; }
     /* The order goes beside the unit where there is room for both. */

@@ -28,7 +28,7 @@ class PlayerController extends Controller
     /** The ladder: everyone who has finished a rated game (section 14 of the rules). */
     public function index(Request $request): Response
     {
-        $season = $this->season((string) $request->query('season'));
+        $season = $this->season($request->query('season'));
 
         return Inertia::render('Ladder', [
             'players' => User::where('rated_games', '>', 0)->orderByDesc('rating')->orderBy('id')->limit(self::LISTED)->get()
@@ -40,9 +40,9 @@ class PlayerController extends Controller
     }
 
     /** The first day of a season such as 2026-4: a quarter of a year, in UTC (14.6). */
-    private function season(string $id): ?Carbon
+    private function season(mixed $id): ?Carbon
     {
-        return preg_match('/^(20\d\d)-([1-4])$/', $id, $m) ? Carbon::create((int) $m[1], 3 * (int) $m[2] - 2, 1, 0, 0, 0, 'UTC') : null;
+        return is_string($id) && preg_match('/^(20\d\d)-([1-4])$/', $id, $m) ? Carbon::create((int) $m[1], 3 * (int) $m[2] - 2, 1, 0, 0, 0, 'UTC') : null;
     }
 
     /** @return array<string> this season, and every earlier one in which a rating moved */
@@ -51,10 +51,11 @@ class PlayerController extends Controller
         return RatingChange::selectRaw("distinct to_char(created_at, 'YYYY-Q') as season")->pluck('season')->push(now()->format('Y').'-'.now()->quarter)->unique()->sortDesc()->values()->all();
     }
 
-    /** What the ratings gained and lost in the season, from zero for everyone. */
+    /** What the ratings gained and lost in the season, from zero for everyone. A seat taken over can only gain, so it does not count here. */
     private function standings(Carbon $season): Collection
     {
         return RatingChange::with('user')->whereBetween('created_at', [$season, $season->copy()->endOfQuarter()])->whereHas('user', fn ($q) => $q->whereNull('deleted_at'))
+            ->where(fn ($q) => $q->where('left', true)->orWhereNotExists(fn ($q) => $q->from('seats')->whereColumn('seats.game_id', 'rating_changes.game_id')->whereColumn('seats.user_id', 'rating_changes.user_id')->where('replaced', true)))
             ->groupBy('user_id')->selectRaw('user_id, sum(amount) as total, count(*) filter (where not "left") as games')->orderByDesc('total')->orderBy('user_id')->limit(self::LISTED)->get()
             ->map(fn (RatingChange $row) => ['name' => $row->user->name, 'rating' => (int) $row->getAttribute('total'), 'games' => (int) $row->getAttribute('games')]);
     }

@@ -19,7 +19,15 @@ return new class extends Migration
             $table->timestamp('created_at')->index();
             $table->index(['user_id', 'created_at']);
         });
-        DB::statement('insert into rating_changes (user_id, game_id, amount, created_at) select s.user_id, s.game_id, s.rating_change, g.updated_at from seats s join games g on g.id = s.game_id where s.rating_change is not null and s.user_id is not null order by g.updated_at, g.id');
+        // Games from before this table count for the season in which their last turn was opened. What leaving a seat cost was not kept.
+        DB::statement(<<<'SQL'
+            insert into rating_changes (user_id, game_id, amount, created_at)
+            select s.user_id, s.game_id, s.rating_change, coalesce(p.ended_at, g.updated_at)
+            from seats s join games g on g.id = s.game_id
+            left join (select game_id, max(resolved_at) as ended_at from phases group by game_id) p on p.game_id = g.id
+            where s.rating_change is not null and s.user_id is not null
+            order by 4, g.id
+            SQL);
     }
 
     public function down(): void

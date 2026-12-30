@@ -4,12 +4,12 @@ import { describe, failed, outcomeText, powers, provinces, type Report, type Sta
 import Emblem from './Emblem.vue';
 import { reason, touches, type After } from './explain.ts';
 
-// `brief` leaves out units that only held. They still count as a reason for what happened to others.
-const props = defineProps<{ results: Report[]; mine?: string | null; brief?: boolean; before: Pick<State, 'units' | 'centers'>; after?: After | null }>();
+// `brief` leaves out units that only held, except those that were `told` to. They still count as a reason for what happened to others.
+const props = defineProps<{ results: Report[]; mine?: string | null; brief?: boolean; told?: string[]; before: Pick<State, 'units' | 'centers'>; after?: After | null }>();
 /** The province of the order the reader points at, so the map can show its arrow. */
 const pointed = defineModel<string | null>('pointed');
 const groups = computed(() => Object.keys(powers).map((power) => {
-    const reports = props.results.filter((r) => r.order.power === power && (!props.brief || r.order.action !== 'hold' || r.dislodged));
+    const reports = props.results.filter((r) => r.order.power === power && (!props.brief || r.order.action !== 'hold' || r.dislodged || props.told?.includes(r.order.at)));
     return { power, reports, near: power === props.mine || !!props.mine && reports.some((r) => touches(r, props.mine!, props.before)) };
 }).filter((g) => g.reports.length).sort((a, b) => Number(b.power === props.mine) - Number(a.power === props.mine) || Number(b.near) - Number(a.near)));
 const all = ref(false);

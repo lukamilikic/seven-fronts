@@ -43,7 +43,7 @@ class EndingTest extends GameTestCase
         $this->actingAs($host)->post('/games', ['name' => 'Secret', 'is_public' => false, 'order_hours' => 24, 'adjust_hours' => 12, 'last_year' => 'drawn'])->assertRedirect();
         $game = Game::latest('id')->first();
         $this->assertTrue($game->last_year_drawn);
-        $this->assertContains($game->last_year, [1945, 1946, 1947]);
+        $this->assertContains($game->last_year, range(1945, 1950));
         $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->where('game.lastYear', 'drawn'));
         $this->get('/')->assertInertia(fn (Page $page) => $page->where('mine.rows.0.terms.last_year', 'drawn'));
         $game->update(['status' => GameStatus::Ended]);

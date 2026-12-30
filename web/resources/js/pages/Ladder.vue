@@ -22,7 +22,7 @@ const page = usePage<{ user: { name: string } }>();
         <h1>Players</h1>
         <section class="pad">
             <label class="which">Show <select :value="season?.id ?? ''" @change="pick(($event.target as HTMLSelectElement).value)"><option value="">Ratings, over all time</option><option v-for="s in seasons" :key="s" :value="s">Season: {{ title(s) }}</option></select></label>
-            <p v-if="season" class="note">What ratings gained and lost from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. Everyone starts a season from zero. {{ season.over ? 'This one is over, and stays as it is.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <p v-if="season" class="note">What ratings gained and lost from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. Everyone starts a season from zero. {{ season.over ? 'This one is over.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
             <p v-else class="note">Everyone starts at 1000. Public games with at least four people are rated: among equals, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14. When the last year ends a game, the point is shared by centers. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
             <table v-if="rows.length">
                 <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">{{ season ? 'Gained' : 'Rating' }}</th></tr></thead>
@@ -42,9 +42,9 @@ const page = usePage<{ user: { name: string } }>();
         </section>
         <section v-if="powers.length" class="pad">
             <h2>The powers</h2>
-            <p class="note">How each has done in {{ powers[0].games === 1 ? 'the first rated game' : `the last ${powers[0].games} rated games` }}.{{ powers[0].games < 30 ? ' That is too few to tell luck from strength.' : powers[0].games < 150 ? ' A gap of less than three centers can still be luck.' : ' That is enough to trust all but small gaps.' }}</p>
+            <p class="note">How each has done in {{ powers[0].games === 1 ? 'the first rated game' : `the last ${powers[0].games} rated games` }}: how often it came first, shared a draw or was eliminated, and its centers at the end.{{ powers[0].games < 30 ? ' That is too few to tell luck from strength.' : powers[0].games < 150 ? ' A gap of less than three centers can still be luck.' : ' That is enough to trust all but small gaps.' }}</p>
             <table>
-                <thead><tr><th>Power</th><th class="n">Came first</th><th class="n">Shared a draw</th><th class="n">Eliminated</th><th class="n">Centers at the end</th></tr></thead>
+                <thead><tr><th>Power</th><th class="n">First</th><th class="n">Draw</th><th class="n">Out</th><th class="n">Centers</th></tr></thead>
                 <tbody><tr v-for="p in powers" :key="p.power"><td><Emblem :power="p.power" />{{ names[p.power].name }}</td><td class="n">{{ p.first }}</td><td class="n">{{ p.shared }}</td><td class="n">{{ p.out }}</td><td class="n"><b>{{ p.centers }}</b></td></tr></tbody>
             </table>
         </section>
@@ -67,5 +67,6 @@ td { padding: 0.55rem 0.8rem 0.55rem 0; border-top: 1px solid var(--rule); overf
 .blank td:nth-child(2) i { width: 9rem; }
 .first { margin: 1rem 0 0; }
 .which { display: block; margin-bottom: 0.9rem; }
+@media (max-width: 40rem) { td { padding-right: 0.4rem; } }
 .you td { background: var(--marked); }
 </style>

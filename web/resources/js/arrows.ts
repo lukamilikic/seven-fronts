@@ -10,15 +10,15 @@ export const coast = lands.map((a) => a.path).join('') + shapes.scenery.land;
 export const spot = (id: string) => table[id].spot;
 
 /** An empty province has its name in the middle, so the arrow stops further out. */
-function course(from: string, to: string, type: Unit['type'] | undefined, taken: Set<string>) {
+function course(from: string, to: string, type: Unit['type'] | undefined, taken: Set<string>, start = spot(from)) {
     const via = type === 'fleet' ? channel(from, to) : undefined;
-    if (straight.includes(`${from} ${to}`)) return bend(spot(from), spot(to), 13, undefined, 0.25);
-    const usual = bend(spot(from), spot(to), taken.has(to) ? 17 : 23, via);
+    if (straight.includes(`${from} ${to}`)) return bend(start, spot(to), 13, undefined, 0.25);
+    const usual = bend(start, spot(to), taken.has(to) ? 17 : 23, via);
     // In a small province the tip would stop at the border, so there the arrow comes over the piece as well.
     const lands = (line: typeof usual) => within(to, along(line).at(-2)!);
     if (lands(usual)) return usual;
-    const hop = bend(spot(from), spot(to), 17, via, 1);
-    return lands(hop) ? hop : bend(spot(from), spot(to), 9, via);
+    const hop = bend(start, spot(to), 17, via, 1);
+    return lands(hop) ? hop : bend(start, spot(to), 9, via);
 }
 /** The mark of a home center. */
 export const star = `M${Array.from({ length: 10 }, (_, i) => [0, 1].map((q) => ((i % 2 ? 2 : 4.7) * Math.sin((i * Math.PI) / 5 - (q * Math.PI) / 2)).toFixed(2)).join(' ')).join('L')}Z`;
@@ -64,15 +64,15 @@ export const along = ({ from, control, to }: { from: number[]; control: number[]
 export type Drawn = Order & { power?: string; bad: boolean };
 /**
  * Pencil lines for the player's drafts, or for everybody's orders once they are open. A failed move ends in a bar, not an arrowhead.
- * `kind` tells what stands in a province, and `taken` where a unit does.
+ * `kind` tells what stands in a province, `taken` where a unit does, and `beside` where a beaten unit waits.
  */
-export function arrows(list: Drawn[], open: boolean, kind: (id: string) => Unit['type'] | undefined, taken: Set<string>) {
+export function arrows(list: Drawn[], open: boolean, kind: (id: string) => Unit['type'] | undefined, taken: Set<string>, beside: (id: string) => number[]) {
     return list.flatMap((o) => {
         const by = { at: o.at, power: 'power' in o ? (o.power as string) : '' };
         if ((o.action === 'move' || o.action === 'retreat') && o.to) {
             // A convoyed move is only a wish until a fleet carries it.
             const wish = !open && o.convoy && !list.some((c) => c.action === 'convoy' && c.from === o.at && c.to === o.to);
-            return [{ ...by, kind: wish ? 'move promised' : 'move', bad: o.bad, ...course(o.at, o.to, kind(o.at), taken) }];
+            return [{ ...by, kind: wish ? 'move promised' : 'move', bad: o.bad, ...course(o.at, o.to, kind(o.at), taken, o.action === 'retreat' ? beside(o.at) : undefined) }];
         }
         if ((o.action === 'support' || o.action === 'convoy') && o.from && o.to !== undefined) {
             // Someone else's move is only a promise until the orders open, so it is drawn faintly.

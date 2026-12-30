@@ -108,6 +108,23 @@ test('orders that did not arrive are said to be unsealed, and a second window fo
     await expect(page.getByText('All orders are open')).toBeVisible({ timeout: 30_000 });
 });
 
+test('an idea keeps the units that should hold', async ({ browser }) => {
+    const page = await signIn(browser, 6);
+    await startGame(page);
+    await page.getByRole('button', { name: /^Start now with 6 computer players/ }).click();
+    await page.getByRole('button', { name: 'Try out ideas' }).click();
+    const add = page.getByLabel('Add a unit');
+    const [first, second] = await add.locator('option:not([value=""])').evaluateAll((list) => list.map((o) => (o as HTMLOptionElement).value));
+    await add.selectOption(first);
+    await add.selectOption(second);
+    await expect(page.getByRole('button', { name: /^Leave .* out$/ })).toHaveCount(2);
+    await page.getByRole('button', { name: /^Leave .* out$/ }).last().click();
+    await page.getByRole('button', { name: 'See what would happen' }).click();
+    await expect(page.getByText('held', { exact: true })).toHaveCount(1);
+    await page.getByRole('button', { name: 'Change the orders' }).click();
+    await expect(page.getByRole('button', { name: /^Leave .* out$/ })).toHaveCount(1);
+});
+
 test('orders written without a connection are not replaced by those of another device', async ({ browser }) => {
     const page = await signIn(browser, 2);
     await join(await signIn(browser, 3), await startGame(page));

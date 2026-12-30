@@ -8,7 +8,8 @@ import { useDrafting } from '../drafting.ts';
 import { useDrafts, type Mine } from '../drafts.ts';
 import { echo } from '../echo.ts';
 import Emblem from '../Emblem.vue';
-import { endsAfter, type Game, type Seat } from '../game.ts';
+import Filled from '../Filled.vue';
+import { lastYearRule, type Game, type Outlook, type Seat } from '../game.ts';
 import { sights, standing, type After } from '../explain.ts';
 import Leave from '../Leave.vue';
 import PowersTable from '../PowersTable.vue';
@@ -39,6 +40,7 @@ const props = defineProps<{
     mine: { power: string; decides: boolean; orders: Order[] | null; ready: boolean; version: string; canVote: boolean; voted: boolean; drawProposed: boolean; time: { mine: boolean; for: number; of: number; more: boolean } } | null;
     chats: ChatRow[] | null;
     canWrite: boolean;
+    outlook: Outlook | null;
     intercepts: Intercepts | null;
     chatting: boolean;
     thread: Thread | null;
@@ -67,7 +69,7 @@ const { lost, busy, dirty, clash, theirs, ours, autosave, save, lastToSeal, aske
     saved: (sealed) => { selected.value = null; if (sealed) play('seal'); },
 });
 /** The refusal has done its work once the player has chosen. */
-const takeTheirs = () => { router.replaceProp('errors', {}); theirs(); };
+const settle = (choice: () => void) => { router.replaceProp('errors', {}); choice(); pad.value?.scrollTo(0, 0); };
 const leaving = () => { if (document.visibilityState === 'hidden') autosave(); };
 onMounted(() => { document.addEventListener('visibilitychange', leaving); window.addEventListener('online', autosave); });
 onUnmounted(() => { autosave(); document.removeEventListener('visibilitychange', leaving); window.removeEventListener('online', autosave); });
@@ -81,7 +83,7 @@ const sealing = computed(() => {
     return {
         text: phase === 'builds' ? `${given} of ${Math.abs(owed)} chosen` : `${given} of ${orders.value.length} ${phase === 'orders' ? 'have orders' : 'decided'}`,
         label: lastToSeal.value ? 'Seal and open the turn' : 'Seal orders',
-        off: busy.value || !orders.value.every(isComplete) || (owed < 0 && orders.value.length < -owed),
+        off: busy.value || clash.value || !orders.value.every(isComplete) || (owed < 0 && orders.value.length < -owed),
     };
 });
 
@@ -95,7 +97,7 @@ const differing = computed(() => {
 const pad = useTemplateRef<HTMLElement>('pad');
 
 // ---- trying things out: any unit on the board, nothing saved ----
-const { author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus } =
+const { held, hold, author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus } =
     useIdeas(props.game.id, () => props.phase, () => !!props.mine?.decides && !props.mine.ready, orders, pad);
 /** Whoever may read a plan: one power, or everyone where that is the only way to write. */
 const readers = computed(() => (props.game.practice || !props.canWrite || !props.phase?.open || props.game.press === 'none' ? [] : [
@@ -230,7 +232,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
     <main v-if="!phase" class="waiting pad">
         <h1>{{ game.name }}</h1>
         <p>{{ seats.length }} of 7 players have joined. The game starts by itself when the seventh does, and powers are dealt at random.</p>
-        <p>Orders: {{ game.orderHours }} hours. Retreats and builds: {{ game.adjustHours }} hours. {{ game.lastYear ? `The game ends after ${endsAfter(game)}, and whoever has the most centers comes first.` : '' }}{{ game.reliable ? ' Only for players who rarely miss a turn or give up.' : '' }}{{ game.grace ? ' Once for each player, the game waits a day longer if they have saved nothing.' : '' }}{{ game.reveal ? ' When it is over, all private messages and intercepts are opened to everyone.' : '' }}{{ game.anonymous ? ' Names stay hidden until it is over.' : '' }}{{ game.press === 'public' ? ' Messages go to everyone at once.' : game.press === 'none' ? ' There are no messages during the game.' : '' }}</p>
+        <p>Orders: {{ game.orderHours }} hours. Retreats and builds: {{ game.adjustHours }} hours. {{ lastYearRule(game) }}{{ game.reliable ? ' Only for players who rarely miss a turn or give up.' : '' }}{{ game.grace ? ' Once for each player, the game waits a day longer if they have saved nothing.' : '' }}{{ game.reveal ? ' When it is over, all private messages and intercepts are opened to everyone.' : '' }}{{ game.anonymous ? ' Names stay hidden until it is over.' : '' }}{{ game.press === 'public' ? ' Messages go to everyone at once.' : game.press === 'none' ? ' There are no messages during the game.' : '' }}</p>
         <p v-if="error" class="error" role="alert">{{ error }}</p>
         <button v-if="!seat" class="main" @click="post(`/games/${game.id}/join`)">Join this game</button>
         <ol class="chairs">
@@ -274,19 +276,20 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
             </template>
 
             <template v-else-if="sheet === 'orders' && trying">
-                <header><div><h1 ref="labTitle" tabindex="-1">{{ ahead ? `What if: ${named(board)}` : author ? `${author}, ${named(board)}` : 'Try it out' }}</h1><p class="note">{{ ahead ? 'One turn further, if it went as you tried it. Retreats and builds are filled in for you.' : author ? 'See how it would work out, or change it. Nobody is told unless you send it back.' : 'Give orders to any unit and see how they work out. Nobody is told unless you send it to them.' }}</p></div></header>
+                <header><div><h1 ref="labTitle" tabindex="-1">{{ ahead ? `What if: ${named(board)}` : author ? `${author}, ${named(board)}` : 'Try it out' }}</h1><p class="note">{{ ahead ? 'One turn further, if it went as you tried it.' : author ? 'See how it would work out, or change it. Nobody is told unless you send it back.' : 'Give orders to any unit and see how they work out. Nobody is told unless you send it to them.' }}</p></div></header>
                 <blockquote v-if="author && remark && !ahead">{{ remark }}</blockquote>
+                <Filled v-if="ahead" :reports="ahead.filled" />
                 <template v-if="tried">
                     <div class="step">
                         <button v-if="tried.next" type="button" class="main" @click="goAhead">On to {{ named(tried.next.state) }}</button>
                         <button type="button" @click="change">Change the orders</button>
                     </div>
-                    <Results v-model:pointed="pointed" :results="tried.results" brief :mine="seat?.power" :before="board" :after="tried.after" />
+                    <Results v-model:pointed="pointed" :results="tried.results" brief :told="held" :mine="seat?.power" :before="board" :after="tried.after" />
                 </template>
                 <template v-else>
                     <p class="note lead tell" :class="{ warned: lab.warned.value }">{{ lab.hint.value }}</p>
                     <p v-if="labError" class="error lead" role="alert">{{ labError }}</p>
-                    <OrdersForm v-model:orders="lab.orders.value" v-model:selected="lab.selected.value" :state="board" power="*" :ready="false" :saved="false" dirty :busy="attempt.processing" :sendable="!!readers.length && !!plan.length" @save="experiment" @send="toSending" />
+                    <OrdersForm v-model:orders="lab.orders.value" v-model:selected="lab.selected.value" :state="board" power="*" :ready="false" :saved="false" dirty :busy="attempt.processing" :held @hold="hold" :sendable="!!readers.length && !!plan.length" @save="experiment" @send="toSending" />
                 </template>
                 <div class="step">
                     <button v-if="usable" type="button" @click="adopt">Use my {{ ahead ? `${named(phase.state)} ` : '' }}orders</button>
@@ -344,10 +347,10 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                     <div v-if="clash" class="clash" role="alert">
                         <p><b>You saved other orders in another window or on another device.</b> Which ones count?</p>
                         <ul v-if="differing.length"><li v-for="d in differing" :key="d.at"><b>{{ provinces[d.at].name }}</b>: {{ d.here }} here, {{ d.there }} there</li></ul>
-                        <div><button type="button" class="main" @click="ours">Keep these</button><button type="button" @click="takeTheirs">Use the other ones</button></div>
+                        <div><button type="button" class="main" @click="settle(ours)">Keep these</button><button type="button" @click="settle(theirs)">Use the other ones</button></div>
                     </div>
                     <p v-if="hint" class="note lead tell" :class="{ warned }" aria-live="polite">{{ hint }}</p>
-                    <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :error="clash ? '' : error" :kept :last="lastToSeal" :asked :opening="!phase.waiting" @save="save" @wait="asked = false" @find="(at) => map?.find(at)" />
+                    <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :torn="clash" :error="clash ? '' : error" :kept :last="lastToSeal" :asked :opening="!phase.waiting" @save="save" @wait="asked = false" @find="(at) => map?.find(at)" />
                 </template>
                 <p v-else-if="seat && !seat.alive && phase.open" class="lead"><b>{{ The(seat.power!) }} is out of the game.</b> You can follow it here to the end, and still read your messages.</p>
                 <p v-else-if="mine" class="lead">{{ The(mine.power) }} has nothing to decide in this phase.</p>
@@ -384,7 +387,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? (outright.value ? 'Wo
                 <section>
                     <h1>Powers</h1>
                     <p v-if="error" class="error" role="alert">{{ error }}</p>
-                    <PowersTable :game :seats="ranked" :state="shown!" :can-write="canWrite" />
+                    <PowersTable :game :seats="ranked" :state="shown!" :can-write="canWrite" :outlook />
                     <Briefing v-if="seat?.power" :power="seat.power" :talks="game.press === 'all' && !game.practice" />
                 </section>
 

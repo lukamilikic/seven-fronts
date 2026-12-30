@@ -13,11 +13,22 @@ class Game extends Model
     public const PRACTICE_HOURS = 720;
 
     /** The first and the last year that can be drawn (11.3). */
-    public const LAST_YEARS_DRAWN = [1945, 1947];
+    public const LAST_YEARS_DRAWN = [1945, 1950];
 
     protected $guarded = [];
 
     protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'last_year_drawn' => 'boolean', 'sharers' => 'array'];
+
+    /** Every autumn from the first year on is the last one with a chance of one in three, so nobody can count on another. */
+    public static function drawLastYear(): int
+    {
+        [$year, $latest] = self::LAST_YEARS_DRAWN;
+        while ($year < $latest && random_int(1, 3) > 1) {
+            $year++;
+        }
+
+        return $year;
+    }
 
     /** The last year as far as anyone may know it (11.3). */
     public function knownLastYear(): int|string|null

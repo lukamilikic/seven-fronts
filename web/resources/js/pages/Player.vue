@@ -40,7 +40,7 @@ const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year',
 main { width: min(100% - 2.8rem, 46rem); margin: 1.75rem auto 3rem; }
 h1 { margin-bottom: 1.2rem; font-size: clamp(1.75rem, 4vw, 2.3rem); color: #fff; overflow-wrap: anywhere; }
 .pad { padding: 1.9rem 1.6rem 1.6rem; overflow-x: auto; }
-dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); gap: 0.8rem 1rem; margin: 0 0 1.1rem; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); align-items: start; gap: 0.8rem 1rem; margin: 0 0 1.1rem; }
 dl div { display: flex; flex-direction: column-reverse; }
 dt { color: var(--soft); }
 dd { margin: 0; font: 600 2rem/1.1 var(--display); }
