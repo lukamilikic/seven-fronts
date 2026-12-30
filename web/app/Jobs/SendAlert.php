@@ -38,6 +38,9 @@ class SendAlert implements ShouldQueue
     {
         $seat = Seat::with('user', 'game')->findOrFail($this->seatId);
         $user = $seat->user;
+        if (! $user) {
+            return; // the computer has the seat by now
+        }
         $alert = match ($this->kind) {
             'message' => $this->message($seat, $resolver->map()['powers']),
             'turn' => $this->turn($seat, $games),
@@ -73,7 +76,7 @@ class SendAlert implements ShouldQueue
         return new Alert(
             title: $powers[$message->seat->power]['name']."$to, {$seat->game->name}",
             body: (string) str($message->body)->limit(160),
-            url: route('games.messages', [$seat->game_id, $message->conversation_id], false),
+            url: route('games.messages', [$seat->game_id, $message->conversation], false),
             tag: "conversation-{$message->conversation_id}",
             // One email per conversation until it is read, not one per message.
             mayEmail: ! $message->conversation->messages()->where('id', '>', $member->read_to)->where('id', '<', $message->id)->exists(),
@@ -99,7 +102,11 @@ class SendAlert implements ShouldQueue
 
     private function ended(Seat $seat, array $powers): ?Alert
     {
-        $body = $seat->game->status === GameStatus::Won ? "{$powers[$seat->game->winner]['name']} won the game." : 'The survivors agreed to a draw.';
+        $body = match ($seat->game->status) {
+            GameStatus::Won => "{$powers[$seat->game->winner]['name']} won the game.",
+            GameStatus::Drawn => 'The game ended in a draw between the survivors.',
+            default => 'Nobody is left to play it.',
+        };
 
         return $seat->user->wants('resolved') ? $this->aboutGame($seat, "{$seat->game->name} is over", $body) : null;
     }

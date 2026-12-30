@@ -10,6 +10,7 @@ use App\Models\Game;
 use App\Models\Intercept;
 use App\Models\Member;
 use App\Models\Message;
+use App\Models\Phase;
 use App\Models\Seat;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -46,10 +47,11 @@ class Messenger
         return $this->locked($game->id, function (Game $game) use ($user, $seatIds, $body) {
             $seat = $this->seatOf($user, $game);
             $this->require($game->status !== GameStatus::Lobby, 'Messages open when the game starts.');
-            $others = $game->seats()->whereKey($seatIds)->whereKeyNot($seat->id)->pluck('id');
+            $others = $game->seats()->whereKey($seatIds)->whereKeyNot($seat->id)->get();
             $this->require($others->isNotEmpty() && $others->count() === count(array_unique($seatIds)), 'Choose who to write to.');
+            $this->require($others->contains(fn (Seat $s) => ! $s->isComputer()), 'Computer players do not read messages.');
 
-            return $this->post($seat, $this->between($game, $others->push($seat->id)), $body);
+            return $this->post($seat, $this->between($game, $others->pluck('id')->push($seat->id)), $body);
         });
     }
 
@@ -66,13 +68,16 @@ class Messenger
     private function post(Seat $seat, Conversation $conversation, string $body): Message
     {
         $this->require($this->canWrite($seat), 'Your power is out of the game. You can still read.');
-        $message = $conversation->messages()->create(['seat_id' => $seat->id, 'user_id' => $seat->user_id, 'body' => $body]);
+        $message = $conversation->messages()->create([
+            'seat_id' => $seat->id, 'user_id' => $seat->user_id, 'body' => $body,
+            'number' => $conversation->messages()->max('number') + 1, 'phase' => $seat->game->phases()->max('number'),
+        ]);
         $members = $conversation->members()->with('seat')->get();
         $members->firstWhere('seat_id', $seat->id)->update(['read_to' => $message->id]);
-        foreach ($members->where('seat_id', '!=', $seat->id) as $member) {
+        foreach ($members->where('seat_id', '!=', $seat->id)->whereNotNull('seat.user_id') as $member) {
             SendAlert::dispatch('message', $member->seat_id, $message->id)->delay(self::ALERT_AFTER_SECONDS);
         }
-        MessagePosted::dispatch($members->pluck('seat.user_id')->all());
+        MessagePosted::dispatch($members->pluck('seat.user_id')->filter()->values()->all());
 
         return $message;
     }
@@ -85,7 +90,7 @@ class Messenger
 
     public function markRead(Seat $seat, Conversation $conversation, int $upTo): void
     {
-        $seen = $conversation->messages()->where('id', '<=', $upTo)->max('id');
+        $seen = $conversation->messages()->where('number', '<=', $upTo)->max('id');
         $seat->memberships()->where('conversation_id', $conversation->id)->where('read_to', '<', $seen ?? 0)->update(['read_to' => $seen]);
     }
 
@@ -99,7 +104,7 @@ class Messenger
         $last = Message::with('seat')->findMany($members->pluck('messages_max_id')->filter())->keyBy('id');
 
         return $members->sortBy([['conversation.is_public', 'desc'], ['messages_max_id', 'desc']])->values()->map(fn (Member $m) => [
-            'id' => $m->conversation_id,
+            'id' => $m->conversation->token,
             'isPublic' => $m->conversation->is_public,
             'powers' => $m->conversation->members->where('seat_id', '!=', $seat->id)->pluck('seat.power')->values(),
             'unread' => $m->unread,
@@ -118,32 +123,45 @@ class Messenger
             ->latest('id')->limit($count + 1)->get();
 
         return [
-            'id' => $conversation->id,
+            'id' => $conversation->token,
             'earlier' => $messages->count() > $count,
             'messages' => $messages->take($count)->reverse()->values()->map(fn (Message $m) => [
-                'id' => $m->id, 'power' => $m->seat->power, 'player' => $m->user->name, 'mine' => $m->user_id === $seat->user_id,
-                'body' => $m->body, 'at' => $m->created_at->toIso8601String(),
+                'id' => $m->number, 'power' => $m->seat->power, 'player' => $m->user->name, 'mine' => $m->user_id === $seat->user_id,
+                'phase' => $m->phase, 'body' => $m->body, 'at' => $m->created_at->toIso8601String(),
             ]),
         ];
     }
 
-    /** Shows one random private message of another power, from a conversation this seat is not in (1.3). */
-    public function intercept(User $user, Game $game, int $targetId): void
+    /**
+     * Shows one random private message of another power, from a conversation this seat is not in (1.3).
+     *
+     * Each conversation counts once per phase, so nobody can bury a secret under small talk. One attempt per phase,
+     * found or not, so asking about everybody in turn does not tell who is writing to whom.
+     */
+    public function intercept(User $user, Game $game, int $targetId): bool
     {
-        $this->locked($game->id, function (Game $game) use ($user, $targetId) {
+        return $this->locked($game->id, function (Game $game) use ($user, $targetId) {
             $seat = $this->seatOf($user, $game);
             $this->require($game->status === GameStatus::Active && $this->canWrite($seat), 'Only a power that is still in the game can intercept messages.');
             $this->require($this->interceptsLeft($seat), 'You have used all your intercepts.');
             $this->require($targetId !== $seat->id && $game->seats()->whereKey($targetId)->exists(), 'Choose another power.');
+            $phase = $game->openPhase;
+            $this->require($seat->intercept_phase < $phase->number, 'You have already tried to intercept in this phase. Try again in the next one.');
+            $seat->update(['intercept_phase' => $phase->number]);
 
-            $message = Message::where('interceptable', true)
+            $recent = $game->phases()->get(['number', 'state'])->filter(fn (Phase $p) => $p->state['year'] >= $phase->state['year'] - 1)->min('number');
+            $places = Message::where('interceptable', true)->where('phase', '>=', $recent)
                 ->whereNotIn('id', $seat->intercepts()->select('message_id'))
                 ->whereHas('conversation', fn (Builder $q) => $q->where('is_public', false)
                     ->whereRelation('members', 'seat_id', $targetId)
                     ->whereDoesntHave('members', fn (Builder $q) => $q->where('seat_id', $seat->id)))
-                ->inRandomOrder()->first();
-            $this->require($message, 'There is nothing to intercept there yet. You keep your intercept.');
-            $seat->intercepts()->create(['user_id' => $user->id, 'message_id' => $message->id]);
+                ->get(['id', 'conversation_id', 'phase'])->groupBy(fn (Message $m) => "{$m->conversation_id} {$m->phase}");
+            if ($places->isEmpty()) {
+                return false;
+            }
+            $seat->intercepts()->create(['user_id' => $user->id, 'message_id' => $places->random()->random()->id]);
+
+            return true;
         });
     }
 
@@ -157,9 +175,10 @@ class Messenger
     {
         return [
             'left' => $seat->game->status === GameStatus::Active && $this->canWrite($seat) ? $this->interceptsLeft($seat) : null,
+            'tried' => $seat->game->openPhase && $seat->intercept_phase >= $seat->game->openPhase->number,
             'found' => $seat->intercepts()->where('user_id', $seat->user_id)->with('message.seat', 'message.conversation.members.seat')->oldest('id')->get()
-                ->map(fn (Intercept $i) => [
-                    'id' => $i->id, 'from' => $i->message->seat->power,
+                ->map(fn (Intercept $i, int $n) => [
+                    'id' => $n, 'from' => $i->message->seat->power,
                     'to' => $i->message->conversation->members->where('seat_id', '!=', $i->message->seat_id)->pluck('seat.power')->values(),
                     'body' => $i->message->body, 'at' => $i->message->created_at->toIso8601String(),
                 ]),

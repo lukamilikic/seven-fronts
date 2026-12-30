@@ -1,0 +1,178 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\GameStatus;
+use App\Models\Game;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Page;
+use Tests\GameTestCase;
+
+/** How games end besides 18 centers and a vote, and how players come and go. */
+class EndingTest extends GameTestCase
+{
+    use RefreshDatabase;
+
+    private function yearEnds(Game $game, array $state = []): void
+    {
+        $phase = $this->phase($game);
+        $phase->update(['state' => $state + ['season' => 'autumn'] + $phase->state]);
+        $this->expire($game);
+    }
+
+    public function test_the_leader_wins_after_the_last_year(): void
+    {
+        $game = $this->startedGame(['last_year' => 1943]);
+        $this->yearEnds($game, ['year' => 1942]);
+        $this->assertSame(GameStatus::Active, $game->refresh()->status);
+
+        $this->yearEnds($game, ['year' => 1943]);
+        $this->assertSame([GameStatus::Won, 'FR'], [$game->refresh()->status, $game->winner]); // it began with four
+        $final = $game->phases()->latest('number')->first();
+        $this->assertSame(['finished', 1943, 'FR'], [$final->state['phase'], $final->state['year'], $final->state['winner']]);
+        $this->assertSame(1, $final->number - $game->phases()->whereNotNull('results')->max('number'));
+    }
+
+    public function test_leaders_who_are_tied_after_the_last_year_draw(): void
+    {
+        $game = $this->startedGame(['last_year' => 1943]);
+        $this->yearEnds($game, ['year' => 1943, 'centers' => ['BER' => 'DE', 'PAR' => 'FR'], 'units' => [['power' => 'DE', 'type' => 'army', 'at' => 'BER'], ['power' => 'FR', 'type' => 'army', 'at' => 'PAR']]]);
+        $this->assertSame([GameStatus::Drawn, null], [$game->refresh()->status, $game->winner]);
+    }
+
+    public function test_three_years_without_a_change_are_a_draw(): void
+    {
+        $game = $this->startedGame();
+        $phases = 0;
+        while ($game->refresh()->status === GameStatus::Active && $phases++ < 30) {
+            $this->expire($game); // everyone holds, so nothing ever changes hands
+        }
+        $this->assertSame(GameStatus::Drawn, $game->status);
+        $final = $game->phases()->latest('number')->first();
+        $this->assertSame([1941, 'finished'], [$final->state['year'], $final->state['phase']]);
+        $this->actingAs($this->seat($game, 'DE')->user)->put("/games/{$game->id}/seen", ['up_to' => 99]);
+        $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->has('years', 4)->where('years.3.year', 1941)->where('game.status', 'drawn'));
+    }
+
+    public function test_the_same_players_can_play_again(): void
+    {
+        $game = $this->startedGame(['last_year' => 1946]);
+        [$first, $second] = $game->seats->map->user->all();
+        $this->assertRefused('not over', fn () => $this->games->rematch($first, $game));
+        $game->update(['status' => GameStatus::Drawn]);
+        $this->assertRefused('not in this game', fn () => $this->games->rematch(User::factory()->create(), $game));
+
+        $next = $this->games->rematch($first, $game);
+        $this->assertSame($next->id, $this->games->rematch($second, $game->refresh())->id);
+        $this->assertSame($next->id, $this->games->rematch($second, $game->refresh())->id);
+        $this->assertSame([2, 1946, false], [$next->seats()->count(), $next->last_year, $next->is_public]);
+    }
+
+    public function test_a_guest_leaves_the_lobby_and_a_host_closes_it(): void
+    {
+        $game = $this->lobby();
+        $this->games->join($guest = User::factory()->create(), $game);
+        $this->actingAs($guest)->post("/games/{$game->id}/leave")->assertRedirect('/');
+        $this->assertSame(1, $game->seats()->count());
+        $this->actingAs(User::find($game->host_id))->post("/games/{$game->id}/leave");
+        $this->assertDatabaseCount('games', 0);
+
+        $running = $this->startedGame();
+        $this->assertRefused('already started', fn () => $this->games->leave($this->seat($running, 'DE')->user, $running));
+    }
+
+    public function test_giving_up_opens_the_seat_at_once(): void
+    {
+        $game = $this->startedGame();
+        $quitter = $this->seat($game, 'FR')->user;
+        $this->holdAll($game, ['US', 'SU', 'JP', 'IT', 'DE', 'GB']);
+        $this->assertSame(1, $this->phase($game)->number);
+        $this->actingAs($quitter)->post("/games/{$game->id}/resign")->assertSessionHasNoErrors();
+        $this->assertSame(2, $this->phase($game)->number); // nobody waits for the one who left
+
+        $this->games->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
+        $this->assertSame(1, $quitter->refresh()->seats_left);
+    }
+
+    public function test_the_record_counts_finished_games_against_people(): void
+    {
+        $user = User::factory()->create(['name' => 'Ada L.']);
+        $results = [];
+        foreach (['won', 'drew', 'eliminated', 'survived', 'private', 'practice'] as $result) {
+            $game = $this->startedGame(['name' => "Game $result", 'is_public' => $result !== 'private']);
+            $seat = $this->seat($game, 'DE');
+            $seat->update(['user_id' => $user->id]);
+            $game->update(match ($result) {
+                'drew', 'private', 'practice' => ['status' => GameStatus::Drawn],
+                default => ['status' => GameStatus::Won, 'winner' => $result === 'won' ? 'DE' : 'FR'],
+            });
+            if ($result === 'eliminated') {
+                $game->openPhase->update(['state' => ['units' => [], 'centers' => ['PAR' => 'FR']] + $game->openPhase->state]);
+            }
+            if ($result === 'practice') {
+                $game->seats()->whereKeyNot($seat->id)->update(['user_id' => null]);
+            }
+            $results[] = $result;
+        }
+        $this->actingAs(User::factory()->create())->get('/players/Ada%20L.')->assertInertia(fn (Page $page) => $page->component('Player')
+            ->where('record', ['won' => 1, 'drew' => 2, 'survived' => 1, 'eliminated' => 1])->has('games', 5)->missing('email')
+            ->where('games.0.name', 'Private game')->where('games.0.id', null));
+    }
+
+    public function test_public_games_need_a_confirmed_address(): void
+    {
+        Notification::fake();
+        $user = User::factory()->unverified()->create();
+        $game = $this->lobby();
+        $settings = ['name' => 'Mine', 'order_hours' => 24, 'adjust_hours' => 12];
+        $this->assertRefused('Confirm your email', fn () => $this->games->join($user, $game));
+        $this->assertRefused('Confirm your email', fn () => $this->games->create($user, $settings + ['is_public' => true]));
+        $this->games->create($user, $settings + ['is_public' => false]);
+
+        $this->actingAs($user)->post('/verify-email');
+        Notification::assertSentTo($user, \Illuminate\Auth\Notifications\VerifyEmail::class, function ($mail) use ($user) {
+            $this->get($mail->toMail($user)->actionUrl)->assertRedirect('/');
+
+            return true;
+        });
+        $this->games->join($user->refresh(), $game);
+        $this->assertSame(2, $game->seats()->count());
+    }
+
+    public function test_a_report_shows_the_owner_who_shares_an_address(): void
+    {
+        $game = $this->startedGame();
+        [$a, $b, $c] = $game->seats->map->user->all();
+        $a->forceFill(['address_hash' => 'same'])->save();
+        $b->forceFill(['address_hash' => 'same'])->save();
+        $this->actingAs(User::factory()->create())->post('/feedback', ['body' => 'x', 'game_id' => $game->id])->assertNotFound();
+        $this->actingAs($c)->post('/feedback', ['body' => 'These two are one person', 'game_id' => $game->id])->assertSessionHasNoErrors();
+        $this->get('/feedback')->assertInertia(fn (Page $page) => $page->where('rows', null));
+        config(['game.owner_id' => $c->id]);
+        $this->get('/feedback')->assertInertia(fn (Page $page) => $page->where('rows.0.game.sharing', [[$a->name, $b->name]]))->assertDontSee('address_hash');
+    }
+
+    public function test_the_health_check_notices_turns_that_do_not_open(): void
+    {
+        $game = $this->startedGame();
+        $this->get('/up')->assertOk();
+        $this->travelTo($this->phase($game)->deadline_at->addMinutes(6));
+        $this->get('/up')->assertStatus(500);
+        $this->artisan('schedule:run');
+        $this->get('/up')->assertOk();
+    }
+
+    public function test_a_lost_job_does_not_stall_a_game_that_is_ready(): void
+    {
+        $game = $this->startedGame();
+        $phase = $this->phase($game);
+        foreach ($game->seats as $seat) {
+            $unit = collect($phase->state['units'])->firstWhere('power', $seat->power);
+            $phase->submissions()->create(['seat_id' => $seat->id, 'ready' => true, 'orders' => [['at' => $unit['at'], 'action' => 'hold']]]);
+        }
+        $this->artisan('schedule:run');
+        $this->assertSame(2, $this->phase($game)->number);
+    }
+}

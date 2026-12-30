@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use Illuminate\Support\Arr;
+
 /**
  * Six lessons in ten steps, all played as France and settled by the real resolver.
  *
@@ -144,7 +146,7 @@ class Tutorial
             'passed' => $passed,
             'text' => $passed ? $step['done'] : $step['hint'],
             'results' => $output['results'],
-            'centers' => $output['state']['centers'],
+            'after' => Arr::only($output['state'], ['units', 'dislodged', 'centers']),
         ];
     }
 

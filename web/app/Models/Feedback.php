@@ -12,6 +12,11 @@ class Feedback extends Model
 
     protected $guarded = [];
 
+    public function game(): BelongsTo
+    {
+        return $this->belongsTo(Game::class);
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

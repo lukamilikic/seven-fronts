@@ -5,6 +5,7 @@ use App\Http\Controllers\DemoController;
 use App\Http\Controllers\FeedbackController;
 use App\Http\Controllers\GameController;
 use App\Http\Controllers\MessageController;
+use App\Http\Controllers\PlayerController;
 use App\Http\Controllers\RulesController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TrustController;
@@ -44,6 +45,8 @@ Route::middleware('auth')->group(function () {
     Route::delete('/devices', [SettingsController::class, 'removeDevice']);
     Route::get('/feedback', [FeedbackController::class, 'index']);
     Route::post('/logout', [AuthController::class, 'logout']);
+    Route::get('/verify-email/{id}/{hash}', [AuthController::class, 'verify'])->middleware(['signed', 'throttle:6,1'])->name('verification.verify');
+    Route::post('/verify-email', [AuthController::class, 'sendVerification'])->middleware('throttle:mail');
 
     Route::get('/tutorial/leave', [TutorialController::class, 'leave']);
     Route::get('/tutorial/{step?}', [TutorialController::class, 'show'])->whereNumber('step');
@@ -62,6 +65,14 @@ Route::middleware('auth')->group(function () {
     Route::put('/conversations/{conversation}/read', [MessageController::class, 'read']);
     Route::put('/conversations/{conversation}/mute', [MessageController::class, 'mute']);
     Route::post('/games/{game}/join', [GameController::class, 'join']);
+    Route::post('/practice', [GameController::class, 'practice'])->middleware('throttle:20,1');
+    Route::post('/games/{game}/fill', [GameController::class, 'fill']);
+    Route::post('/games/{game}/leave', [GameController::class, 'leave']);
+    Route::post('/games/{game}/resign', [GameController::class, 'resign']);
+    Route::post('/games/{game}/rematch', [GameController::class, 'rematch']);
+    Route::put('/games/{game}/seen', [GameController::class, 'seen']);
+    Route::post('/games/{game}/try', [GameController::class, 'try'])->middleware('throttle:60,1');
+    Route::get('/players/{user:name}', PlayerController::class);
     Route::put('/phases/{phase}/orders', [GameController::class, 'saveOrders']);
     Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
     Route::post('/seats/{seat}/take', [GameController::class, 'takeSeat']);

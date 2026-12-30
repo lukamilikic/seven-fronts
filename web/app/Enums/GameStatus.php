@@ -8,4 +8,6 @@ enum GameStatus: string
     case Active = 'active';
     case Won = 'won';
     case Drawn = 'drawn';
+    /** Nobody who plays is left: only computer players, or no one at all. */
+    case Ended = 'ended';
 }

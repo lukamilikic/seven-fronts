@@ -37,7 +37,7 @@ class DemoController extends Controller
         $output = $this->demo->play($state, $data['orders']);
         $request->session()->put('demo', $output['state']);
 
-        return redirect('/demo/year')->with('played', ['state' => $state, 'results' => $output['results']]);
+        return redirect('/demo/year')->with('played', ['state' => $state, 'results' => $output['results'], 'after' => $output['after']]);
     }
 
     public function restart(Request $request): RedirectResponse

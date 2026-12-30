@@ -74,8 +74,8 @@ class PhaseTest extends GameTestCase
     {
         $game = $this->startedGame();
         $this->travelTo($this->phase($game)->deadline_at);
-        $this->assertRefused('closed', fn () => $this->holdAll($game, ['DE']));
-        $this->assertRefused('closed', fn () => $this->games->voteDraw($this->seat($game, 'DE')->user, $this->phase($game), true));
+        $this->assertRefused('This turn is over', fn () => $this->holdAll($game, ['DE']));
+        $this->assertRefused('This turn is over', fn () => $this->games->voteDraw($this->seat($game, 'DE')->user, $this->phase($game), true));
     }
 
     public function test_outsiders_and_malformed_orders_are_refused(): void

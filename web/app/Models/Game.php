@@ -11,7 +11,7 @@ class Game extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean'];
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean'];
 
     /** Public games are open to every account. Private ones need a seat or, for this session, the invite link. */
     public function visibleTo(User $user): bool

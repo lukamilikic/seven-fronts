@@ -41,7 +41,7 @@ class TutorialTest extends GameTestCase
                 ->where('attempt.results', fn ($results) => $outcome === collect($results)->map(fn ($r) => $r['order']['at'].' '.$r['outcome'].(($r['dislodged'] ?? false) ? ' out' : ''))->join(', ')));
         }
         // The last lesson swaps one center for another, and the map shows it.
-        $this->assertEquals(['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'GB', 'RHI' => 'FR'], $tutorial->play(10, $tutorial->solution(10))['centers']);
+        $this->assertEquals(['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'GB', 'RHI' => 'FR'], $tutorial->play(10, $tutorial->solution(10))['after']['centers']);
         $this->assertTrue($user->refresh()->tutorial_passed);
         $this->get('/')->assertInertia(fn (Page $page) => $page->where('tutorialPassed', true));
         $this->get('/tutorial/7')->assertInertia(fn (Page $page) => $page->where('step.number', 7));

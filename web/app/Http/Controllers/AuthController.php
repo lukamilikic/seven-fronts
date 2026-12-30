@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Foundation\Auth\EmailVerificationRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -35,8 +36,11 @@ class AuthController extends Controller
             'password' => ['required', 'confirmed', PasswordRule::min(8)],
             'timezone' => ['sometimes', 'timezone:all_with_bc'],
         ]);
-        Auth::login(User::create($data));
+        Auth::login($user = User::create($data));
+        $this->remember($request);
         $request->session()->regenerate();
+        // A mail server that is down must not cost anyone the account. The lobby offers to send it again.
+        rescue(fn () => $user->sendEmailVerificationNotification());
 
         return redirect('/tutorial'); // which leads on to an invite link, if one brought them here
     }
@@ -48,9 +52,32 @@ class AuthController extends Controller
         if (! Auth::attempt($data, remember: true)) {
             throw ValidationException::withMessages(['email' => 'That email and password do not match an account.']);
         }
+        $this->remember($request);
         $request->session()->regenerate();
 
         return redirect()->intended('/');
+    }
+
+    /** Lets the owner see that two players of a reported game share an address, without keeping the address. */
+    private function remember(Request $request): void
+    {
+        $request->user()->forceFill(['address_hash' => hash_hmac('sha256', (string) $request->ip(), config('app.key'))])->save();
+    }
+
+    public function verify(EmailVerificationRequest $request): RedirectResponse
+    {
+        $request->fulfill();
+
+        return redirect('/')->with('status', 'Your email address is confirmed.');
+    }
+
+    public function sendVerification(Request $request): RedirectResponse
+    {
+        if (! $request->user()->hasVerifiedEmail()) {
+            $request->user()->sendEmailVerificationNotification();
+        }
+
+        return back()->with('status', 'A new link is on its way to your inbox. It may land in your spam folder.');
     }
 
     public function logout(Request $request): RedirectResponse

@@ -7,6 +7,7 @@ use App\Models\Game;
 use App\Services\Messenger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class MessageController extends Controller
 {
@@ -20,7 +21,7 @@ class MessageController extends Controller
         $data = $request->validate(['seats' => ['required', 'array', 'max:6'], 'seats.*' => ['integer'], 'body' => self::BODY]);
         $message = $this->messenger->write($request->user(), $game, $data['seats'], $data['body']);
 
-        return redirect()->route('games.messages', [$game, $message->conversation_id]);
+        return redirect()->route('games.messages', [$game, $message->conversation]);
     }
 
     public function reply(Request $request, Conversation $conversation): RedirectResponse
@@ -34,7 +35,11 @@ class MessageController extends Controller
     public function intercept(Request $request, Game $game): RedirectResponse
     {
         abort_unless($game->visibleTo($request->user()), 404);
-        $this->messenger->intercept($request->user(), $game, $request->validate(['seat' => ['required', 'integer']])['seat']);
+        $found = $this->messenger->intercept($request->user(), $game, $request->validate(['seat' => ['required', 'integer']])['seat']);
+        if (! $found) {
+            // Not refused: the attempt itself is spent, and that has to be saved.
+            throw ValidationException::withMessages(['game' => 'You found nothing. You keep your intercept, and can try again in the next phase.']);
+        }
 
         return back();
     }

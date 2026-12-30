@@ -9,9 +9,13 @@ use App\Models\Phase;
 use App\Models\Seat;
 use App\Services\GameService;
 use App\Services\Messenger;
+use App\Services\Resolver;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -38,6 +42,7 @@ class GameController extends Controller
 
         return Inertia::render('Lobby', [
             'tutorialPassed' => $request->user()->tutorial_passed,
+            'verified' => $request->user()->hasVerifiedEmail(),
             'mine' => fn () => $list('mine', Game::whereHas('seats', $mine)),
             'open' => fn () => $list('open', Game::where('is_public', true)->where('status', GameStatus::Lobby)->whereDoesntHave('seats', $mine)),
             'vacant' => fn () => $list('vacant', Game::where('is_public', true)->where('status', GameStatus::Active)
@@ -59,6 +64,7 @@ class GameController extends Controller
             'name' => $game->name,
             'status' => $game->status,
             'players' => $game->seats->count(),
+            'computers' => $game->seats->whereNull('user_id')->count(),
             'orderHours' => $game->order_hours,
             'turn' => $open?->label(),
             'deadline' => $open?->deadline_at->toIso8601String(),
@@ -87,9 +93,34 @@ class GameController extends Controller
         return redirect()->route('games.show', $game);
     }
 
-    public function show(Request $request, Game $game, ?int $number = null): Response
+    /** The current turn, or first the ones that were resolved while this player was away. */
+    public function show(Request $request, Game $game, ?int $number = null): Response|RedirectResponse
     {
+        abort_unless($game->visibleTo($request->user()), 404);
+        if ($number === null && ! $request->hasHeader('X-Inertia-Partial-Data')) {
+            $seat = $game->seats()->where('user_id', $request->user()->id)->first();
+            if ($next = $seat ? $this->unseen($seat)->first() : null) {
+                return redirect()->route('games.show', [$game, $next]);
+            }
+        }
+
         return $this->page($request, $game, $number);
+    }
+
+    /** Resolved turns this player has not watched yet. */
+    private function unseen(Seat $seat): Collection
+    {
+        return $seat->game->phases()->whereNotNull('results')->where('number', '>', $seat->seen_phase)->orderBy('number')->pluck('number');
+    }
+
+    public function seen(Request $request, Game $game): RedirectResponse
+    {
+        $upTo = $request->validate(['up_to' => ['required', 'integer']])['up_to'];
+        $seat = $game->seats()->where('user_id', $request->user()->id)->firstOrFail();
+        $last = $game->phases()->whereNotNull('results')->where('number', '<=', $upTo)->max('number') ?? 0;
+        $seat->update(['seen_phase' => max($seat->seen_phase, $last)]);
+
+        return redirect()->route('games.show', $game);
     }
 
     /** The same page as the game, with messages beside the map in place of orders. */
@@ -97,7 +128,7 @@ class GameController extends Controller
     {
         $seat = $game->seats()->where('user_id', $request->user()->id)->firstOrFail();
         abort_if($game->status === GameStatus::Lobby, 404);
-        abort_if($conversation && ! $this->messenger->list($seat)->contains('id', $conversation->id), 404);
+        abort_if($conversation && ! $this->messenger->list($seat)->contains('id', $conversation->token), 404);
 
         return $this->page($request, $game, null, [
             'chatting' => true,
@@ -109,9 +140,10 @@ class GameController extends Controller
     {
         abort_unless($game->visibleTo($request->user()), 404);
         $game->load(['seats' => fn ($q) => $q->orderBy('id'), 'seats.user']);
-        $phases = $game->phases()->orderBy('number')->get();
-        $phase = $number === null ? $phases->last() : $phases->firstWhere('number', $number);
+        $phase = $game->phases()->when($number, fn ($q) => $q->where('number', $number))->latest('number')->first();
         abort_if($number !== null && ! $phase, 404);
+        $next = $phase?->resolved_at ? $game->phases()->where('number', $phase->number + 1)->first() : null;
+        $latest = $next || $number ? $game->phases()->latest('number')->first() : $phase;
         $user = $request->user();
         $seat = $game->seats->firstWhere('user_id', $user->id);
 
@@ -123,15 +155,21 @@ class GameController extends Controller
                 'orderHours' => $game->order_hours,
                 'adjustHours' => $game->adjust_hours,
                 'winner' => $game->winner,
+                'lastYear' => $game->last_year,
+                'computers' => $game->computers,
+                'practice' => $game->status !== GameStatus::Lobby && $game->seats->whereNotNull('user_id')->count() === 1,
+                'isHost' => $game->host_id === $user->id,
+                'rematch' => $seat && $game->rematch_id ? Game::withCount('seats')->find($game->rematch_id)?->only('id', 'status', 'seats_count') : null,
                 'inviteUrl' => $seat ? route('games.invite', $game->invite_code) : null,
             ],
             'seats' => $game->seats->map(fn (Seat $s) => [
                 'id' => $s->id,
                 'power' => $s->power,
-                'player' => $s->user->name,
+                'player' => $s->playerName(),
+                'computer' => $s->isComputer(),
                 'mine' => $s->id === $seat?->id,
                 'open' => $s->flagged_at !== null,
-                'alive' => $phases->last()?->fields((string) $s->power) ?? true,
+                'alive' => $latest?->fields((string) $s->power) ?? true,
             ]),
             'phase' => $phase ? [
                 'id' => $phase->id,
@@ -139,16 +177,82 @@ class GameController extends Controller
                 'label' => $phase->label(),
                 'state' => $phase->state,
                 'results' => $phase->results,
+                'after' => $phase->results !== null && $next ? Arr::only($next->state, ['units', 'dislodged', 'centers']) : null,
+                'waiting' => $phase->resolved_at ? 0 : $this->games->awaited($game, $phase->state)
+                    ->whereNotIn('id', $phase->submissions()->where('ready', true)->pluck('seat_id'))->count(),
                 'deadline' => $phase->deadline_at->toIso8601String(),
                 'open' => $phase->resolved_at === null,
             ] : null,
-            'history' => $phases->map(fn (Phase $p) => ['number' => $p->number, 'label' => $p->label()]),
+            'history' => fn () => $game->phases()->orderBy('number')->selectRaw("number, json_build_object('season', state->'season', 'year', state->'year', 'phase', state->'phase') as state")
+                ->get()->map(fn (Phase $p) => ['number' => $p->number, 'label' => $p->label()]),
+            'years' => fn () => $this->years($game),
+            'unseen' => $seat && $phase ? $this->unseen($seat) : [],
             'mine' => $seat && $phase && $phase->resolved_at === null ? $this->mine($phase, $seat) : null,
             'chats' => $seat && $phase ? $this->messenger->list($seat) : null,
             'canWrite' => $seat && $phase && $this->messenger->canWrite($seat),
             'intercepts' => $seat && $phase ? $this->messenger->intercepts($seat) : null,
             ...$chat,
         ]);
+    }
+
+    /** How many centers each power held at the start, and after every year since. */
+    private function years(Game $game): Collection
+    {
+        $starts = $game->phases()->whereRaw("state->>'season' = 'spring' and state->>'phase' = 'orders'")->orderBy('number')->get();
+        $last = $game->phases()->latest('number')->first();
+        if ($last?->state['phase'] === 'finished') {
+            $starts->push($last);
+        }
+
+        return $starts->map(fn (Phase $p, int $i) => [
+            'year' => $i ? $p->state['year'] - (int) ($p->state['phase'] !== 'finished') : null,
+            'centers' => (object) array_count_values($p->state['centers']),
+        ]);
+    }
+
+    /** Tries orders for any unit on the board as it stands. Nothing is saved, and it knows nobody's real orders. */
+    public function try(Request $request, Game $game, Resolver $resolver): JsonResponse
+    {
+        abort_unless($game->visibleTo($request->user()), 404);
+        $phase = $game->openPhase;
+        abort_unless($phase && $phase->state['phase'] === 'orders', 404);
+        $orders = $this->games->checkOrders($request->validate(['orders' => ['present', 'array']])['orders'], 'orders', false);
+        $owners = array_column($phase->state['units'], 'power', 'at');
+        $orders = array_filter(array_map(fn (array $o) => ['power' => $owners[$o['at']] ?? null] + $o, $orders), fn (array $o) => $o['power']);
+        $output = $resolver->resolve($phase->state, array_values($orders));
+
+        return response()->json(['results' => $output['results'], 'after' => Arr::only($output['state'], ['units', 'dislodged', 'centers'])]);
+    }
+
+    public function practice(Request $request): RedirectResponse
+    {
+        return redirect()->route('games.show', $this->games->practice($request->user()));
+    }
+
+    public function fill(Request $request, Game $game): RedirectResponse
+    {
+        $this->games->fill($request->user(), $game);
+
+        return back();
+    }
+
+    public function leave(Request $request, Game $game): RedirectResponse
+    {
+        $this->games->leave($request->user(), $game);
+
+        return redirect('/')->with('status', 'You have left the game.');
+    }
+
+    public function resign(Request $request, Game $game): RedirectResponse
+    {
+        $this->games->resign($request->user(), $game);
+
+        return back();
+    }
+
+    public function rematch(Request $request, Game $game): RedirectResponse
+    {
+        return redirect()->route('games.show', $this->games->rematch($request->user(), $game));
     }
 
     /** The only place that reads orders and votes for display, and only this player's own. */

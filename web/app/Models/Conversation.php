@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 /** A fixed set of seats that share messages. The public channel is the one with every seat. */
 class Conversation extends Model
@@ -12,6 +13,17 @@ class Conversation extends Model
     protected $guarded = [];
 
     protected $casts = ['is_public' => 'boolean'];
+
+    protected static function booted(): void
+    {
+        static::creating(fn (Conversation $c) => $c->token ??= Str::random(12));
+    }
+
+    /** Addresses use a random name: a running number would tell players how much the others are writing. */
+    public function getRouteKeyName(): string
+    {
+        return 'token';
+    }
 
     public function game(): BelongsTo
     {
