@@ -14,9 +14,9 @@ interface Row {
 }
 interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
-defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
+const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: true, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false });
 const starting = ref(false);
 const first = useTemplateRef('first');
 async function start() {
@@ -64,10 +64,10 @@ const status = (g: Row) => {
                 <select v-model="form.adjust_hours"><option v-for="h in [12, 24]" :key="h" :value="h">{{ h }} hours</option></select>
             </label>
             <label>The game ends
-                <select v-model="form.last_year"><option :value="null">When someone wins, or all agree on a draw</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }} at the latest</option></select>
+                <select v-model="form.last_year"><option :value="null">With a win or a draw</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }}, at the latest</option></select>
             </label>
             <label>When a player disappears
-                <select v-model="form.computers"><option :value="false">Their units hold until someone takes the seat</option><option :value="true">The computer plays until someone takes the seat</option></select>
+                <select v-model="form.computers"><option :value="false">Their units hold</option><option :value="true">The computer plays</option></select>
             </label>
             <p v-if="form.last_year" class="note">About {{ Math.round((form.last_year - 1938) * (2 * (form.order_hours + form.adjust_hours) + form.adjust_hours) / 168) }} weeks if every deadline is used up. If nobody has won by then, whoever has the most centers does.</p>
             <fieldset>

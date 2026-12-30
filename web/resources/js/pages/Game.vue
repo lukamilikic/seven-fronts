@@ -275,7 +275,7 @@ const fate = (s: Seat) => (props.game.winner === s.power ? 'Won' : !s.alive ? 'E
 
                 <template v-if="mine?.decides">
                     <p v-if="hint" class="note lead" :class="{ warned }" aria-live="polite">{{ hint }}</p>
-                    <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :dirty :busy :error @save="save" />
+                    <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="phase.state" :power="mine.power" :ready="mine.ready" :saved="!!mine.orders" :lesson="game.practice" :dirty :busy :error @save="save" />
                 </template>
                 <p v-else-if="mine" class="lead">{{ powers[mine.power].name }} has nothing to decide in this phase.</p>
                 <p v-else-if="error" class="error lead" role="alert">{{ error }}</p>
