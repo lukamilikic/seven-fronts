@@ -26,7 +26,7 @@ class Lobby
             'is_public' => ['required', 'boolean'],
             'order_hours' => ['required', 'integer', Rule::in([24, 48, 72])],
             'adjust_hours' => ['required', 'integer', Rule::in([12, 24])],
-            'last_year' => ['sometimes', 'nullable', 'integer', Rule::in([1943, 1946, 1950])],
+            'last_year' => ['sometimes', 'nullable', Rule::in([1943, 1946, 1950, 'drawn'])],
             'computers' => ['sometimes', 'boolean'],
             'anonymous' => ['sometimes', 'boolean'],
             'press' => ['sometimes', Rule::in(['all', 'public', 'none'])],
@@ -41,6 +41,10 @@ class Lobby
 
     private function open(User $host, array $data): Game
     {
+        if (($data['last_year'] ?? null) === 'drawn') { // 11.3
+            $data = ['last_year' => random_int(...Game::LAST_YEARS_DRAWN), 'last_year_drawn' => true] + $data;
+        }
+
         return DB::transaction(function () use ($host, $data) {
             $game = Game::create($data + [
                 'host_id' => $host->id,
@@ -94,7 +98,8 @@ class Lobby
                 return $next;
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
-                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal'));
+                + ['last_year' => $game->last_year_drawn ? 'drawn' : $game->last_year]
+                + $game->only('order_hours', 'adjust_hours', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 
@@ -181,8 +186,9 @@ class Lobby
             $this->requireStranger($user, $game);
 
             $phase = $game->openPhase()->first();
+            $this->require(! $phase || $phase->fields($seat->power), 'This power is out of the game.');
             if ($seat->user && ! $seat->user->deleted_at) {
-                User::whereKey($seat->user_id)->incrementEach(['seats_left' => 1, 'rating' => -$this->endings->leavingCosts($seat)]);
+                $this->endings->chargeForLeaving($seat);
             }
             $seat->update([
                 'replaced' => true, 'part_at_start' => $phase ? $this->endings->partNow($phase, $seat->power) : null, 'grace_used' => false,

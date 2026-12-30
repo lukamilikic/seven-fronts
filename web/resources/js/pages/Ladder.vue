@@ -1,9 +1,17 @@
 <script setup lang="ts">
-import { Head, Link, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
 import { powers as names } from '../board.ts';
 import Emblem from '../Emblem.vue';
 import TopBar from '../TopBar.vue';
-defineProps<{ players: { name: string; rating: number; games: number }[]; powers: { power: string; games: number; first: number; shared: number; out: number; centers: number }[] }>();
+interface Row { name: string; rating: number; games: number }
+const props = defineProps<{ players: Row[]; season: { id: string; from: string; until: string; over: boolean; players: Row[] } | null; seasons: string[]; powers: { power: string; games: number; first: number; shared: number; out: number; centers: number }[] }>();
+const rows = computed(() => props.season?.players ?? props.players);
+const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'));
+const day = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const months = ['Jan. to March', 'April to June', 'July to Sept.', 'Oct. to Dec.'];
+const title = (id: string) => `${months[Number(id[5]) - 1]} ${id.slice(0, 4)}`;
+const pick = (id: string) => router.visit(id ? `/players?season=${id}` : '/players', { preserveScroll: true });
 const page = usePage<{ user: { name: string } }>();
 </script>
 
@@ -13,12 +21,14 @@ const page = usePage<{ user: { name: string } }>();
     <main>
         <h1>Players</h1>
         <section class="pad">
-            <p class="note">Everyone starts at 1000. Public games with at least four people are rated: among equals, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14. When the last year ends a game, the point is shared by centers. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
-            <table v-if="players.length">
-                <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">Rating</th></tr></thead>
+            <label class="which">Show <select :value="season?.id ?? ''" @change="pick(($event.target as HTMLSelectElement).value)"><option value="">Ratings, over all time</option><option v-for="s in seasons" :key="s" :value="s">Season: {{ title(s) }}</option></select></label>
+            <p v-if="season" class="note">What ratings gained and lost from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. Everyone starts a season from zero. {{ season.over ? 'This one is over, and stays as it is.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <p v-else class="note">Everyone starts at 1000. Public games with at least four people are rated: among equals, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14. When the last year ends a game, the point is shared by centers. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <table v-if="rows.length">
+                <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">{{ season ? 'Gained' : 'Rating' }}</th></tr></thead>
                 <tbody>
-                    <tr v-for="p in players" :key="p.name" :class="{ you: p.name === page.props.user.name }">
-                        <td class="n">{{ players.findIndex((q) => q.rating === p.rating) + 1 }}</td><td><Link :href="`/players/${encodeURIComponent(p.name)}`">{{ p.name }}</Link></td><td class="n">{{ p.games }}</td><td class="n"><b>{{ p.rating }}</b></td>
+                    <tr v-for="p in rows" :key="p.name" :class="{ you: p.name === page.props.user.name }">
+                        <td class="n">{{ rows.findIndex((q) => q.rating === p.rating) + 1 }}</td><td><Link :href="`/players/${encodeURIComponent(p.name)}`">{{ p.name }}</Link></td><td class="n">{{ p.games }}</td><td class="n"><b>{{ season ? signed(p.rating) : p.rating }}</b></td>
                     </tr>
                 </tbody>
             </table>
@@ -27,12 +37,12 @@ const page = usePage<{ user: { name: string } }>();
                     <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">Rating</th></tr></thead>
                     <tbody><tr v-for="n in 3" :key="n"><td class="n">{{ n }}</td><td><i /></td><td class="n"><i /></td><td class="n"><i /></td></tr></tbody>
                 </table>
-                <p class="first"><b>These places are free.</b> No rated game has been finished yet. <Link href="/">Start a public game or join one</Link></p>
+                <p class="first"><b>These places are free.</b> No rated game has been finished {{ season ? 'in this season' : 'yet' }}. <Link href="/">Start a public game or join one</Link></p>
             </template>
         </section>
         <section v-if="powers.length" class="pad">
             <h2>The powers</h2>
-            <p class="note">How each has done in {{ powers[0].games === 1 ? 'the first rated game' : `the last ${powers[0].games} rated games` }}.{{ powers[0].games < 30 ? ' That is too few to tell luck from strength.' : '' }}</p>
+            <p class="note">How each has done in {{ powers[0].games === 1 ? 'the first rated game' : `the last ${powers[0].games} rated games` }}.{{ powers[0].games < 30 ? ' That is too few to tell luck from strength.' : powers[0].games < 150 ? ' A gap of less than three centers can still be luck.' : ' That is enough to trust all but small gaps.' }}</p>
             <table>
                 <thead><tr><th>Power</th><th class="n">Came first</th><th class="n">Shared a draw</th><th class="n">Eliminated</th><th class="n">Centers at the end</th></tr></thead>
                 <tbody><tr v-for="p in powers" :key="p.power"><td><Emblem :power="p.power" />{{ names[p.power].name }}</td><td class="n">{{ p.first }}</td><td class="n">{{ p.shared }}</td><td class="n">{{ p.out }}</td><td class="n"><b>{{ p.centers }}</b></td></tr></tbody>
@@ -56,5 +66,6 @@ td { padding: 0.55rem 0.8rem 0.55rem 0; border-top: 1px solid var(--rule); overf
 .blank i { display: inline-block; width: 2.6rem; height: 0.7rem; background: var(--rule); }
 .blank td:nth-child(2) i { width: 9rem; }
 .first { margin: 1rem 0 0; }
+.which { display: block; margin-bottom: 0.9rem; }
 .you td { background: var(--marked); }
 </style>

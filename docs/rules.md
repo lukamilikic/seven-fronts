@@ -148,7 +148,7 @@
 
 11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Every player with a vote sees that a draw is proposed, but not by whom or how many agree. Open seats (12.5) and computer players (12.7) have no vote.
 
-11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. If nobody has won after its autumn ownership update, the power with the most centers comes first, which is recorded as a lead and not as a win. If two or more are tied for the most, only they share a draw.
+11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. Or it can be drawn at random from 1945, 1946 and 1947, and nobody, not even the host, learns which it is before the game ends. If nobody has won after its autumn ownership update, the power with the most centers comes first, which is recorded as a lead and not as a win. If two or more are tied for the most, only they share a draw. The rating follows 14.3 in both cases.
 
 11.4 **Stalemate.** If no center changes hands for 3 years in a row, the game ends in a draw between all surviving powers.
 
@@ -166,11 +166,11 @@
 
 12.5 After 2 missed order phases in a row, the seat is open. Its player keeps control until someone else takes the seat, and saving orders in an order phase closes it again.
 
-12.6 The first volunteer to take an open seat gets it. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages or intercepted ones. Only the intercepts that are left (1.3) can still be used.
+12.6 The first volunteer to take an open seat gets it, unless the power has been eliminated. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages or intercepted ones. Only the intercepts that are left (1.3) can still be used.
 
 12.7 **Computer players.** The host can start a game before seven people have joined, and the computer plays the empty seats. The host can also choose that the computer plays open seats until someone takes them. Computer players follow the same rules, see only what a player in their seat would see, and never write or answer messages. Anyone who is not in the game can take over from one, as in 12.6.
 
-12.8 A player can give up their seat at any time. It is then open at once. If it is still open when the game ends in a draw, that power has no share in it. In a tie after the last year (11.3), the powers whose players are still there come first.
+12.8 A player can give up their seat at any time while their power is in the game. It is then open at once. If it is still open when the game ends in a draw, that power has no share in it. In a tie after the last year (11.3), the powers whose players are still there come first.
 
 12.9 **Hidden names.** The host can choose that players see only each other's powers until the game is over.
 
@@ -207,8 +207,10 @@
 
 14.2 A game is rated if it was public and at least four of its seats belong to people when it ends.
 
-14.3 A rated game has one point to share. Owning 18 centers brings all of it, and those who share a draw split it evenly. When the last year ends the game (11.3), every power that is left gets a part in proportion to the square of its centers: with 9, 8, 7, 5, 3 and 2 centers that is 35, 28, 21, 11, 4 and 2 hundredths. So a narrow lead is worth little more than a close second place, and holding on is worth something.
+14.3 A rated game has one point to share. Owning 18 centers brings all of it, and those who share a draw split it evenly. When the last year ends the game (11.3), also in a tie, every power that is left gets a part in proportion to the square of its centers: with 9, 8, 7, 5, 3 and 2 centers that is 35, 28, 21, 11, 4 and 2 hundredths. So a narrow lead is worth little more than a close second place, and holding on is worth something.
 
 14.4 Before that, each of the seven seats is expected to get a part that depends on its rating: a player 400 points above another is expected to get ten times as much. A computer player counts as 1000. A rating changes by 100 times the difference between the part a player got and the part that was expected. Among seven equal players, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14.
 
 14.5 Whoever left a seat in a public game for someone else to take over pays at once for a lost game, and 15 more. Whoever took it over loses nothing in that game, and gains by how far they brought it: the part they got, less the part that the seat's centers were worth, by their squares, when they took it.
+
+14.6 **Seasons.** Next to the list of ratings there is one for every quarter of a year, in UTC. It adds up what each rating gained and lost in that time, so everyone starts from zero, and it stays as it was once the season is over.

@@ -108,6 +108,42 @@ test('orders that did not arrive are said to be unsealed, and a second window fo
     await expect(page.getByText('All orders are open')).toBeVisible({ timeout: 30_000 });
 });
 
+test('orders written without a connection are not replaced by those of another device', async ({ browser }) => {
+    const page = await signIn(browser, 2);
+    await join(await signIn(browser, 3), await startGame(page));
+    await page.getByRole('button', { name: 'Start now with 5 computer players' }).click();
+    const order = page.getByLabel(/^Order for /).first();
+    const label = (await order.getAttribute('aria-label'))!;
+    const other = await signIn(browser, 2);
+    await other.goto(page.url());
+    await expect(other.getByLabel(label, { exact: true })).toHaveValue('hold');
+
+    const move = async (on: Page, index: number) => {
+        await on.getByLabel(label, { exact: true }).selectOption('move');
+        await on.getByLabel(label.replace('Order', 'Destination'), { exact: true }).selectOption({ index });
+    };
+    await page.context().setOffline(true);
+    await move(page, 1);
+    await expect(page.getByText('Not saved. Check your connection.')).toBeVisible();
+    await move(other, 2);
+    await expect(other.getByText(/^Draft saved, /)).toBeVisible();
+    const destination = page.getByLabel(label.replace('Order', 'Destination'), { exact: true });
+    const mine = await destination.inputValue();
+
+    await page.context().setOffline(false);
+    await expect(page.getByText('Which ones count?')).toBeVisible({ timeout: 30_000 });
+    expect(await destination.inputValue()).toBe(mine);
+    // Nor does closing and opening the page decide it.
+    await page.reload();
+    await expect(page.getByText('Which ones count?')).toBeVisible();
+    expect(await destination.inputValue()).toBe(mine);
+
+    await page.getByRole('button', { name: 'Use the other ones' }).click();
+    await expect(page.getByText('Which ones count?')).toHaveCount(0);
+    await expect(page.getByText('You saved other orders')).toHaveCount(0);
+    expect(await destination.inputValue()).not.toBe(mine);
+});
+
 test('a guest is told when the host cancels', async ({ browser }) => {
     const [host, guest] = await Promise.all([signIn(browser, 4), signIn(browser, 5)]);
     await join(guest, await startGame(host));

@@ -64,7 +64,7 @@ class GameService
             $clean = $this->checkOrders($orders, $kind, $ready);
 
             $saved = $phase->submissions()->where('seat_id', $seat->id)->first();
-            $this->require($over === null || $over === ($saved?->version() ?? ''), 'You saved other orders in another window or on another device. Nothing was replaced. Save again if these are the ones you want.');
+            $this->require($over === null || $over === ($saved?->version() ?? ''), 'You saved other orders in another window or on another device. Nothing was replaced.');
 
             $phase->submissions()->updateOrCreate(['seat_id' => $seat->id], ['orders' => $clean, 'ready' => $ready]);
             OrdersSaved::dispatch($user->id);
@@ -119,9 +119,10 @@ class GameService
         $this->locked($game->id, function (Game $game) use ($user) {
             $seat = $this->seatOf($user, $game);
             $this->require($game->status === GameStatus::Active && ! $seat->flagged_at, 'You cannot give up this seat.');
+            $phase = $game->openPhase()->first();
+            $this->require(! $phase || $phase->fields($seat->power), 'Your power is out of the game, so there is no seat to give up. It costs you nothing more to stop here.');
             $seat->update(['flagged_at' => now()]);
             GameUpdated::dispatch($game->id);
-            $phase = $game->openPhase()->first();
             if (! $this->endings->playedByPeople($game)) {
                 $this->finish($game, GameStatus::Ended);
             } elseif ($this->allAgree($game, $phase)) {

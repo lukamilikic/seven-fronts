@@ -1,5 +1,6 @@
-// Checks the resolver against a second, independent reading of docs/rules.md sections 5 to 7.
-// It tries every combination of successful moves and keeps the consistent ones, which is slow but simple.
+// Checks the resolver against a second, independent reading of docs/rules.md: sections 5 to 7 for orders, and 8 to 11.1 for the rest of the year.
+// For orders it tries every combination of successful moves and keeps the consistent ones, which is slow but simple.
+// Of seven positions, five are orders on a part of the map, one is retreats and one is builds, both on the whole map.
 //   node tools/fuzz-resolver.mjs gen COUNT SEED > cases.jsonl
 //   (run the resolver once per line, one output line each, into results.jsonl)
 //   node tools/fuzz-resolver.mjs check cases.jsonl results.jsonl
@@ -18,6 +19,148 @@ const map = {
 const linked = (kind, a, b) => map.edges[kind].some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 const type = (p) => map.provinces[p].type;
 
+// ---- retreats and builds, on the whole map ----
+const POWERS = Object.keys(full.powers);
+const EVERYWHERE = Object.keys(full.provinces);
+const CENTERS = EVERYWHERE.filter((p) => full.provinces[p].center);
+const reach = (kind, from) => EVERYWHERE.filter((p) => full.edges[kind].some((e) => e.includes(from) && e.includes(p) && p !== from));
+const fits = (kind, p) => (kind === "army" ? full.provinces[p].type !== "sea" : full.provinces[p].type !== "land");
+
+/** Units and owners at random. Whoever has many units gets few centers and the other way round, so that builds and disbands both happen. */
+function board(rnd, pick, phase) {
+  const free = [...EVERYWHERE];
+  const put = () => {
+    const at = free.splice(rnd(free.length), 1)[0];
+    const type = pick(["army", "fleet"].filter((k) => fits(k, at)));
+    return { power: pick(POWERS), type, at };
+  };
+  const units = Array.from({ length: 8 + rnd(26) }, put);
+  const greedy = rnd(6) ? null : pick(POWERS); // now and then somebody is about to win
+  const centers = {};
+  for (const c of CENTERS) if (rnd(5)) centers[c] = greedy && rnd(4) ? greedy : rnd(3) ? (POWERS.find((p) => full.powers[p].home.includes(c)) ?? pick(POWERS)) : pick(POWERS);
+  if (phase === "builds") for (const u of units) if (full.provinces[u.at].center) centers[u.at] = u.power; // 9.1 has just been applied
+  return { year: 1939 + rnd(9), season: phase === "builds" || rnd(2) ? "autumn" : "spring", phase, units, centers };
+}
+function retreatCase(rnd, pick) {
+  const state = board(rnd, pick, "retreats");
+  state.dislodged = [];
+  // An army on an island has no neighbor by land. What beat it came by convoy.
+  const beside = (u) => { const near = reach(u.type, u.at); return near.length ? near : EVERYWHERE; };
+  // Whoever beat them stands where they stood.
+  for (const u of state.units) {
+    if (state.dislodged.length > 5 || rnd(3)) continue;
+    const type = pick(["army", "fleet"].filter((k) => fits(k, u.at)));
+    state.dislodged.push({ power: pick(POWERS.filter((p) => p !== u.power)), type, at: u.at, attackedFrom: pick(beside(u)), options: [] });
+  }
+  if (!state.dislodged.length) return retreatCase(rnd, pick);
+  const empty = EVERYWHERE.filter((p) => !state.units.some((u) => u.at === p));
+  state.contested = empty.filter(() => !rnd(6));
+  const orders = [];
+  for (const d of state.dislodged) {
+    if (!rnd(8)) continue;
+    const near = beside(d);
+    const rivals = orders.map((o) => o.to).filter((to) => near.includes(to));
+    const to = rnd(9) ? pick(rivals.length && rnd(2) ? rivals : near) : pick(EVERYWHERE);
+    orders.push({ power: rnd(12) ? d.power : pick(POWERS), at: d.at, ...(rnd(7) ? { action: "retreat", to } : { action: "disband" }) });
+    if (!rnd(9)) orders.push({ power: d.power, at: d.at, action: "retreat", to: pick(near) });
+  }
+  return { state, orders };
+}
+function buildCase(rnd, pick) {
+  const state = board(rnd, pick, "builds");
+  const orders = [];
+  for (const power of POWERS) {
+    const own = state.units.filter((u) => u.power === power);
+    for (let n = rnd(5); n > 0; n--) {
+      const build = own.length < Object.values(state.centers).filter((p) => p === power).length ? rnd(9) > 0 : rnd(9) === 0;
+      if (build) orders.push({ power, at: rnd(8) ? pick(full.powers[power].home) : pick(CENTERS), action: "build", unit: pick(["army", "fleet"]) });
+      else if (state.units.length) orders.push({ power, at: pick(own.length && rnd(8) ? own : state.units).at, action: "disband" });
+    }
+  }
+  return { state, orders };
+}
+
+/** Section 8. What becomes of each order, and the units that are left. */
+function retreat({ state, orders }) {
+  const first = state.dislodged.map((d) => orders.find((o) => o.at === d.at && o.power === d.power));
+  const goal = state.dislodged.map((d, i) => {
+    const to = first[i]?.action === "retreat" ? first[i].to : null;
+    const legal = to && reach(d.type, d.at).includes(to) && to !== d.attackedFrom && !state.contested.includes(to) && !state.units.some((u) => u.at === to);
+    return legal ? to : null;
+  });
+  const safe = goal.map((to) => to && goal.filter((g) => g === to).length === 1);
+  return {
+    units: [...state.units, ...state.dislodged.flatMap(({ power, type }, i) => (safe[i] ? [{ power, type, at: goal[i] }] : []))],
+    outcomes: [
+      ...state.dislodged.map((d, i) => `${d.power} ${d.at} ${safe[i] ? "retreated" : "disbanded"}`),
+      ...orders.filter((o) => !first.includes(o)).map((o) => `${o.power} ${o.at} invalid`),
+    ],
+  };
+}
+/** 10.4: how far each province is from the homes of a power, along the edges of one type. */
+function distances(kind, power) {
+  const far = Object.fromEntries(EVERYWHERE.map((p) => [p, full.powers[power].home.includes(p) ? 0 : Infinity]));
+  for (let again = true; again; ) {
+    again = false;
+    for (const [a, b] of full.edges[kind]) for (const [x, y] of [[a, b], [b, a]]) if (far[x] + 1 < far[y]) [far[y], again] = [far[x] + 1, true];
+  }
+  return far;
+}
+const owns = (centers, power) => Object.values(centers).filter((p) => p === power).length;
+const homes = (centers, units, power) => full.powers[power].home.filter((h) => centers[h] === power && !units.some((u) => u.at === h));
+/** Section 10. */
+function build({ state: { units, centers }, orders }) {
+  const outcomes = [];
+  for (const power of POWERS) {
+    let short = owns(centers, power) - units.filter((u) => u.power === power).length;
+    for (const o of orders.filter((x) => x.power === power)) {
+      if (o.action === "build" && short > 0 && homes(centers, units, power).includes(o.at) && fits(o.unit, o.at)) {
+        units = [...units, { power, type: o.unit, at: o.at }];
+        outcomes.push(`${power} ${o.at} built`);
+        short--;
+      } else if (o.action === "disband" && short < 0 && units.some((u) => u.power === power && u.at === o.at)) {
+        units = units.filter((u) => u.at !== o.at);
+        outcomes.push(`${power} ${o.at} disbanded`);
+        short++;
+      } else outcomes.push(`${power} ${o.at} invalid`);
+    }
+    const far = { army: distances("army", power), fleet: distances("fleet", power) };
+    const queue = units.filter((u) => u.power === power).sort((a, b) => {
+      const [x, y] = [far[a.type][a.at], far[b.type][b.at]];
+      return x !== y ? (x > y ? -1 : 1) : a.type !== b.type ? (a.type === "fleet" ? -1 : 1) : a.at < b.at ? -1 : 1;
+    });
+    for (const u of queue.slice(0, Math.max(0, -short))) {
+      units = units.filter((x) => x !== u);
+      outcomes.push(`${power} ${u.at} disbanded`);
+    }
+  }
+  return { units, outcomes };
+}
+/** Sections 3, 9 and 11.1: who owns what now, and which phase is next. */
+function after({ year, season, phase, centers }, units) {
+  if (phase === "retreats" && season === "spring") return { year, season: "autumn", phase: "orders", centers };
+  if (phase === "retreats") {
+    centers = { ...centers, ...Object.fromEntries(units.filter((u) => full.provinces[u.at].center).map((u) => [u.at, u.power])) };
+    const winner = POWERS.find((p) => owns(centers, p) >= full.centersToWin);
+    if (winner) return { year, season, phase: "finished", centers, winner };
+    const decides = (p) => { const short = owns(centers, p) - units.filter((u) => u.power === p).length; return short < 0 || (short > 0 && homes(centers, units, p).length > 0); };
+    if (POWERS.some(decides)) return { year, season, phase: "builds", centers };
+  }
+  return { year: year + 1, season: "spring", phase: "orders", centers };
+}
+const sorted = (o) => Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1));
+function checkRest(input, output, say, seen) {
+  const { units, outcomes } = input.state.phase === "retreats" ? retreat(input) : build(input);
+  const { centers, winner, ...next } = after(input.state, units);
+  const place = (list) => list.map((u) => `${u.at} ${u.power} ${u.type}`).sort();
+  assert.deepEqual(place(output.state.units), place(units), say("units"));
+  assert.deepEqual(output.results.map((r) => `${r.order.power} ${r.order.at} ${r.outcome}`).sort(), outcomes.sort(), say("outcomes"));
+  assert.deepEqual(sorted(output.state.centers), sorted(centers), say("owners"));
+  assert.deepEqual([output.state.year, output.state.season, output.state.phase, output.state.winner ?? null], [next.year, next.season, next.phase, winner ?? null], say("what comes next"));
+  seen[input.state.phase]++;
+  if (winner) seen.won++;
+}
+
 function generate(count, seed) {
   let s = seed >>> 0;
   const rnd = (n) => {
@@ -28,6 +171,10 @@ function generate(count, seed) {
   };
   const pick = (a) => a[rnd(a.length)];
   for (let c = 0; c < count; c++) {
+    if (c % 7 > 4) {
+      console.log(JSON.stringify({ map: full, ...(c % 7 === 5 ? retreatCase : buildCase)(rnd, pick) }));
+      continue;
+    }
     const free = [...REGION];
     const units = [];
     // Every other case is a fight over convoys in the North Sea and the Channel, where paradoxes live.
@@ -129,11 +276,12 @@ function check(casesFile, resultsFile) {
   const cases = lines(casesFile);
   const results = lines(resultsFile);
   assert.equal(cases.length, results.length, "one result per case");
-  const seen = { plain: 0, ring: 0, paradox: 0, convoyed: 0, dislodged: 0, cut: 0 };
+  const seen = { plain: 0, ring: 0, paradox: 0, convoyed: 0, dislodged: 0, cut: 0, retreats: 0, builds: 0, won: 0 };
   cases.forEach((line, c) => {
     const input = JSON.parse(line);
     const got = JSON.parse(results[c]).results;
     const say = (what) => `case ${c}: ${what}\n${line.slice(line.indexOf('"state"'))}\n${results[c]}`;
+    if (input.state.phase !== "orders") return checkRest(input, JSON.parse(results[c]), say, seen);
     const paradox = new Set(got.flatMap((r, i) => (r.outcome === "convoy_paradox" ? [i] : [])));
     // No smaller set of failed convoys may already give one answer.
     for (const drop of [new Set(), ...[...paradox].map((x) => new Set([...paradox].filter((y) => y !== x)))])
@@ -148,7 +296,13 @@ function check(casesFile, resultsFile) {
       if (matched) assert.equal(r.outcome === "support_cut", want.cut[i], say(`support from ${r.order.at}`));
     });
     const out = JSON.parse(results[c]).state;
-    if (out.phase === "retreats") assert.deepEqual([...out.contested].sort(), [...want.contested].sort(), say("standoffs"));
+    if (out.phase === "retreats") {
+      assert.deepEqual([...out.contested].sort(), [...want.contested].sort(), say("standoffs"));
+      for (const d of out.dislodged) {
+        const open = REGION.filter((p) => linked(d.type, d.at, p) && p !== d.attackedFrom && !out.contested.includes(p) && !out.units.some((u) => u.at === p));
+        assert.deepEqual([...d.options].sort(), open.sort(), say(`retreats from ${d.at}`));
+      }
+    }
     seen[paradox.size ? "paradox" : found.length > 1 ? "ring" : "plain"]++;
     if (got.some((r) => r.outcome === "moved" && r.order.convoy)) seen.convoyed++;
     if (got.some((r) => r.dislodged)) seen.dislodged++;

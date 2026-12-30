@@ -16,7 +16,7 @@ export interface Chat { id: string; opened: boolean; isPublic: boolean; powers: 
 export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number; plan: Sent | null; spies: string[] }[] }
 export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; plan: Sent | null; at: string }[] }
 const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[]; phase: number | null; status: string }>();
-const emit = defineEmits<{ plan: [orders: Order[], by: string] }>();
+const emit = defineEmits<{ plan: [orders: Order[], by: string, words: string] }>();
 const turnOf = (plan: Sent) => props.history.find((h) => h.number === plan.phase)?.label.replace(', orders', '');
 
 const base = `/games/${props.gameId}/messages`;
@@ -120,7 +120,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <article :style="{ '--owner': `var(--${m.power})` }">
                 <h3><Emblem :power="m.power" />{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine || !m.player ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
                 <p v-if="m.body">{{ m.body }}</p>
-                <Plan v-if="m.plan" :plan="m.plan" :turn="turnOf(m.plan)" :current="m.plan.phase === phase" @show="emit('plan', m.plan.orders, m.mine ? 'Your plan' : `Plan from ${the(m.power)}`)" />
+                <Plan v-if="m.plan" :plan="m.plan" :turn="turnOf(m.plan)" :current="m.plan.phase === phase" @show="emit('plan', m.plan.orders, m.mine ? 'Your plan' : `Plan from ${the(m.power)}`, m.body)" />
                 <p v-if="m.spies.length" class="note">Intercepted by {{ list(m.spies) }}.</p>
             </article>
             </template>
@@ -202,7 +202,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
                 <article v-for="i in intercepts.found" :key="i.id" ref="finds" tabindex="-1" :style="{ '--owner': `var(--${i.from})` }">
                     <h3><Emblem :power="i.from" />{{ powers[i.from].name }} to {{ list(i.to) }} <span class="note">{{ when(i.at) }}</span></h3>
                     <p v-if="i.body">{{ i.body }}</p>
-                    <Plan v-if="i.plan" :plan="i.plan" :turn="turnOf(i.plan)" :current="i.plan.phase === phase" @show="emit('plan', i.plan.orders, `Plan from ${the(i.from)}`)" />
+                    <Plan v-if="i.plan" :plan="i.plan" :turn="turnOf(i.plan)" :current="i.plan.phase === phase" @show="emit('plan', i.plan.orders, `Plan from ${the(i.from)}`, i.body)" />
                 </article>
             </div>
         </section>

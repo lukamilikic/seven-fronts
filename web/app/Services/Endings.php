@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\GameStatus;
 use App\Models\Game;
 use App\Models\Phase;
+use App\Models\RatingChange;
 use App\Models\Seat;
 use App\Models\User;
 use Illuminate\Support\Collection;
@@ -148,6 +149,22 @@ class Endings
         return self::LEAVING_COSTS + ($rated ? (int) round(self::STAKE * $this->expected($seats)[$seat->id]) : 0);
     }
 
+    /** 14.5, once somebody else has taken the seat. */
+    public function chargeForLeaving(Seat $seat): void
+    {
+        $costs = $this->leavingCosts($seat);
+        User::whereKey($seat->user_id)->incrementEach(['seats_left' => 1, 'rating' => -$costs]);
+        if ($costs) {
+            $this->note($seat, -$costs, true);
+        }
+    }
+
+    /** Written down for the season and for the player's own page (14.6). */
+    private function note(Seat $seat, int $amount, bool $left = false): void
+    {
+        RatingChange::create(['user_id' => $seat->user_id, 'game_id' => $seat->game_id, 'amount' => $amount, 'rating' => User::whereKey($seat->user_id)->value('rating'), 'left' => $left]);
+    }
+
     /** Moves everyone's rating by how much better or worse they did than their ratings said they would (14.4). */
     public function rate(Game $game): void
     {
@@ -168,6 +185,7 @@ class Endings
                 : (int) round(self::STAKE * ($part - $expected[$seat->id]));
             $seat->update(['rating_change' => $change]);
             User::whereKey($seat->user_id)->incrementEach(['rating' => $change, 'rated_games' => 1]);
+            $this->note($seat, $change);
         }
     }
 }

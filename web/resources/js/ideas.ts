@@ -39,6 +39,8 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
 
     /** Whose plan it is, when it came with a message. */
     const author = ref('');
+    /** What came with it, such as a condition. */
+    const remark = ref('');
     const labTitle = useTemplateRef<HTMLElement>('labTitle');
     const labLink = useTemplateRef<HTMLElement>('labLink');
     /** The button that was pressed is gone, so the keyboard goes on from the title, or from the way in. */
@@ -52,7 +54,7 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     }
     function restart(from: Order[] = orders.value) {
         begun = true;
-        author.value = '';
+        author.value = remark.value = '';
         ahead.value = tried.value = null;
         past.value = [];
         later.value = [];
@@ -60,9 +62,10 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
         lab.orders.value = lab.orders.value.map((o) => from.find((mine) => mine.at === o.at) ?? o);
     }
     /** Lays out a plan that came with a message. */
-    function study(sent: Order[], by: string) {
+    function study(sent: Order[], by: string, words: string) {
         restart(sent.map(({ at, action, from, to, convoy }) => ({ at, action, from, to: action === 'support' ? (to ?? null) : to, convoy })));
         author.value = by;
+        remark.value = words;
         openLab(true);
     }
     function goAhead() {
@@ -108,5 +111,5 @@ export function useIdeas(gameId: number, phase: () => { id: number; state: State
     const labFrame = computed(() => (tried.value ? [...new Set(tried.value.results.filter((r) => r.order.action !== 'hold').flatMap((r) => [r.order.at, r.order.to ?? r.order.at]))].filter((id) => provinces[id]) : []));
     watch(() => phase()?.id, () => { begun = false; ahead.value = tried.value = null; past.value = []; later.value = []; trying.value = false; });
 
-    return { author, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus };
+    return { author, remark, trying, tried, ahead, board, lab, attempt, labError, past, plan, usable, openLab, restart, study, goAhead, goBack, change, adopt, experiment, labStep, labFrame, labFocus };
 }

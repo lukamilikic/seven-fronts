@@ -2,10 +2,11 @@
 import { Head, Link } from '@inertiajs/vue3';
 import { powers as names } from '../board.ts';
 import Emblem from '../Emblem.vue';
+import RatingLine from '../RatingLine.vue';
 import TopBar from '../TopBar.vue';
 
 type Result = 'won' | 'led' | 'drew' | 'survived' | 'eliminated';
-defineProps<{ player: string; since: string; rating: { now: number; games: number; place: number } | null; powers: { power: string; games: number; best: number; shared: number; centers: number }[]; record: Record<Result, number>; missed: number; left: number; games: { id: number | null; name: string; power: string; result: Result; centers: number; year: number; missed: number; change: number | null }[] }>();
+defineProps<{ player: string; since: string; rating: { now: number; games: number; place: number } | null; steps: { at: string; rating: number; amount: number }[]; powers: { power: string; games: number; best: number; shared: number; centers: number }[]; record: Record<Result, number>; missed: number; left: number; games: { id: number | null; name: string; power: string; result: Result; centers: number; year: number; missed: number; change: number | null }[] }>();
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'));
 const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year', drew: 'Shared a draw', survived: 'Survived', eliminated: 'Eliminated' };
 </script>
@@ -18,6 +19,7 @@ const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year',
         <section class="pad">
             <p class="note">Playing since {{ since }}. Practice games are not counted.</p>
             <p class="rating"><template v-if="rating"><b>{{ rating.now }}</b> rating after {{ rating.games }} rated {{ rating.games === 1 ? 'game' : 'games' }}, <Link href="/players">number {{ rating.place }}</Link></template><template v-else>No rating yet. It comes with the first finished public game among at least four people. <Link href="/players">See the list</Link></template></p>
+            <RatingLine v-if="steps.length > 1" :steps />
             <dl><div v-for="(text, result) in words" :key="result"><dt>{{ text }}</dt><dd>{{ record[result] }}</dd></div></dl>
             <p>Missed {{ missed }} {{ missed === 1 ? 'turn' : 'turns' }} in finished games, and gave up {{ left }} {{ left === 1 ? 'seat' : 'seats' }}.</p>
             <table v-if="games.length">
@@ -38,7 +40,7 @@ const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year',
 main { width: min(100% - 2.8rem, 46rem); margin: 1.75rem auto 3rem; }
 h1 { margin-bottom: 1.2rem; font-size: clamp(1.75rem, 4vw, 2.3rem); color: #fff; overflow-wrap: anywhere; }
 .pad { padding: 1.9rem 1.6rem 1.6rem; overflow-x: auto; }
-dl { display: flex; flex-wrap: wrap; gap: 0.8rem 2.4rem; margin: 0 0 1.1rem; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(5.4rem, 1fr)); gap: 0.8rem 1rem; margin: 0 0 1.1rem; }
 dl div { display: flex; flex-direction: column-reverse; }
 dt { color: var(--soft); }
 dd { margin: 0; font: 600 2rem/1.1 var(--display); }

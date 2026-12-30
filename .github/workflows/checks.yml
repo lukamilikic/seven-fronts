@@ -152,6 +152,6 @@ jobs:
       - run: node tools/check-map.mjs
       - run: cd resolver/build && sha256sum -c resolver.sha256
       - run: |
-          node tools/fuzz-resolver.mjs gen 5000 ${{ github.run_number }} > cases.jsonl
+          node tools/fuzz-resolver.mjs gen 7000 ${{ github.run_number }} > cases.jsonl
           while IFS= read -r line; do printf '%s\n' "$line" | resolver/build/resolver | tr -d '\n'; echo; done < cases.jsonl > results.jsonl
           node tools/fuzz-resolver.mjs check cases.jsonl results.jsonl

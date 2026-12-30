@@ -4,7 +4,8 @@ import { isComplete, type Order, type State } from './board.ts';
 
 export interface Mine { power: string; decides: boolean; orders: Order[] | null; ready: boolean; version: string }
 export interface Turn { id: number; open: boolean; waiting: number; state: State }
-export interface Answer { saved: () => void; refused: (why: string) => void; offline: () => void; done: () => void }
+/** `saved` gets what the server has now, or null if the page has moved on. */
+export interface Answer { saved: (now: Mine | null) => void; refused: (why: string) => void; offline: () => void; done: () => void }
 /** What the page brings along. `send` puts the orders on the server, quietly for a draft that saves itself. */
 export interface Desk {
     turn: () => Turn | null;
@@ -42,14 +43,18 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
     const dirty = computed(() => written() !== savedAs.value);
 
     // Unsaved orders are kept in this tab: an installed app may open a link, such as the rules, in place of the game.
-    const key = () => `draft-${turn()?.id}-${mine()?.power}`;
+    const key = () => `orders-${turn()?.id}-${mine()?.power}`;
     function reset() {
         redraft();
         untouched = written();
         savedAs.value = mine()?.orders ? untouched : '';
         base.value = mine()?.version ?? '';
         const kept = mine()?.decides && !mine()!.ready ? sessionStorage.getItem(key()) : null;
-        if (kept) orders.value = JSON.parse(kept);
+        if (!kept) return;
+        const draft = JSON.parse(kept) as { orders: Order[]; over: string };
+        if (plain(draft.orders) === plain(mine()!.orders ?? [])) return;
+        orders.value = draft.orders;
+        base.value = draft.over; // if something else was saved since, there are two drafts
     }
     // Only a new phase replaces the draft: a live update must not undo what the player is writing, or drop the unit they have picked.
     watch(() => `${turn()?.id} ${mine()?.power} ${mine()?.decides}`, reset, { immediate: true });
@@ -64,13 +69,20 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         else if (mine()!.ready || written() === untouched) theirs();
     });
     const clash = computed(() => !busy.value && !saving.value && !!mine()?.decides && !mine()!.ready && mine()!.version !== base.value);
-    function theirs() { sessionStorage.removeItem(key()); reset(); }
+    function theirs() { sessionStorage.removeItem(key()); lost.value = ''; reset(); }
     function ours() { base.value = mine()!.version; save(false); }
-    watch([orders, dirty], () => {
+    watch([orders, dirty, base], () => {
         if (!mine()?.decides) return;
-        if (dirty.value && !pristine()) sessionStorage.setItem(key(), written());
+        if (dirty.value && !pristine()) sessionStorage.setItem(key(), JSON.stringify({ orders: orders.value, over: base.value }));
         else sessionStorage.removeItem(key());
     });
+
+    /** No complaint is no proof: a refusal can get lost when two requests cross. So the server's own copy has to be the same. */
+    function arrived(sent: string, ready: boolean, now: Mine | null) {
+        if (!now || (now.ready === ready && plain(now.orders ?? []) === plain(JSON.parse(sent)))) return true;
+        lost.value = `${ready ? 'Not sealed' : 'Not saved'}. Try again.`;
+        return false;
+    }
 
     let timer: ReturnType<typeof setTimeout>;
     /** Pressed while a draft was still on its way. */
@@ -86,7 +98,7 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         saving.value = true;
         lost.value = '';
         send(turn()!.id, { orders: JSON.parse(sent), ready: false, over: base.value }, true, {
-            saved: () => { savedAs.value = untouched = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); },
+            saved: (now) => { if (!arrived(sent, false, now)) return; savedAs.value = untouched = sent; refusedAs = ''; savedAt.value = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); },
             refused: (why) => { refusedAs = sent; lost.value = why; },
             offline: () => { lost.value = 'Not saved. Check your connection.'; },
             done: () => {
@@ -115,7 +127,7 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         busy.value = true;
         lost.value = '';
         send(turn()!.id, { orders: JSON.parse(sent), ready, over: base.value }, false, {
-            saved: () => { savedAs.value = untouched = sent; saved(ready); },
+            saved: (now) => { if (!arrived(sent, ready, now)) return; savedAs.value = untouched = sent; saved(ready); },
             refused: () => {}, // the page shows the reason
             offline: () => { lost.value = `${ready ? 'Not sealed' : 'Not saved'}. Check your connection and try again.`; },
             done: () => { busy.value = false; },

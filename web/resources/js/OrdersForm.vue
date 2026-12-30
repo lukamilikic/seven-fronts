@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, useTemplateRef, watch } from 'vue';
-import { actionsFor, builds, carriers, couldHelp, helps, isComplete, optionsFor, plays, powers, provinces, strayFrom, the, The, type Kind, type Options, type Order, type State } from './board.ts';
+import { actionsFor, builds, carriers, couldHelp, helps, isComplete, optionsFor, plays, powers, provinces, strayFrom, the, type Kind, type Options, type Order, type State } from './board.ts';
 import Piece from './Piece.vue';
 import Seal from './Seal.vue';
 
-const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean }>();
+const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean; sendable?: boolean }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
-const emit = defineEmits<{ save: [ready: boolean]; wait: []; find: [at: string] }>();
+const emit = defineEmits<{ save: [ready: boolean]; wait: []; send: []; find: [at: string] }>();
 
 const name = (id: string) => provinces[id].name;
 const units = computed(() => (props.state.phase === 'retreats' ? (props.state.dislodged ?? []).filter((d) => d.options.length) : props.state.units).filter((u) => plays(props.power, u)));
@@ -31,9 +31,10 @@ const pair = (from: string, to: string | null) => ({ value: `${from}>${to ?? ''}
 const pairs = (at: string, action: 'support' | 'convoy') => {
     const table: Record<string, (string | null)[]> = options.value[at][action];
     const planned = orders.value.filter((o) => o.action === 'move' && o.to && table[o.at]?.includes(o.to)).map((o) => pair(o.at, o.to!));
+    const known = new Set(planned.map((p) => p.value));
     return [
         ...(planned.length ? [{ label: 'Moves you have ordered', items: planned }] : []),
-        ...Object.entries(table).map(([from, to]) => ({ label: `${name(from)}, ${powers[props.state.units.find((u) => u.at === from)!.power].name}`, items: to.map((t) => pair(from, t)) })),
+        ...Object.entries(table).map(([from, to]) => ({ label: `${name(from)}, ${powers[props.state.units.find((u) => u.at === from)!.power].name}`, items: to.map((t) => pair(from, t)).filter((p) => !known.has(p.value)) })).filter((g) => g.items.length),
     ];
 };
 const setPair = (at: string, action: 'support' | 'convoy', picked: string) => { const [from, to] = picked.split('>'); set({ at, action, from, to: to || null }); };
@@ -43,7 +44,7 @@ const stray = (at: string) => {
     const support = orderAt(at)!;
     const plan = strayFrom(support, orders.value);
     if (!plan) return null;
-    const why = support.to ? `${The(plan.at)} is not going to ${the(support.to)}, so this support does nothing.` : `${The(plan.at)} is moving away, so this support does nothing.`;
+    const why = support.to ? `The unit in ${the(plan.at)} is not going to ${the(support.to)}, so this support does nothing.` : `The unit in ${the(plan.at)} is moving away, so this support does nothing.`;
     if (plan.action === 'hold') return { why, fix: `Move ${name(plan.at)} to ${name(support.to!)}`, order: { at: plan.at, action: 'move', to: support.to, convoy: !options.value[plan.at].move.includes(support.to!) } as Order };
     if (plan.action === 'move' && options.value[at].support[plan.at].includes(plan.to!)) return { why, fix: `Support ${name(plan.at)} to ${name(plan.to!)}`, order: { ...support, to: plan.to } };
     return { why };
@@ -68,7 +69,7 @@ const jam = (at: string) => {
     if (move.action !== 'move' || !move.to) return '';
     const own = orders.value.filter((o) => o.at !== at && owner(o.at) === owner(at));
     const rival = own.find((o) => o.action === 'move' && o.to === move.to);
-    if (rival) return `${The(rival.at)} is going there too. With equal support, neither gets in.`;
+    if (rival) return `The unit in ${the(rival.at)} is going there too. With equal support, neither gets in.`;
     const stays = own.find((o) => o.at === move.to && o.action !== 'move');
     return stays ? `Your unit in ${the(stays.at)} stays there, so this move fails.` : '';
 };
@@ -190,7 +191,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
 
         <div v-if="power === '*'" class="foot">
             <p v-if="missing.length" class="error">Finish the order for {{ missing.map((o) => name(o.at)).join(', ') }}.</p>
-            <div class="buttons"><button class="main" :disabled="busy || !!missing.length || !listed.length">See what would happen</button></div>
+            <div class="buttons"><button class="main" :disabled="busy || !!missing.length || !listed.length">See what would happen</button><button v-if="sendable" type="button" @click="emit('send')">Send plan</button></div>
         </div>
         <div v-else class="foot">
             <p v-if="error" class="error" role="alert">{{ error }}</p>
@@ -207,7 +208,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
             <div v-else class="buttons">
                 <button class="seal" :disabled="busy || !!missing.length || short > 0">{{ asked ? 'Yes, open the turn' : last ? 'Seal and open the turn' : 'Seal orders' }}</button>
                 <button v-if="asked" type="button" @click="emit('wait')">Not yet</button>
-                <span v-if="kept" class="note kept" aria-live="polite">{{ kept }}</span>
+                <span v-if="kept && !asked" class="note kept" aria-live="polite">{{ kept }}</span>
             </div>
         </div>
         <p v-if="!ready && !lesson && power !== '*'" class="note">
@@ -242,6 +243,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .foot { position: sticky; bottom: 0; display: grid; gap: 0.6rem; padding: 0.85rem var(--gutter); background: var(--paper); }
 .buttons { display: flex; align-items: center; gap: 0.9rem; }
 .kept { min-width: 0; }
+.buttons button { white-space: nowrap; }
 .unit { scroll-margin-block: 3.6rem 8.5rem; }
 .seal { color: #fff; background: var(--wax); border-color: var(--wax); border-radius: 999px; padding-inline: 1.6rem; }
 .seal:hover:not(:disabled) { background: #7f1a22; }
@@ -251,12 +253,20 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .remark { font-weight: 500; }
 form > .note { padding: 0 var(--gutter) 1.1rem; }
 @keyframes press { from { transform: scale(1.7) rotate(-14deg); opacity: 0; } }
-@media (max-height: 30rem) { .foot { position: static; } }
+@media (max-height: 30rem) { .foot { gap: 0.3rem; padding-block: 0.5rem; } .seal { min-height: 2.4rem; padding-block: 0.4rem; } }
 @media (prefers-reduced-motion: reduce) { .wax { animation: none; } }
 @media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
     .foot { box-shadow: 0 -1px 0 var(--rule); }
     .seal { flex: none; }
     .foot { gap: 0.4rem; padding-block: 0.6rem; }
+    .buttons { gap: 0.6rem; }
+    .buttons button { padding-inline: 0.9rem; }
+    .buttons .seal { padding-inline: 1.4rem; }
+    /* The order goes beside the unit where there is room for both. */
+    .row > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.6rem; }
+    .row .aid { flex-basis: 100%; }
+    .row { align-items: center; padding-block: 0.4rem; }
+    .row .chip { align-self: flex-start; }
     .aid .link { padding-block: 0.45rem; }
 }
 </style>

@@ -1,0 +1,89 @@
+// Writes the names of provinces on the map where units and arrows leave room for them.
+import { along, areas, lands, spot, within, type arrows } from './arrows.ts';
+import { provinces, startingCenters } from './board.ts';
+import shapes from './map-shapes.json';
+
+export interface Name { id: string; type: string; lines: string[]; x: number; y: number; crossed: boolean }
+type Box = [number, number, number, number];
+const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+export interface Sheet {
+    lines: ReturnType<typeof arrows>;
+    /** Where units stand, and where their pieces are drawn if not in the usual place. */
+    taken: Set<string>;
+    stands: Record<string, number[]>;
+    /** Only these are named, as in a small scene. */
+    labels?: string[];
+    /** Screen pixels per map unit, the size of a letter, and how much pieces have grown. */
+    scale: number;
+    size: number;
+    grow: number;
+    /** Seen from so far that pieces are only marks. */
+    plain: boolean;
+}
+/** The edge of the sheet. */
+export const RIM = 11;
+
+/** Every name where the arrows leave room for it. Zoomed out, the important ones come first and the rest are left out. */
+export function letter({ lines, taken, stands, labels, scale, size, grow, plain }: Sheet): Name[] {
+    // In a small scene support matters as much as moves, and there is room to keep clear of it.
+    const paths = lines.filter((l) => labels || l.kind.startsWith('move')).map(along);
+    const around = (x: number, y: number, half: number, rows: number): Box => [x - half, y - size * 0.85, x + half, y + size * 1.05 * (rows - 1) + size * 0.25];
+    const hit = ([l, t, r, b]: Box) => paths.some((path) => path.some(([x, y]) => x > l - 4 && x < r + 4 && y > t - 4 && y < b + 4));
+    const [wide, high] = plain ? [9 * (0.75 / scale), 9 * (0.75 / scale)] : [17 * grow, 10 * grow];
+    const pieces = [...taken].map((id): Box => { const [x, y] = stands[id] ?? spot(id); return [x - wide, y - high, x + wide, y + high]; });
+    const markers = plain || labels ? [] : lands.filter((a) => a.center).map(({ center: [x, y] = [] }): Box => [x - 7, y - 7, x + 7, y + 7]);
+    const list = (labels ? areas.filter((a) => labels.includes(a.id)) : areas).map((a) => {
+        const held = taken.has(a.id);
+        const [x, y] = held ? a.name : a.rest;
+        const usual = held ? y + (y - a.spot[1]) * (grow - 1) + (size - 11) * 0.7 : y;
+        return { id: a.id, type: a.type, lines: a.lines, x, y: usual, crossed: false, half: (Math.max(...a.lines.map((l) => l.length)) * size) / 11 * 3.1 + 3, held, spot: a.spot };
+    });
+    type Try = (typeof list)[number];
+    const boxed = (n: Try, x = n.x, y = n.y) => around(x, y, n.half, n.lines.length);
+    /** A name written over another province would name the wrong one, so most of it has to stay at home or over the sea. A small scene names only a few, right beside their pieces. */
+    const strays = (n: Try, [l, t, r, b]: Box, most = labels ? 5 : 2) => {
+        // Nor may it be nearer to another place, or to a piece that stands in one.
+        const away = ([x, y]: number[]) => Math.hypot(Math.max(l - x, 0, x - r), Math.max(t - y, 0, y - b));
+        const home = away(stands[n.id] ?? n.spot);
+        if (!labels && list.some((o) => o.id !== n.id && (o.held || (o.type === 'sea') === (n.type === 'sea')) && away(stands[o.id] ?? o.spot) < home)) return true;
+        const points = [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((f) => [l + (r - l) * f, (t + b) / 2]);
+        return points.filter((p) => !within(n.id, p) && lands.some((a) => a.id !== n.id && within(a.id, p))).length > most;
+    };
+    /** Moves the name to the next place that is free, and says whether there was one. */
+    const move = (n: Try, free: (box: Box) => boolean) => {
+        const above = n.spot[1] - 15 * grow - (n.lines.length - 1) * size * 1.05;
+        // Beside a piece there is little room, so a long name takes two lines there.
+        const words = n.lines.join(' ').split(' ');
+        const narrower = (Math.max(...words.map((w) => w.length)) * size) / 11 * 3.1 + 3;
+        const side = 17 * grow + narrower;
+        const level = n.spot[1] + size * 0.35 - (words.length - 1) * size * 0.5;
+        const places = n.held
+            ? [[n.x, above], [n.x, n.spot[1] + 14 * grow + size], [n.x, above - size * 1.3], [n.x, n.y + size], [n.spot[0] - side, level], [n.spot[0] + side, level]]
+            : [[n.x, n.y + size * 1.3], [n.x, n.y - size * 1.2], [n.x, n.y + size * 2.4], ...[1.8, 3.2].flatMap((far) => [0, 1.3, -1.2, 2.6, 4.7].flatMap((down) => [1, -1].map((side) => [n.x + side * far * size, n.y + down * size])))];
+        const at = places.findIndex(([x, y], i) => {
+            const box = n.held && i > 3 ? around(x, y, narrower, words.length) : boxed(n, x, y);
+            return free(box) && !strays(n, box);
+        });
+        if (at < 0) return false;
+        [n.x, n.y] = places[at];
+        if (n.held && at > 3) [n.lines, n.half] = [words, narrower];
+        return true;
+    };
+    if (scale > 0.85 || labels) {
+        // A name that an arrow runs over steps aside. Where it cannot, it goes pale.
+        const settled = list.filter((n) => !hit(boxed(n))).map((n) => boxed(n));
+        for (const n of list.filter((l) => hit(boxed(l)))) {
+            n.crossed = !move(n, (box) => !hit(box) && ![...pieces, ...settled, ...markers].some((b) => meet(box, b)));
+            settled.push(boxed(n));
+        }
+        return list;
+    }
+    const rank = (n: Try) => (startingCenters[n.id] ? 0 : provinces[n.id].center ? 1 : n.type === 'sea' ? 2 : 3);
+    const full = [...pieces, ...markers];
+    const free = (box: Box) => box[0] > RIM && box[2] < shapes.width - RIM && box[1] > RIM && !hit(box) && !full.some((t) => meet(box, t));
+    return list.filter((n) => !plain || (n.type === 'sea' && !strays(n, boxed(n), 0))).sort((a, b) => rank(a) - rank(b)).filter((n) => {
+        if (!free(boxed(n)) && (plain || !move(n, free))) return false;
+        full.push(boxed(n));
+        return true;
+    });
+}

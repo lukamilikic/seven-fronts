@@ -9,14 +9,14 @@ import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 
 interface Row {
-    id: number; name: string; status: string; players: number; computers: number; orderHours: number; adjustHours: number; terms: { press: string; reliable: boolean; grace: boolean; reveal: boolean; last_year: number | null; anonymous: boolean; computers: boolean }; turn: string | null; deadline: string | null; hours: number; unread: number;
+    id: number; name: string; status: string; players: number; computers: number; orderHours: number; adjustHours: number; terms: { press: string; reliable: boolean; grace: boolean; reveal: boolean; last_year: number | 'drawn' | null; anonymous: boolean; computers: boolean }; turn: string | null; deadline: string | null; hours: number; unread: number;
     centers: Record<string, string> | null; mine: { power: string; decides: boolean; sealed: boolean; waiting: number } | null;
 }
 interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 1946 as number | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, press: 'all' });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 1946 as number | 'drawn' | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, press: 'all' });
 const starting = ref(false);
 const lessonsHidden = ref(localStorage.getItem('no-lessons') === 'yes');
 watch(lessonsHidden, () => localStorage.setItem('no-lessons', 'yes'));
@@ -35,9 +35,9 @@ const due = (g: Row) => Number(!!g.mine?.decides && !g.mine.sealed);
 const dueFirst = (rows: Row[]) => [...rows].sort((a, b) => due(b) - due(a));
 const others = (n: number) => (n === 1 ? '1 other' : `${n} others`);
 /** What the host chose, where it is not the usual. */
-const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends after ${t.last_year}, in ${weeks(t.last_year, orderHours, adjustHours, t.grace)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours, t.grace)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
+const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends after ${t.last_year === 'drawn' ? '1945, 1946 or 1947' : t.last_year}, in ${weeks(t.last_year, orderHours, adjustHours, t.grace)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours, t.grace)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
 /** Every deadline used up: two turns of orders and retreats a year, and one of builds. Seven players may each be a day late once. */
-const weeks = (last: number, orders: number, adjust: number, grace: boolean) => Math.ceil(((last - 1938) * (2 * (orders + adjust) + adjust) + (grace ? 7 * 24 : 0)) / 168);
+const weeks = (last: number | 'drawn', orders: number, adjust: number, grace: boolean) => Math.ceil((((last === 'drawn' ? 1947 : last) - 1938) * (2 * (orders + adjust) + adjust) + (grace ? 7 * 24 : 0)) / 168);
 const status = (g: Row) => {
     if (g.status === 'lobby') return `Waiting for players, ${g.players} of 7`;
     if (g.status === 'won') return 'Finished with a winner';
@@ -73,7 +73,7 @@ const status = (g: Row) => {
                 <select v-model="form.adjust_hours"><option v-for="h in [12, 24]" :key="h" :value="h">{{ h }} hours</option></select>
             </label>
             <label>The game ends
-                <select v-model="form.last_year"><option :value="null">With a win or a draw</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }}, at the latest</option></select>
+                <select v-model="form.last_year"><option :value="null">With a win or a draw</option><option v-for="y in [1943, 1946, 1950]" :key="y" :value="y">After {{ y }}, at the latest</option><option value="drawn">After 1945, 1946 or 1947, drawn in secret</option></select>
             </label>
             <label>When a player disappears
                 <select v-model="form.computers"><option :value="false">Their units hold</option><option :value="true">The computer plays</option></select>

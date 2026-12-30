@@ -206,6 +206,8 @@ region.forEach((r, i) => { const x = i % W, y = (i - x) / W; if (room[i] >= 2 &&
 const homes = new Set(Object.values(map.powers).flatMap((p) => p.home));
 const items = Object.entries(map.provinces).map(([id, p]) => ({ id, name: p.name, code: p.code ?? id, wet: p.type === "sea", center: !!p.center, home: homes.has(id), cells: cells[names.indexOf(id)] }));
 const layout = place(items, (x, y) => names[at(x, y)], W, H);
+// The roomiest spot of the Low Countries is in the corner between Paris and the Rhineland, where nobody can tell whose it is.
+for (const part of ["spot", "name", "rest"]) layout.LOW[part][0] -= 10;
 
 // ---- compare what touches on the drawing with the rules ----
 const touch = {};

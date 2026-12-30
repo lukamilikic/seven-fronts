@@ -4,9 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Enums\GameStatus;
 use App\Models\Game;
+use App\Models\RatingChange;
 use App\Models\Seat;
 use App\Models\User;
 use App\Services\Resolver;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -18,14 +22,41 @@ class PlayerController extends Controller
 
     private const MEASURED = 300;
 
+    /** Steps of a rating on a player's own page. */
+    private const STEPS = 60;
+
     /** The ladder: everyone who has finished a rated game (section 14 of the rules). */
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        $season = $this->season((string) $request->query('season'));
+
         return Inertia::render('Ladder', [
             'players' => User::where('rated_games', '>', 0)->orderByDesc('rating')->orderBy('id')->limit(self::LISTED)->get()
                 ->map(fn (User $u) => ['name' => $u->name, 'rating' => $u->rating, 'games' => $u->rated_games]),
+            'season' => $season ? ['id' => $season->format('Y').'-'.$season->quarter, 'from' => $season->toDateString(), 'until' => $season->copy()->endOfQuarter()->toDateString(), 'over' => $season->copy()->endOfQuarter()->isPast(), 'players' => $this->standings($season)] : null,
+            'seasons' => $this->seasons(),
             'powers' => Cache::remember('powers', 3600, fn () => $this->byPower()),
         ]);
+    }
+
+    /** The first day of a season such as 2026-4: a quarter of a year, in UTC (14.6). */
+    private function season(string $id): ?Carbon
+    {
+        return preg_match('/^(20\d\d)-([1-4])$/', $id, $m) ? Carbon::create((int) $m[1], 3 * (int) $m[2] - 2, 1, 0, 0, 0, 'UTC') : null;
+    }
+
+    /** @return array<string> this season, and every earlier one in which a rating moved */
+    private function seasons(): array
+    {
+        return RatingChange::selectRaw("distinct to_char(created_at, 'YYYY-Q') as season")->pluck('season')->push(now()->format('Y').'-'.now()->quarter)->unique()->sortDesc()->values()->all();
+    }
+
+    /** What the ratings gained and lost in the season, from zero for everyone. */
+    private function standings(Carbon $season): Collection
+    {
+        return RatingChange::with('user')->whereBetween('created_at', [$season, $season->copy()->endOfQuarter()])->whereHas('user', fn ($q) => $q->whereNull('deleted_at'))
+            ->groupBy('user_id')->selectRaw('user_id, sum(amount) as total, count(*) filter (where not "left") as games')->orderByDesc('total')->orderBy('user_id')->limit(self::LISTED)->get()
+            ->map(fn (RatingChange $row) => ['name' => $row->user->name, 'rating' => (int) $row->getAttribute('total'), 'games' => (int) $row->getAttribute('games')]);
     }
 
     /** How each power has done in the last rated games. People play the map differently than computers do. */
@@ -77,6 +108,8 @@ class PlayerController extends Controller
                 'now' => $user->rating, 'games' => $user->rated_games,
                 'place' => User::where('rated_games', '>', 0)->where('rating', '>', $user->rating)->count() + 1,
             ] : null,
+            'steps' => RatingChange::where('user_id', $user->id)->whereNotNull('rating')->latest('id')->limit(self::STEPS)->get()->reverse()->values()
+                ->map(fn (RatingChange $c) => ['at' => $c->created_at->toIso8601String(), 'rating' => $c->rating, 'amount' => $c->amount]),
             'record' => $rows->countBy('result')->union(['won' => 0, 'led' => 0, 'drew' => 0, 'survived' => 0, 'eliminated' => 0]),
             'powers' => $rows->groupBy('power')->map(fn ($own, string $power) => [
                 'power' => $power, 'games' => $own->count(),

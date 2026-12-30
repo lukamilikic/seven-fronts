@@ -12,9 +12,18 @@ class Game extends Model
     /** A practice game waits for its only player, so its deadline is far away. */
     public const PRACTICE_HOURS = 720;
 
+    /** The first and the last year that can be drawn (11.3). */
+    public const LAST_YEARS_DRAWN = [1945, 1947];
+
     protected $guarded = [];
 
-    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'sharers' => 'array'];
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'last_year_drawn' => 'boolean', 'sharers' => 'array'];
+
+    /** The last year as far as anyone may know it (11.3). */
+    public function knownLastYear(): int|string|null
+    {
+        return $this->last_year_drawn && in_array($this->status, [GameStatus::Lobby, GameStatus::Active], true) ? 'drawn' : $this->last_year;
+    }
 
     /** Whether players are still only their powers to each other. */
     public function hidesNames(): bool

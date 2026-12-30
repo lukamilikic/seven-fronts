@@ -1,5 +1,5 @@
 // Writing orders on the map: used by the game, the demo and the tutorial.
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import { actionsFor, builds, choose, isComplete, optionsFor, plays, provinces, targets, the, The, type Order, type State } from './board.ts';
 
 export interface Turn { state: State; power: string; saved: Order[] | null; open: boolean }
@@ -24,6 +24,7 @@ export function useDrafting(turn: () => Turn | null) {
         if (state.phase === 'builds') { orders.value = [...saved.values()]; return; }
         const units = state.phase === 'retreats' ? leaving() : state.units;
         orders.value = units.filter((u) => plays(power, u)).map((u) => saved.get(u.at) ?? { at: u.at, action: state.phase === 'retreats' ? 'retreat' : 'hold' });
+        held.value = [];
         if (now.open && state.phase === 'retreats') selected.value = orders.value.find((o) => !isComplete(o))?.at ?? null;
     }
 
@@ -45,6 +46,13 @@ export function useDrafting(turn: () => Turn | null) {
         return draft.value && options.value ? targets(draft.value, options.value) : [];
     });
 
+    /** Units the player has told to hold, which is an order like any other. */
+    const held = ref<string[]>([]);
+    watch(orders, (now, before) => {
+        const changed = now.filter((o) => !before.includes(o));
+        const told = changed.length === 1 && before.length === now.length ? changed[0].at : ''; // more at once means a whole new draft
+        held.value = now.filter((o) => o.action === 'hold' && (o.at === told || held.value.includes(o.at))).map((o) => o.at);
+    }, { flush: 'sync' });
     const replace = (next: Order) => { orders.value = orders.value.map((o) => (o.at === next.at ? next : o)); };
     function act(action: string) {
         if (!draft.value) return;
@@ -73,11 +81,13 @@ export function useDrafting(turn: () => Turn | null) {
         }
     }
     /** Units that still hold because nobody has told them anything else. */
-    const idle = computed(() => (phase.value === 'orders' && turn()!.power !== '*' ? orders.value.filter((o) => o.action === 'hold' || !isComplete(o)).map((o) => o.at) : []));
-    /** The one after the picked unit, round and round. */
+    const idle = computed(() => (phase.value === 'orders' && turn()!.power !== '*' ? orders.value.filter((o) => (o.action === 'hold' ? !held.value.includes(o.at) : !isComplete(o))).map((o) => o.at) : []));
+    let latest = '';
+    watch(selected, (at) => { latest = at ?? latest; });
+    /** The one after the last unit that was picked, round and round. */
     function next() {
         const list = orders.value.map((o) => o.at);
-        const from = list.indexOf(selected.value ?? '') + 1;
+        const from = list.indexOf(selected.value ?? latest) + 1;
         selected.value = [...list.slice(from), ...list.slice(0, from)].find((at) => idle.value.includes(at)) ?? selected.value;
     }
     /** Each pick goes one further: nothing, an army, a fleet, nothing. */
@@ -103,14 +113,20 @@ export function useDrafting(turn: () => Turn | null) {
     });
     watch(selected, () => { notice.value = ''; });
 
+    /** After a key, the keyboard goes on in the row of that unit. Escape comes back out of a menu. */
+    const focusRow = (part: string) => void nextTick(() => document.querySelector<HTMLElement>(`form[data-seal] .unit.on ${part}`)?.focus({ preventScroll: true }));
     /** H, M, S and C choose what the picked unit does, and N goes to the next one without an order. In a menu or a text field, letters belong to that. */
     const escape = (e: KeyboardEvent) => {
         if (phase.value !== 'orders') return;
-        if (e.key === 'Escape') selected.value = null;
+        const menu = (e.target as Element).closest?.('.unit select');
+        if (e.key === 'Escape') { selected.value = null; menu?.closest('.unit')?.querySelector<HTMLElement>('.who')?.focus(); return; }
         if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('input, select, textarea')) return;
-        if (e.key.toLowerCase() === 'n' && idle.value.length) { next(); return; }
+        if (e.key.toLowerCase() === 'n' && idle.value.length) { next(); focusRow('.who'); return; }
         const action = { h: 'hold', m: 'move', s: 'support', c: 'convoy' }[e.key.toLowerCase()];
-        if (actions.value.some((a) => a.id === action && !a.off)) act(action!);
+        if (!actions.value.some((a) => a.id === action && !a.off)) return;
+        e.preventDefault(); // the menu that gets the focus would take the letter as its own
+        act(action!);
+        if (action !== 'hold') focusRow('.todo');
     };
     onMounted(() => document.addEventListener('keydown', escape));
     onUnmounted(() => document.removeEventListener('keydown', escape));

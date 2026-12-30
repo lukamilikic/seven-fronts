@@ -11,10 +11,10 @@ beforeEach(() => kept.clear());
 
 const paris = (to?: string): Order[] => [to ? { at: 'PAR', action: 'move', to } : { at: 'PAR', action: 'hold' }];
 /** A page with one French army, and a server that answers when told to. */
-function desk(waiting = 3) {
+function desk(server: Partial<Mine> = {}, waiting = 3) {
     const page = reactive({
         turn: { id: 1, open: true, waiting, state: { phase: 'orders', units: [], centers: {} } as unknown as State },
-        mine: { power: 'FR', decides: true, orders: null, ready: false, version: '' } as Mine,
+        mine: { power: 'FR', decides: true, orders: null, ready: false, version: '', ...server } as Mine,
     });
     const orders = ref<Order[]>([]);
     const calls: { orders: Order[]; ready: boolean; over: string; quiet: boolean; answer: Answer }[] = [];
@@ -28,7 +28,7 @@ function desk(waiting = 3) {
     const accept = async () => {
         const { orders: sent, ready, answer } = calls.at(-1)!;
         page.mine = { ...page.mine, orders: sent.map(({ at, action, ...rest }) => ({ action, at, ...rest })) as Order[], ready, version: `v${calls.length}` };
-        answer.saved();
+        answer.saved(page.mine);
         answer.done();
         await nextTick();
         await nextTick();
@@ -106,7 +106,7 @@ test('without a connection nothing is lost, and the next change or return tries 
     d.calls[0].answer.offline();
     d.calls[0].answer.done();
     assert.match(d.drafts.lost.value, /Not saved/);
-    assert.match(kept.get('draft-1-FR')!, /LOW/);
+    assert.match(kept.get('orders-1-FR')!, /LOW/);
     d.drafts.autosave();
     await d.accept();
     assert.equal(d.drafts.lost.value, '');
@@ -153,6 +153,35 @@ test('with two drafts, the player says which one counts', async () => {
     assert.deepEqual([theirs.orders.value[0].to, theirs.drafts.clash.value, theirs.calls.length], ['BOR', false, 0]);
 });
 
+test('a save that the server silently did not take is not called saved', async () => {
+    const d = desk();
+    await d.write('LOW');
+    d.wait();
+    // Another device was first. The refusal got lost on the way, and only the page came back.
+    d.page.mine = { ...d.page.mine, orders: paris('BOR'), version: 'other' };
+    d.calls[0].answer.saved(d.page.mine);
+    d.calls[0].answer.done();
+    await nextTick();
+    assert.deepEqual([d.orders.value[0].to, d.drafts.clash.value, d.drafts.kept.value], ['LOW', true, 'Two drafts']);
+});
+
+test('a draft from before the page was closed does not replace what was saved elsewhere', async () => {
+    const before = desk();
+    await before.write('LOW');
+    const [name, value] = [...kept][0];
+    kept.clear();
+    kept.set(name, value);
+    const again = desk({ orders: paris('BOR'), version: 'other' });
+    assert.deepEqual([again.orders.value[0].to, again.drafts.clash.value], ['LOW', true]);
+    again.wait();
+    assert.equal(again.calls.length, 0);
+
+    kept.clear();
+    kept.set(name, value);
+    const same = desk({ orders: paris('LOW'), version: 'own' });
+    assert.equal(same.drafts.clash.value, false, 'it was saved after all');
+});
+
 test('a live update changes nothing, and a new turn starts afresh', async () => {
     const d = desk();
     await d.write('LOW');
@@ -166,7 +195,7 @@ test('a live update changes nothing, and a new turn starts afresh', async () => 
 });
 
 test('the last to seal is asked once before a turn in which every unit holds', async () => {
-    const d = desk(1);
+    const d = desk({}, 1);
     d.drafts.save(true);
     assert.deepEqual([d.calls.length, d.drafts.asked.value], [0, true]);
     d.drafts.save(true);

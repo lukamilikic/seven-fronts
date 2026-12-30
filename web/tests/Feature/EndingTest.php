@@ -37,6 +37,19 @@ class EndingTest extends GameTestCase
         $this->assertSame(1, $final->number - $game->phases()->whereNotNull('results')->max('number'));
     }
 
+    public function test_a_last_year_drawn_at_random_stays_secret_until_the_end(): void
+    {
+        $host = User::factory()->create();
+        $this->actingAs($host)->post('/games', ['name' => 'Secret', 'is_public' => false, 'order_hours' => 24, 'adjust_hours' => 12, 'last_year' => 'drawn'])->assertRedirect();
+        $game = Game::latest('id')->first();
+        $this->assertTrue($game->last_year_drawn);
+        $this->assertContains($game->last_year, [1945, 1946, 1947]);
+        $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->where('game.lastYear', 'drawn'));
+        $this->get('/')->assertInertia(fn (Page $page) => $page->where('mine.rows.0.terms.last_year', 'drawn'));
+        $game->update(['status' => GameStatus::Ended]);
+        $this->assertSame($game->last_year, $game->knownLastYear());
+    }
+
     public function test_leaders_who_are_tied_after_the_last_year_draw(): void
     {
         $game = $this->startedGame(['last_year' => 1943]);

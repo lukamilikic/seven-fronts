@@ -1,4 +1,4 @@
-const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const day = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 /** A deadline in the reader's own time zone. */
 export const when = (iso: string) => day.format(new Date(iso)).replace(/\s(?=[AP]M)/, '\u00a0');
 

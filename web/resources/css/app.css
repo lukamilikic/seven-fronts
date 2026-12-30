@@ -71,6 +71,12 @@ button:disabled { opacity: 0.5; cursor: default; }
 /* The outcome waits until the map has told it. */
 .table .later { transition: opacity 0.5s; }
 .table .later.hushed { visibility: hidden; opacity: 0; transition: none; }
+/* A phone on its side: the pad takes less of the width and all of the height. */
+@media (min-width: 40.01rem) and (max-height: 30rem) {
+    .board { --covered: 20rem; }
+    .table > aside { top: 0; right: 0; width: 19.5rem; max-height: 100%; }
+    .table > aside > header { padding-block: 0.6rem 0.5rem; }
+}
 /* Upright screens: the map on top, the pad below it. Phones stay so when the keyboard makes them look wide. */
 @media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
     .table { display: grid; grid-template-rows: 42% minmax(0, 1fr); }

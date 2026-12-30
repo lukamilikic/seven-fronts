@@ -67,6 +67,37 @@ class RatingTest extends GameTestCase
         $this->assertGreaterThan(1000, $this->seat($game, 'DE')->user->rating);
     }
 
+    public function test_the_seat_of_an_eliminated_power_is_neither_given_up_nor_taken(): void
+    {
+        $game = $this->position('orders', ['DE army BER', 'GB fleet LON'], ['BER' => 'DE', 'LON' => 'GB']);
+        $seat = $this->seat($game, 'FR');
+        $this->assertRefused('out of the game', fn () => $this->games->resign($seat->user, $game));
+        $seat->update(['flagged_at' => now()]);
+        $this->assertRefused('out of the game', fn () => $this->lobbies->takeSeat(User::factory()->create(), $seat));
+        $this->assertSame([1000, 0], [$seat->user->refresh()->rating, $seat->user->seats_left]);
+    }
+
+    public function test_a_season_adds_up_what_ratings_gained_and_lost_in_it(): void
+    {
+        $this->travelTo('2027-02-10 12:00');
+        $game = $this->position('orders', ['DE army BER', 'FR army PAR'], array_fill_keys(['BER', 'HAM', 'VIE', 'BAV', 'POL', 'RHI', 'LOW', 'DEN', 'BAL', 'MIL', 'RME', 'TRI', 'LEN', 'MOS', 'VLA', 'CAS', 'LON', 'SCO'], 'DE') + ['PAR' => 'FR']);
+        $left = $this->seat($game, 'FR')->user;
+        $this->games->resign($left, $game);
+        $this->lobbies->takeSeat(User::factory()->create(), $this->seat($game, 'FR'));
+        $winner = $this->seat($game, 'DE')->user;
+        $this->expire($game);
+        $this->travelTo('2027-05-01 12:00');
+        $this->draw($this->startedGame());
+
+        $this->actingAs($winner)->get('/players?season=2027-1')->assertInertia(fn (Assert $page) => $page
+            ->where('season.over', true)->where('season.until', '2027-03-31')->where('seasons', ['2027-2', '2027-1'])
+            ->has('season.players', 8)->where('season.players.0', ['name' => $winner->name, 'rating' => 86, 'games' => 1])
+            ->where('season.players.7', ['name' => $left->name, 'rating' => -29, 'games' => 0]));
+        $this->get('/players')->assertInertia(fn (Assert $page) => $page->where('season', null));
+        $this->get('/players?season=nonsense')->assertInertia(fn (Assert $page) => $page->where('season', null));
+        $this->get('/players/'.rawurlencode($winner->name))->assertInertia(fn (Assert $page) => $page->has('steps', 1)->where('steps.0.rating', 1086)->where('steps.0.amount', 86));
+    }
+
     public function test_a_narrow_lead_when_time_runs_out_is_no_full_win(): void
     {
         $game = $this->position('orders', ['DE army BER', 'FR army PAR', 'GB fleet LON'],
