@@ -14,10 +14,12 @@ class Phase extends Model
     protected $casts = [
         'state' => 'array',
         'results' => 'array',
+        'waited_for' => 'array',
         'deadline_at' => 'datetime',
         'resolved_at' => 'datetime',
     ];
 
+    /** @return BelongsTo<Game, $this> */
     public function game(): BelongsTo
     {
         return $this->belongsTo(Game::class);
@@ -40,13 +42,21 @@ class Phase extends Model
         return in_array($power, $this->state['centers'], true) || in_array($power, array_column($this->state['units'], 'power'), true);
     }
 
+    /** @return HasMany<Submission, $this> */
     public function submissions(): HasMany
     {
         return $this->hasMany(Submission::class);
     }
 
+    /** @return HasMany<DrawVote, $this> */
     public function drawVotes(): HasMany
     {
         return $this->hasMany(DrawVote::class);
+    }
+
+    /** @return HasMany<TimeVote, $this> */
+    public function timeVotes(): HasMany
+    {
+        return $this->hasMany(TimeVote::class);
     }
 }

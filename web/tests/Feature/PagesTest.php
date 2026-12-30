@@ -6,6 +6,7 @@ use App\Enums\GameStatus;
 use App\Events\GameUpdated;
 use App\Models\Game;
 use App\Models\User;
+use App\Services\Examples;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Inertia\Testing\AssertableInertia as Page;
@@ -17,10 +18,24 @@ class PagesTest extends GameTestCase
 
     public function test_anyone_can_read_the_rules(): void
     {
-        $this->get('/rules')->assertInertia(fn (Page $page) => $page->component('Rules')->has('sections', 13)
+        $this->get('/rules')->assertInertia(fn (Page $page) => $page->component('Rules')->has('sections', 14)
             ->where('sections.0.title', '1. Goal')
             ->where('sections.3.html', fn (string $html) => str_contains($html, '<table>') && ! str_contains($html, '|')));
         $this->actingAs(User::factory()->create())->get('/rules')->assertOk();
+    }
+
+    public function test_the_pictures_of_the_examples_show_what_the_text_says(): void
+    {
+        $outcomes = collect(app(Examples::class)->all())->map(fn (array $e) => collect($e['results'])
+            ->map(fn (array $r) => $r['order']['at'].' '.$r['outcome'].(($r['dislodged'] ?? false) ? ' out' : ''))->join(', '));
+        $this->assertSame([
+            'LON bounced, HAM bounced',
+            'RHI moved, HAM supported, LOW held out',
+            'RHI bounced, HAM support_cut, LOW held, BER bounced',
+            'BAV moved, VIE moved, BER moved',
+            'LON moved, NTH convoyed',
+            'LON convoy_failed, NTH convoyed out, HAM moved, DEN supported',
+        ], $outcomes->all());
     }
 
     public function test_a_shared_invite_link_shows_the_thumbnail(): void

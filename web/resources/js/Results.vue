@@ -2,10 +2,10 @@
 import { computed, ref } from 'vue';
 import { describe, failed, outcomeText, powers, provinces, type Report, type State } from './board.ts';
 import Emblem from './Emblem.vue';
-import { reason, touches } from './explain.ts';
+import { reason, touches, type After } from './explain.ts';
 
 // `brief` leaves out units that only held. They still count as a reason for what happened to others.
-const props = defineProps<{ results: Report[]; mine?: string | null; brief?: boolean; before: Pick<State, 'units' | 'centers'> }>();
+const props = defineProps<{ results: Report[]; mine?: string | null; brief?: boolean; before: Pick<State, 'units' | 'centers'>; after?: After | null }>();
 /** The province of the order the reader points at, so the map can show its arrow. */
 const pointed = defineModel<string | null>('pointed');
 const groups = computed(() => Object.keys(powers).map((power) => {
@@ -28,7 +28,7 @@ const why = (r: Report) => reason(r, props.results, props.before.units);
             <ul>
                 <li v-for="(r, i) in g.reports" :key="i" :class="{ bad: failed(r) || r.dislodged, on: pointed === r.order.at }" @pointermove="$event.pointerType === 'mouse' && (pointed = r.order.at)" @pointerleave="pointed = null">
                     <button type="button" :aria-pressed="pointed === r.order.at" @focus="pointed = r.order.at" @blur="pointed = null">
-                        <span>{{ provinces[r.order.at]?.name ?? r.order.at }}: {{ describe(r.order) }}</span><b>{{ outcomeText(r) }}</b>
+                        <span>{{ provinces[r.order.at]?.name ?? r.order.at }}: {{ describe(r.order) }}</span><b>{{ outcomeText(r, after) }}</b>
                         <small v-if="why(r)">{{ why(r) }}</small>
                     </button>
                 </li>

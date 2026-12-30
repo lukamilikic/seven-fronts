@@ -1,6 +1,6 @@
 /* A map table: deep sea all around, paper for anything to read or write, yellow pencil for orders, red wax for sealing and trouble. */
 :root {
-    --ink: #16303f; --soft: #4d656e; --deep: #1b414d; --sea: #23505d; --land: #dfe2d0; --center: #c6caaf; --wild: #3f6c75;
+    --ink: #16303f; --soft: #4d656e; --deep: #1b414d; --sea: #23505d; --land: #dfe2d0; --center: #b9bf9b; --wild: #7b8a80;
     --paper: #f6f8f3; --rule: #c3cec9; --line: #6f8886; --wax: #a3262f; --pencil: #ffd94a; --marked: #fff3bf;
     --US: #2f6fb8; --SU: #c2452a; --JP: #a8650b; --IT: #3c803a; --DE: #686e77; --GB: #b84d76; --FR: #8461b5;
     /* The same powers as land. These stay apart in lightness too, for people who cannot tell the hues apart. */

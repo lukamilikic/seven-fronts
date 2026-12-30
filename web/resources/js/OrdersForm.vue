@@ -4,7 +4,7 @@ import { actionsFor, builds, carriers, couldHelp, helps, isComplete, optionsFor,
 import Piece from './Piece.vue';
 import Seal from './Seal.vue';
 
-const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean }>();
+const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean; kept?: string; last?: boolean; asked?: boolean; opening?: boolean }>();
 const orders = defineModel<Order[]>('orders', { required: true });
 const selected = defineModel<string | null>('selected', { required: true });
 const emit = defineEmits<{ save: [ready: boolean]; find: [at: string] }>();
@@ -85,6 +85,13 @@ function setDisband(at: string, on: boolean) {
 // The button that was pressed is gone, so the keyboard goes on from what replaced it.
 const done = useTemplateRef('done');
 watch(() => props.ready, async (ready) => { await nextTick(); if (ready) done.value?.focus({ preventScroll: true }); });
+/** What the player works on stays above the buttons, also when a second menu or a longer hint has just appeared. */
+const rows = useTemplateRef('rows');
+watch(() => [selected.value, selected.value && orderAt(selected.value)], async ([at]) => {
+    await nextTick();
+    if (at) rows.value?.querySelector('.unit.on')?.scrollIntoView({ block: 'nearest' });
+});
+function finishOrder(at: string) { selected.value = null; void nextTick(() => { selected.value = at; }); }
 const missing = computed(() => orders.value.filter((o) => !isComplete(o)));
 /** What sealing would mean, where that is easy to overlook. */
 const remark = computed(() => {
@@ -98,7 +105,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
 
 <template>
     <form data-seal @submit.prevent="emit('save', true)">
-        <fieldset :disabled="ready || busy">
+        <fieldset ref="rows" :disabled="ready || busy">
             <legend class="hidden">Your {{ state.phase }}</legend>
             <template v-if="state.phase === 'orders'">
                 <div v-for="u in listed" :key="u.at" class="unit row" :class="{ on: selected === u.at }" @click="press($event, u.at)">
@@ -187,23 +194,23 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
         </div>
         <div v-else class="foot">
             <p v-if="error" class="error" role="alert">{{ error }}</p>
-            <p v-if="missing.length" class="error">Finish the order for {{ missing.map((o) => name(o.at)).join(', ') }}.</p>
-            <p v-if="!ready && remark" class="remark">{{ remark }}</p>
+            <p v-if="missing.length" class="error">Finish the order for <template v-for="(o, i) in missing" :key="o.at">{{ i ? ', ' : '' }}<button type="button" class="link" @click="finishOrder(o.at)">{{ name(o.at) }}</button></template>.</p>
+            <p v-if="!ready && asked" class="error" role="alert">{{ remark }} You are the last, so sealing opens the turn at once, and it cannot be undone.</p>
+            <p v-else-if="!ready && (last || remark)" class="remark">{{ last ? 'You are the last. ' : '' }}{{ remark }}</p>
             <div v-if="ready" class="sealed">
                 <Seal class="wax" />
                 <div>
                     <strong ref="done" role="status" tabindex="-1">Your orders are sealed</strong>
-                    <button type="button" class="link" :disabled="busy" @click="emit('save', false)">Break the seal to change them</button>
+                    <button v-if="!opening" type="button" class="link" :disabled="busy" @click="emit('save', false)">Break the seal to change them</button>
                 </div>
             </div>
             <div v-else class="buttons">
-                <button class="seal" :disabled="busy || !!missing.length || short > 0">Seal orders</button>
-                <button v-if="!lesson" type="button" :disabled="busy || !!missing.length || !dirty" @click="emit('save', false)">Save draft</button>
+                <button class="seal" :disabled="busy || !!missing.length || short > 0">{{ asked ? 'Yes, open the turn' : last ? 'Seal and open the turn' : 'Seal orders' }}</button>
+                <span v-if="kept" class="note kept" aria-live="polite">{{ kept }}</span>
             </div>
         </div>
         <p v-if="!ready && !lesson && power !== '*'" class="note">
-            {{ !dirty ? 'Draft saved.' : saved ? 'You have unsaved changes.' : 'Nothing is saved yet.' }}
-            {{ short > 0 ? `Pick ${short} more to disband before sealing.` : 'A saved draft counts at the deadline even if you never seal it. The turn ends early once everyone has sealed.' }}
+            {{ short > 0 ? `Pick ${short} more to disband before sealing.` : 'Your draft saves itself, and counts at the deadline even if you never seal it. The turn ends early once everyone has sealed.' }}
         </p>
     </form>
 </template>
@@ -232,7 +239,9 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ask { padding: 0 var(--gutter) 0.4rem; }
 .tick input { flex: none; }
 .foot { position: sticky; bottom: 0; display: grid; gap: 0.6rem; padding: 0.85rem var(--gutter); background: var(--paper); }
-.buttons { display: flex; gap: 0.6rem; }
+.buttons { display: flex; align-items: center; gap: 0.9rem; }
+.kept { min-width: 0; }
+.unit { scroll-margin-block: 3.6rem 8.5rem; }
 .seal { color: #fff; background: var(--wax); border-color: var(--wax); border-radius: 999px; padding-inline: 1.6rem; }
 .seal:hover:not(:disabled) { background: #7f1a22; }
 .sealed { display: flex; align-items: center; gap: 0.9rem; }
@@ -245,7 +254,8 @@ form > .note { padding: 0 var(--gutter) 1.1rem; }
 @media (prefers-reduced-motion: reduce) { .wax { animation: none; } }
 @media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
     .foot { box-shadow: 0 -1px 0 var(--rule); }
-    .seal { flex: 1; }
+    .seal { flex: none; }
+    .foot { gap: 0.4rem; padding-block: 0.6rem; }
     .aid .link { padding-block: 0.45rem; }
 }
 </style>

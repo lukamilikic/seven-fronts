@@ -77,7 +77,7 @@ const hushed = ref(true);
                     <Link v-else-if="step.last" class="button main" href="/tutorial/leave">Go and play</Link>
                     <Link v-else class="button main" :href="`/tutorial/${step.number + 1}`">Continue</Link>
                 </div>
-                <Results class="later" :class="{ hushed }" v-model:pointed="pointed" :results="attempt.results" :mine="power" :before="step.state" />
+                <Results class="later" :class="{ hushed }" v-model:pointed="pointed" :results="attempt.results" :mine="power" :before="step.state" :after="attempt.after" />
             </template>
 
             <p v-if="!(attempt?.passed && step.last)" class="note leave"><Link href="/tutorial/leave">Leave the tutorial</Link></p>

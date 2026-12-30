@@ -1,5 +1,5 @@
 // Why an order came to what it came to, and what a turn meant for one power.
-import { failed, startingCenters, the, The, type Order, type Report, type State, type Unit } from './board.ts';
+import { failed, isLost, startingCenters, the, The, type Order, type Report, type State, type Unit } from './board.ts';
 
 export type After = Pick<State, 'units' | 'dislodged' | 'centers'>;
 const who = (r: Report) => the(r.order.power);
@@ -63,7 +63,7 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
         else if (was === power) add('bad', id, `${The(owner)} took ${the(id)} from you.`);
     }
     /** The one loss that can still be stopped. */
-    const threat = (who: string) => (before.season === 'autumn' ? `${who} once the retreats are done.` : `You lose it if they are still there after the autumn turn.`);
+    const threat = (who: string) => (before.season === 'autumn' ? `${who} once the retreats are done.` : 'You lose the center if they are still there after the autumn turn.');
     const expelled = new Set(mine.filter((r) => r.dislodged).map((r) => r.order.at));
     for (const guest of after?.units ?? []) {
         if (guest.power === power || after!.centers[guest.at] !== power || expelled.has(guest.at)) continue;
@@ -75,7 +75,7 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
         const { at, action, to } = r.order as Order;
         if (r.dislodged) {
             const by = victor(at, results);
-            add('bad', at, `${by ? `${Who(by)} drove` : 'An attack drove'} your ${unit(at)} out of ${the(at)}.${by && after?.centers[at] === power ? ` ${threat('They take it')}` : ''}`);
+            add('bad', at, `${by ? `${Who(by)} drove` : 'An attack drove'} your ${unit(at)} out of ${the(at)}. ${isLost(r, after) ? 'It had nowhere to retreat and is lost.' : after ? 'You choose its retreat next.' : ''}${by && after?.centers[at] === power ? ` ${threat('They take the center')}` : ''}`.trim());
         } else if (before.phase === 'retreats') {
             add(r.outcome === 'retreated' ? 'plain' : 'bad', at, r.outcome === 'retreated' ? `Your ${unit(at)} retreated from ${the(at)} to ${the(to!)}.` : `Your ${unit(at)} from ${the(at)} is lost.`);
         } else if (action === 'build' || action === 'disband') {

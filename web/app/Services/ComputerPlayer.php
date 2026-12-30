@@ -34,6 +34,7 @@ class ComputerPlayer
             'orders' => $this->moves($state, $power),
             'retreats' => $this->retreats($state, $power),
             'builds' => $this->builds($state, $power), // the resolver picks who disbands
+            default => [],
         };
 
         return array_map(fn (array $order) => ['power' => $power] + $order, $orders);
@@ -45,6 +46,7 @@ class ComputerPlayer
         $mine = Arr::shuffle(array_filter($board, fn (array $u) => $u['power'] === $power));
         $mine = array_column($mine, null, 'at');
         $orders = [];
+        /** @var array<string, true> $taken */
         $taken = []; // where one of these units is already going
 
         $foe = fn (string $p) => isset($board[$p]) && $board[$p]['power'] !== $power;

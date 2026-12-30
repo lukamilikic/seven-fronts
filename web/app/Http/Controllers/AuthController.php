@@ -17,6 +17,8 @@ use Inertia\Response;
 
 class AuthController extends Controller
 {
+    public const TEXTS = ['password.min' => 'Use at least 8 characters.', 'email.email' => 'This does not look like an email address.'];
+
     public function show(Request $request): Response
     {
         // Read by name: as arguments they arrive by position, and the token comes before the mode.
@@ -33,9 +35,12 @@ class AuthController extends Controller
                 }
             }],
             'email' => ['required', 'email', 'max:255', 'unique:users'],
-            'password' => ['required', 'confirmed', PasswordRule::min(8)],
+            'password' => ['required', 'string', PasswordRule::min(8)],
             'timezone' => ['nullable', 'string'],
-        ]);
+        ], [
+            'name.regex' => 'Use letters, numbers, spaces, dots, dashes and underscores, and start with a letter or number.',
+            'email.unique' => 'This address has an account already. Sign in, or reset your password.',
+        ] + self::TEXTS);
         $data['timezone'] = User::zone($data['timezone'] ?? null);
         Auth::login($user = User::create($data));
         $this->remember($request);
@@ -106,8 +111,8 @@ class AuthController extends Controller
         $data = $request->validate([
             'token' => ['required', 'string'],
             'email' => ['required', 'email'],
-            'password' => ['required', 'confirmed', PasswordRule::min(8)],
-        ]);
+            'password' => ['required', 'string', PasswordRule::min(8)],
+        ], self::TEXTS);
         $data['email'] = Str::lower($data['email']);
         $result = Password::reset($data, function (User $user, string $password) {
             $user->forceFill(['password' => $password, 'remember_token' => Str::random(60)])->save();

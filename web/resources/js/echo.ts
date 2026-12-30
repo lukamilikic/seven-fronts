@@ -5,13 +5,16 @@ declare global { interface Window { Pusher: typeof Pusher } }
 window.Pusher = Pusher;
 
 const env = import.meta.env;
+// On a server the socket has the same address as the site. While developing it is on another port.
+const secure = (env.VITE_REVERB_SCHEME ?? location.protocol.slice(0, -1)) === 'https';
+const port = Number(env.VITE_REVERB_PORT || location.port || (secure ? 443 : 80));
 const connect = () => new Echo({
     broadcaster: 'reverb',
-    key: env.VITE_REVERB_APP_KEY,
-    wsHost: env.VITE_REVERB_HOST,
-    wsPort: Number(env.VITE_REVERB_PORT),
-    wssPort: Number(env.VITE_REVERB_PORT),
-    forceTLS: env.VITE_REVERB_SCHEME === 'https',
+    key: document.querySelector<HTMLMetaElement>('meta[name="live-key"]')!.content,
+    wsHost: env.VITE_REVERB_HOST || location.hostname,
+    wsPort: port,
+    wssPort: port,
+    forceTLS: secure,
     enabledTransports: ['ws', 'wss'],
 });
 

@@ -25,16 +25,19 @@ class Conversation extends Model
         return 'token';
     }
 
+    /** @return BelongsTo<Game, $this> */
     public function game(): BelongsTo
     {
         return $this->belongsTo(Game::class);
     }
 
+    /** @return HasMany<Member, $this> */
     public function members(): HasMany
     {
         return $this->hasMany(Member::class);
     }
 
+    /** @return HasMany<Message, $this> */
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class);

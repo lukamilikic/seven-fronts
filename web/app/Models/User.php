@@ -14,6 +14,7 @@ use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
 use NotificationChannels\WebPush\HasPushSubscriptions;
 
+/** @property list<string> $muted_alerts */
 #[Fillable(['name', 'email', 'password', 'timezone', 'muted_alerts', 'email_alerts', 'quiet_from', 'quiet_to'])]
 #[Hidden(['password', 'remember_token', 'address_hash'])]
 class User extends Authenticatable implements MustVerifyEmail
@@ -29,12 +30,17 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->id === config('game.owner_id');
     }
 
+    /** @return HasMany<Seat, $this> */
     public function seats(): HasMany
     {
         return $this->hasMany(Seat::class);
     }
 
-    /** Games against other people. Practice does not count. */
+    /**
+     * Games against other people. Practice does not count.
+     *
+     * @return HasMany<Seat, $this>
+     */
     private function seatsWithOthers(): HasMany
     {
         return $this->seats()->whereHas('game.seats', fn ($q) => $q->whereNotNull('user_id')->where('user_id', '!=', $this->id));
@@ -46,12 +52,14 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->seats_left + $this->seatsWithOthers()->whereNotNull('flagged_at')->count();
     }
 
-    /** 12.11: at most one seat in five given up, and at most two turns missed per game. Someone new has done neither. */
+    /** 12.11: at most one seat in five given up, and at most one order phase in twenty missed. The first miss is forgiven. */
     public function isReliable(): bool
     {
         $games = $this->seats_left + $this->seatsWithOthers()->whereHas('game', fn ($q) => $q->where('status', '!=', GameStatus::Lobby))->count();
 
-        return $this->seatsGivenUp() * 5 <= $games && $this->seatsWithOthers()->sum('missed_total') <= 2 * $games;
+        $played = Phase::whereIn('game_id', $this->seatsWithOthers()->select('game_id'))->whereNotNull('results')->whereRaw("state->>'phase' = 'orders'")->count();
+
+        return $this->seatsGivenUp() * 5 <= $games && $this->seatsWithOthers()->sum('missed_total') <= max(1, $played / 20);
     }
 
     public function wants(string $alert): bool

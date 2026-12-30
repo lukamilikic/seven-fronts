@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, router, useForm, usePage } from '@inertiajs/vue3';
 import { onMounted, ref } from 'vue';
+import PasswordField from '../PasswordField.vue';
 import { current, subscribe, supported } from '../push.ts';
 import { sound } from '../sound.ts';
 import TopBar from '../TopBar.vue';
@@ -49,6 +50,17 @@ const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const quiet = ref(!!props.quietFrom);
 const form = useForm({ alerts: props.alerts, email_alerts: props.emailAlerts, quiet_from: props.quietFrom ?? '23:00', quiet_to: props.quietTo ?? '08:00', timezone });
 const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from: null, quiet_to: null })).put('/settings', { preserveScroll: true });
+
+// ---- the account ----
+const doing = ref<'password' | 'email' | 'delete' | null>(null);
+const account = useForm({ current_password: '', password: '', email: '' });
+const texts = { password: { title: 'Change the password', button: 'Change password' }, email: { title: 'Change the email address', button: 'Change address' }, delete: { title: 'Delete this account', button: 'Delete my account for good' } };
+function begin(what: typeof doing.value) { doing.value = what; account.reset(); account.clearErrors(); }
+function change() {
+    const done = { preserveScroll: true, onSuccess: () => begin(null) };
+    if (doing.value === 'delete') account.delete('/account', { onSuccess: () => sessionStorage.clear() });
+    else account.put(`/account/${doing.value}`, done);
+}
 </script>
 
 <template>
@@ -100,8 +112,25 @@ const submit = () => form.transform((d) => (quiet.value ? d : { ...d, quiet_from
                 <p class="note">Sent to {{ email }}, with at most one email per conversation until you read it.</p>
             </fieldset>
             <button class="main" :disabled="form.processing">Save settings</button>
-            <span v-if="page.props.status && !form.isDirty" role="status">{{ page.props.status }}</span>
+            <span v-if="page.props.status && form.recentlySuccessful" role="status">{{ page.props.status }}</span>
         </form>
+
+        <section class="account">
+            <h2>Account</h2>
+            <p>You sign in with {{ email }}. <a href="/privacy" target="_blank">What we keep about you</a></p>
+            <p v-if="page.props.status && account.recentlySuccessful" role="status"><strong>{{ page.props.status }}</strong></p>
+            <div v-if="!doing" class="ways">
+                <button v-for="(t, what) in texts" :key="what" type="button" @click="begin(what)">{{ t.title }}</button>
+            </div>
+            <form v-else class="one" @submit.prevent="change">
+                <h3>{{ texts[doing].title }}</h3>
+                <p v-if="doing === 'delete'">Your name, address and devices are erased, and you leave the games that are still running, so your seats open for others. Nobody can undo this. What you wrote and ordered stays in those games.</p>
+                <PasswordField v-model="account.current_password" label="Your password now" :error="account.errors.current_password" />
+                <PasswordField v-if="doing === 'password'" v-model="account.password" label="New password" fresh :error="account.errors.password" />
+                <div v-if="doing === 'email'"><label>New address <input v-model="account.email" type="email" autocomplete="email" required :aria-invalid="!!account.errors.email" /></label><p v-if="account.errors.email" class="error" role="alert">{{ account.errors.email }}</p></div>
+                <div class="ways"><button class="main" :class="{ danger: doing === 'delete' }" :disabled="account.processing">{{ texts[doing].button }}</button><button type="button" @click="begin(null)">Cancel</button></div>
+            </form>
+        </section>
         </div>
     </main>
 </template>
@@ -122,4 +151,10 @@ fieldset p { margin: 0.3rem 0 0; }
 .times label { display: block; font-weight: 600; }
 .times input { width: 9rem; }
 form > button { margin: 1.6rem 1rem 0 0; }
+.account { margin-top: 1.8rem; padding-top: 1.4rem; border-top: 1px solid var(--rule); }
+.ways { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.one { display: grid; gap: 1rem; }
+.one p { margin: 0; }
+button.danger { background: var(--wax); border-color: var(--wax); }
+button.danger:hover:not(:disabled) { background: #7f1a22; }
 </style>

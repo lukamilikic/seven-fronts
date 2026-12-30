@@ -95,7 +95,14 @@ export function useDrafting(turn: () => Turn | null) {
     });
     watch(selected, () => { notice.value = ''; });
 
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape' && phase.value === 'orders') selected.value = null; };
+    /** H, M, S and C choose what the picked unit does. In a menu or a text field, letters belong to that. */
+    const escape = (e: KeyboardEvent) => {
+        if (phase.value !== 'orders') return;
+        if (e.key === 'Escape') selected.value = null;
+        if (e.ctrlKey || e.metaKey || e.altKey || (e.target as Element).closest?.('input, select, textarea')) return;
+        const action = { h: 'hold', m: 'move', s: 'support', c: 'convoy' }[e.key.toLowerCase()];
+        if (actions.value.some((a) => a.id === action && !a.off)) act(action!);
+    };
     onMounted(() => document.addEventListener('keydown', escape));
     onUnmounted(() => document.removeEventListener('keydown', escape));
 

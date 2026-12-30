@@ -8,7 +8,7 @@ A browser game for seven players. Promise what you like, then write your orders 
 
 - **One turn a day.** Each turn takes a few minutes. A deadline passes, or everyone seals early, and all orders are resolved at once.
 - **No dice.** One unit against one is a standoff. To get anywhere you need support, and usually someone else's word.
-- **Letters that can be read.** Talk in private or to everyone. Each power can intercept two messages in a game.
+- **Letters that can be read.** Talk in private or to everyone, and send a plan that opens on the other player's map. Each power can intercept two messages in a game.
 - **The computer fills in.** Practice alone against six computer players, or let them take empty seats.
 
 It plays like *Diplomacy*, with its own world map of 1939, its own rules text and its own code. It is not affiliated with that game or its publisher.
@@ -51,29 +51,42 @@ The resolver is written in Blood, a language that is still very young, so you wi
 ## Checks
 
 ```sh
-docker compose run --rm cli php artisan test
+docker compose run --rm cli composer check                # code style, types and the PHP tests
 cd web && npm test && npm run build
 npx playwright install chromium && npm run test:browser   # needs the site running and the seeded players
 node ../tools/check-map.mjs
 ```
 
-GitHub runs these on every push. It also gives the resolver 5,000 random positions and compares each answer with a second, slower reading of the rules in `tools/fuzz-resolver.mjs`.
+GitHub runs these on every push, and looks for known security holes in the libraries. It also gives the resolver 5,000 random positions and compares each answer with a second, slower reading of the rules in `tools/fuzz-resolver.mjs`.
 
 - After changing `data/map.json`, run `node tools/draw-map.mjs`. It redraws the map and lists every place where the drawing and the rules disagree.
 - After changing a `.blood` file, run `resolver/build.sh` and commit the new program with its checksum. Without the compiler, open an issue or send the `.blood` change alone: the maintainer builds it. The PHP tests and the fuzz test then show whether it does what you meant.
 
 ## Put it on a server
 
-- **HTTPS.** Browsers allow push alerts only over HTTPS or on localhost. On an iPhone, the player also has to add the site to the Home Screen.
-- **Mail.** Set `MAIL_*` and `APP_URL`. Alerts, password resets and email confirmation depend on them, and nobody can join a public game without a confirmed email.
-- **Push keys.** Set `VAPID_SUBJECT` to your real address, because Apple checks it. Never change the two VAPID keys afterwards, or every device has to sign up again.
-- **Your account.** Set `OWNER_ID` to its number. Only that account sees feedback and reports.
-- **Behind a proxy.** Set `TRUSTED_PROXIES`, or everyone seems to come from the same address.
-- **Processes.** Run `php artisan queue:work --queue=turns,default --tries=1`, `php artisan queue:work --queue=alerts --tries=1`, `php artisan schedule:work` and `php artisan reverb:start`. Alerts have their own worker, so a slow mail or push service never holds up a turn. Without the `turns` queue, no turn is resolved, and without `alerts`, nobody is told anything. Without the scheduler, deadlines pass and nothing happens.
-- **Monitoring.** `/up` answers with an error when a turn is more than five minutes overdue.
-- **PHP.** Version 8.4.1 or newer, with `bcmath`, `pcntl` and `pdo_pgsql`.
+One 64-bit Intel or AMD Linux server with Docker is enough, with ports 80 and 443 open and a domain pointing at it.
 
-**Privacy:** the site stores a keyed hash of the address each player last signed in from, never the address itself. When somebody reports a game, the owner sees which of its players share one. Say so in your privacy notice.
+```sh
+cp web/.env.production.example web/.env.production    # then fill it in: each line says how
+alias prod='docker compose -f compose.prod.yaml --env-file web/.env.production'
+prod run --rm --build --no-deps scheduler php artisan webpush:vapid --show    # keys for push alerts, to copy into the file
+prod up -d --build
+```
+
+That starts the site, the socket server for live updates, two workers for turns, one for alerts, the scheduler and PostgreSQL. The site gets its own HTTPS certificate. GitHub builds and starts these containers on every push.
+
+- **Mail comes first.** Password resets, email confirmation and alerts depend on it, and nobody can join a public game without a confirmed address.
+- **Keep the keys.** If you change `APP_KEY`, everyone is signed out. If you change the VAPID keys, every device has to sign up for alerts again.
+- **Your account.** Set `OWNER_ID` to its number. Only that account sees feedback and reports.
+- **Watch `/up`.** It answers with an error when a turn is more than five minutes overdue.
+- **After an outage** of more than ten minutes, open turns get that time back.
+- **Back up:** `prod exec -T db pg_dump -U game -Fc game > game.dump`. **Restore:** `prod exec -T db pg_restore -U game -d game --clean < game.dump`.
+- **Update:** make a backup, then `git pull && prod up -d --build`. The database is migrated before the new site starts.
+- **iPhones** show push alerts only after the player adds the site to the Home Screen.
+
+**Without these containers** you need PHP 8.4.1 or newer with `bcmath`, `pcntl` and `pdo_pgsql`, a web server that passes `/app/*` on to `php artisan reverb:start`, and every process from [compose.prod.yaml](compose.prod.yaml). Without the `turns` worker or the scheduler, deadlines pass and nothing happens. Behind another proxy, set `TRUSTED_PROXIES`, or everyone seems to come from the same address and public games turn players away.
+
+**Privacy:** `/privacy` tells players what the program stores: among other things the IP address and browser of each session while it lasts, and a keyed hash of the address they last signed in from. It describes the program and is not legal advice. Who runs the server, where, and how to reach you is for you to add.
 
 ## Contributing
 

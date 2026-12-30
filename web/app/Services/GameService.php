@@ -11,6 +11,7 @@ use App\Models\Game;
 use App\Models\Phase;
 use App\Models\Seat;
 use App\Models\User;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -29,11 +30,15 @@ class GameService
 
     private const MISSES_BEFORE_FLAG = 2;
 
-    /** Years in a row without any center changing hands before the game is a draw (11.4). */
-    private const STILL_YEARS = 3;
-
     /** A practice game waits for its only player, so its deadline is far away. */
     private const PRACTICE_HOURS = 720;
+
+    /** 12.12: what one agreement adds to a phase, and the most that can be added to it. */
+    public const EXTRA_DAYS = 3;
+
+    public const MOST_EXTRA_DAYS = 12;
+
+    private const GRACE_HOURS = 24;
 
     private const ACTIONS = [
         'orders' => ['hold', 'move', 'support', 'convoy'],
@@ -41,7 +46,7 @@ class GameService
         'builds' => ['build', 'disband'],
     ];
 
-    public function __construct(private Resolver $resolver, private Messenger $messenger, private ComputerPlayer $computer) {}
+    public function __construct(private Resolver $resolver, private Messenger $messenger, private ComputerPlayer $computer, private Endings $endings) {}
 
     // ---- lobby ----
 
@@ -57,6 +62,8 @@ class GameService
             'anonymous' => ['sometimes', 'boolean'],
             'press' => ['sometimes', Rule::in(['all', 'public', 'none'])],
             'reliable' => ['sometimes', 'boolean'],
+            'grace' => ['sometimes', 'boolean'],
+            'reveal' => ['sometimes', 'boolean'],
         ])->validate();
         $this->require(! $data['is_public'] || $host->hasVerifiedEmail(), 'Confirm your email address before you start a public game.');
 
@@ -118,7 +125,7 @@ class GameService
                 return $next;
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
-                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous', 'press', 'reliable'));
+                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 
@@ -137,7 +144,7 @@ class GameService
         });
     }
 
-    /** Opens the player's seat at once, instead of after two missed turns (12.7). */
+    /** Opens the player's seat at once, instead of after two missed turns (12.8). */
     public function resign(User $user, Game $game): void
     {
         $this->locked($game->id, function (Game $game) use ($user) {
@@ -146,17 +153,30 @@ class GameService
             $seat->update(['flagged_at' => now()]);
             GameUpdated::dispatch($game->id);
             $phase = $game->openPhase()->first();
-            if (! $this->playedByPeople($game)) {
+            if (! $this->endings->playedByPeople($game)) {
                 $this->finish($game, GameStatus::Ended);
             } elseif ($this->allAgree($game, $phase)) {
                 $this->finish($game, GameStatus::Drawn); // only this player had not voted
             } else {
+                $this->addTimeIfAgreed($game, $phase);
                 $this->letComputersOrder($game, $phase);
                 if ($this->isDue($phase)) {
                     ResolvePhase::dispatch($phase->id)->afterCommit();
                 }
             }
         });
+    }
+
+    /** For an account that is about to go: leaves the games that wait, and gives up the seats in the others. */
+    public function leaveAll(User $user): void
+    {
+        foreach ($user->seats()->with('game')->get() as $seat) {
+            if ($seat->game->status === GameStatus::Lobby) {
+                $this->leave($user, $seat->game);
+            } elseif ($seat->game->status === GameStatus::Active && ! $seat->flagged_at) {
+                $this->resign($user, $seat->game);
+            }
+        }
     }
 
     /** The seventh player starts the game. */
@@ -168,6 +188,7 @@ class GameService
             $this->require(! $game->reliable || $user->isReliable(), 'This game is for players who rarely miss a turn or give up their seat.');
             $this->require($game->is_public || hash_equals($game->invite_code, (string) $inviteCode), 'This game needs an invite link.');
             $this->require(! $game->seats()->where('user_id', $user->id)->exists(), 'You are already in this game.');
+            $this->requireStranger($user, $game);
 
             $game->seats()->create(['user_id' => $user->id, 'taken_at' => now()]);
             if ($game->seats()->count() === count($this->resolver->map()['powers'])) {
@@ -185,6 +206,11 @@ class GameService
         $powers = array_keys($this->resolver->map()['powers']);
         // New rows in the order of the powers, so that nothing about a seat tells when its player joined.
         $players = $game->seats()->get(['user_id', 'taken_at'])->shuffle()->values();
+        // In a rematch nobody plays the same power again, where that can be arranged.
+        $had = Seat::whereRelation('game', 'rematch_id', $game->id)->whereNotNull('user_id')->pluck('power', 'user_id');
+        for ($i = 0; $i < 100 && $players->contains(fn (Seat $s, int $at) => $s->user_id && $had->get($s->user_id) === $powers[$at]); $i++) {
+            $players = $players->shuffle()->values();
+        }
         $game->seats()->delete();
         foreach ($players as $i => $player) {
             $game->seats()->create($player->only('user_id', 'taken_at') + ['power' => $powers[$i]]);
@@ -250,12 +276,13 @@ class GameService
 
             $phase->submissions()->updateOrCreate(['seat_id' => $seat->id], ['orders' => $clean, 'ready' => $ready]);
             OrdersSaved::dispatch($user->id);
+            $news = ($saved->ready ?? false) !== $ready; // the others see how many are still to seal
             if ($clean !== [] && $kind === 'orders') {
-                $returned = $seat->flagged_at !== null;
+                $news = $news || $seat->flagged_at !== null;
                 $seat->update(['missed_phases' => 0, 'flagged_at' => null]); // 12.5
-                if ($returned) {
-                    GameUpdated::dispatch($game->id);
-                }
+            }
+            if ($news) {
+                GameUpdated::dispatch($game->id);
             }
             if ($this->isDue($phase)) {
                 ResolvePhase::dispatch($phase->id)->afterCommit();
@@ -289,17 +316,98 @@ class GameService
 
     private function allAgree(Game $game, Phase $phase): bool
     {
-        $voters = $game->seats()->get()->filter(fn (Seat $s) => $this->canVote($phase, $s))->pluck('id');
+        $voters = $this->voters($game, $phase);
 
         return $voters->isNotEmpty() && $phase->drawVotes()->whereIn('seat_id', $voters)->count() === $voters->count();
     }
 
-    /** Returns false, and changes nothing, if the phase is already resolved or not due yet. */
+    private function voters(Game $game, Phase $phase): Collection
+    {
+        return $game->seats()->get()->filter(fn (Seat $s) => $this->canVote($phase, $s))->pluck('id');
+    }
+
+    /** The deadline moves once every player who could vote on a draw wants it to (12.12). */
+    public function voteTime(User $user, Phase $phase, bool $agree): void
+    {
+        $this->locked($phase->game_id, function (Game $game) use ($user, $phase, $agree) {
+            $phase = $this->mustBeOpen($phase);
+            $seat = $this->seatOf($user, $game);
+            $this->require($this->canVote($phase, $seat), 'You cannot ask for more time.');
+            $this->require($phase->extra_days < self::MOST_EXTRA_DAYS, 'This phase cannot get any longer.');
+
+            $agree ? $phase->timeVotes()->firstOrCreate(['seat_id' => $seat->id]) : $phase->timeVotes()->where('seat_id', $seat->id)->delete();
+            $this->addTimeIfAgreed($game, $phase);
+            GameUpdated::dispatch($game->id);
+        });
+    }
+
+    private function addTimeIfAgreed(Game $game, Phase $phase): void
+    {
+        $votes = $this->timeVotes($game, $phase);
+        if ($votes['of'] === 0 || $votes['for'] < $votes['of']) {
+            return;
+        }
+        $phase->timeVotes()->delete();
+        $phase->update(['deadline_at' => $phase->deadline_at->addDays(self::EXTRA_DAYS), 'extra_days' => $phase->extra_days + self::EXTRA_DAYS]);
+        $this->remind($game, $phase);
+    }
+
+    /** @return array{for: int, of: int} */
+    public function timeVotes(Game $game, Phase $phase): array
+    {
+        $voters = $this->voters($game, $phase);
+
+        return ['for' => $phase->timeVotes()->whereIn('seat_id', $voters)->count(), 'of' => $voters->count()];
+    }
+
+    /** Nobody loses a turn because the site was down: every open phase gets back the time since `$last` (12.13). */
+    public function giveBack(CarbonInterface $last): void
+    {
+        $lost = (int) ceil($last->diffInMinutes(now()));
+        $open = Phase::whereNull('resolved_at')->where('deadline_at', '>', $last)->pluck('game_id', 'id');
+        foreach ($open as $id => $gameId) {
+            $this->locked($gameId, function (Game $game) use ($id, $lost) {
+                $phase = Phase::findOrFail($id);
+                if ($phase->resolved_at) {
+                    return;
+                }
+                $phase->update(['deadline_at' => $phase->deadline_at->addMinutes($lost), 'lost_minutes' => $phase->lost_minutes + $lost]);
+                if ($game->order_hours !== self::PRACTICE_HOURS) {
+                    $game->seats()->whereNotNull('user_id')->pluck('id')->each(fn (int $seat) => SendAlert::dispatch('moved', $seat, $phase->id));
+                    $this->remind($game, $phase);
+                }
+                GameUpdated::dispatch($game->id);
+            });
+        }
+    }
+
+    /** Once per game, a player who has saved nothing gets another day instead of a missed turn (12.14). */
+    private function waitForTheLate(Game $game, Phase $phase): bool
+    {
+        $late = $game->seats()->whereNotNull('user_id')->whereNull('flagged_at')->where('grace_used', false)
+            ->whereIn('power', $this->deciders($phase->state))->whereNotIn('id', $phase->submissions()->select('seat_id'))->get();
+        if ($late->isEmpty()) {
+            return false;
+        }
+        $game->seats()->whereKey($late->pluck('id'))->update(['grace_used' => true]);
+        $phase->update(['deadline_at' => now()->addHours(self::GRACE_HOURS), 'waited_for' => [...($phase->waited_for ?? []), ...$late->pluck('power')]]);
+        $late->each(fn (Seat $seat) => SendAlert::dispatch('grace', $seat->id, $phase->id));
+        $this->remind($game, $phase);
+        GameUpdated::dispatch($game->id);
+
+        return true;
+    }
+
+    /** Returns false if the phase is already resolved, not due yet, or waits another day for someone. */
     public function resolve(int $phaseId): bool
     {
         return $this->locked(Phase::findOrFail($phaseId)->game_id, function (Game $game) use ($phaseId) {
             $phase = Phase::findOrFail($phaseId);
             if ($phase->resolved_at || ! $this->isDue($phase)) {
+                return false;
+            }
+
+            if ($game->grace && ! $phase->deadline_at->isFuture() && $this->waitForTheLate($game, $phase)) {
                 return false;
             }
 
@@ -316,7 +424,7 @@ class GameService
             }
             $phase->update(['results' => $output['results'], 'resolved_at' => now()]);
 
-            [$status, $winner, $sharers] = $this->ending($game, $phase->state, $output['state']);
+            [$status, $winner, $sharers] = $this->endings->after($game, $phase->state, $output['state']);
             if ($status) {
                 // Keeps the final board. It is closed from the start.
                 $final = $game->phases()->create([
@@ -334,81 +442,12 @@ class GameService
         });
     }
 
-    /**
-     * Whether the game is over once this phase has led to that board, and how (section 11).
-     *
-     * @return array{?GameStatus, ?string, ?array} the status, the winner, and who shares a draw
-     */
-    private function ending(Game $game, array $before, array $after): array
-    {
-        if ($after['phase'] === 'finished') {
-            return [GameStatus::Won, $after['winner'], null];
-        }
-        $yearIsOver = $before['season'] === 'autumn' && $before['phase'] !== 'builds' && ($after['phase'] === 'builds' || $after['season'] === 'spring');
-        if ($yearIsOver && $game->last_year && $before['year'] >= $game->last_year) {
-            $counts = array_count_values($after['centers']);
-            $leaders = array_keys($counts, max($counts));
-            $leaders = $this->withoutTheGone($game, $leaders); // a tie goes to whoever is still there (12.8)
-
-            return count($leaders) === 1 ? [GameStatus::Won, $leaders[0], null] : [GameStatus::Drawn, null, $this->inOrder($leaders)];
-        }
-        if ($yearIsOver && $this->nothingMoved($game, $before['year'], $after['centers'])) {
-            return [GameStatus::Drawn, null, $this->survivors($game, new Phase(['state' => $after]))];
-        }
-
-        return $this->playedByPeople($game, $after) ? [null, null, null] : [GameStatus::Ended, null, null];
-    }
-
-    private function survivors(Game $game, Phase $board): array
-    {
-        return $this->inOrder($this->withoutTheGone($game, $game->seats()->pluck('power')->filter(fn (string $power) => $board->fields($power))->all()));
-    }
-
-    /** Leaves out powers whose player has gone, unless that is all of them. */
-    private function withoutTheGone(Game $game, array $powers): array
-    {
-        return array_values(array_diff($powers, $game->seats()->whereNotNull('flagged_at')->pluck('power')->all())) ?: $powers;
-    }
-
-    private function inOrder(array $powers): array
-    {
-        return array_values(array_intersect(array_keys($this->resolver->map()['powers']), $powers));
-    }
-
-    /** Whether every center has had the same owner since the start of this year and the two before it. */
-    private function nothingMoved(Game $game, int $year, array $centers): bool
-    {
-        $first = $year - self::STILL_YEARS + 1;
-        $years = $game->phases()->get(['id', 'state'])->filter(fn (Phase $p) => $p->state['year'] >= $first && $p->state['season'] === 'spring' && $p->state['phase'] === 'orders');
-        ksort($centers);
-
-        return $first >= $this->resolver->map()['startYear'] && $years->count() === self::STILL_YEARS
-            && $years->every(function (Phase $p) use ($centers) {
-                $then = $p->state['centers'];
-                ksort($then);
-
-                return $then === $centers;
-            });
-    }
-
-    /** Whether any person still plays: not eliminated, and not gone with the seat standing open to a computer. */
-    private function playedByPeople(Game $game, ?array $state = null): bool
-    {
-        $board = new Phase(['state' => $state ?? $game->openPhase()->first()->state]);
-        $people = $game->seats()->whereNotNull('user_id')->get()->filter(fn (Seat $s) => $board->fields($s->power));
-
-        // With computers at hand a game could run on for years after the last person left it.
-        $computers = $game->computers || $game->seats()->whereNull('user_id')->exists();
-
-        return $people->contains(fn (Seat $s) => ! $s->flagged_at || ! $computers);
-    }
-
     /** Ends the game in the middle of a phase, whose board stays the last one. */
     private function finish(Game $game, GameStatus $status): void
     {
         $phase = $game->openPhase()->first();
         $phase->update(['resolved_at' => now()]);
-        $game->update(['status' => $status, 'sharers' => $status === GameStatus::Drawn ? $this->survivors($game, $phase) : null]);
+        $game->update(['status' => $status, 'sharers' => $status === GameStatus::Drawn ? $this->endings->survivors($game, $phase) : null]);
         $this->announceEnd($game, $phase);
     }
 
@@ -457,9 +496,14 @@ class GameService
 
             $this->require(! $game->reliable || $user->isReliable(), 'This game is for players who rarely miss a turn or give up their seat.');
 
+            $this->requireStranger($user, $game);
+
             $phase = $game->openPhase()->first();
-            $seat->user?->increment('seats_left');
+            if ($seat->user) {
+                $seat->user->increment('seats_left', 1, $game->is_public ? ['rating' => $seat->user->rating - Endings::LEAVING_COSTS] : []);
+            }
             $seat->update([
+                'replaced' => true, 'grace_used' => false,
                 'user_id' => $user->id, 'taken_at' => now(), 'missed_phases' => 0, 'missed_total' => 0, 'flagged_at' => null,
                 'seen_phase' => $phase ? $phase->number - 1 : 0,
             ]);
@@ -467,12 +511,20 @@ class GameService
             if ($phase) {
                 $phase->submissions()->where('seat_id', $seat->id)->delete();
                 $phase->drawVotes()->where('seat_id', $seat->id)->delete();
+                $phase->timeVotes()->where('seat_id', $seat->id)->delete();
             }
             GameUpdated::dispatch($game->id);
         });
     }
 
     // ---- helpers ----
+
+    /** One person with two accounts looks the same as two people in one home, who can play a private game (12.16). */
+    private function requireStranger(User $user, Game $game): void
+    {
+        $this->require(! $game->is_public || ! $user->address_hash || ! $game->seats()->whereRelation('user', 'address_hash', $user->address_hash)->exists(),
+            'Someone in this game signs in from the same address as you. People who share a home can play together in a private game.');
+    }
 
     private function mustBeOpen(Phase $phase): Phase
     {
@@ -488,7 +540,6 @@ class GameService
         $phase = $game->phases()->create(['number' => $number, 'state' => $state, 'deadline_at' => now()->addHours($hours)]);
 
         $this->letComputersOrder($game, $phase);
-        $deciders = $this->deciders($state);
         if ($this->isDue($phase)) {
             ResolvePhase::dispatch($phase->id)->afterCommit(); // only computers have something to decide
         }
@@ -496,22 +547,28 @@ class GameService
             return;
         }
         $people = $game->seats()->whereNotNull('user_id')->get();
-        foreach ($people as $seat) {
-            // Alone among computers, the player has just made the turn open and is watching it.
-            if ($people->count() > 1) {
-                SendAlert::dispatch('turn', $seat->id, $phase->id);
-            }
-            // A reminder that does not fit the length of the phase is skipped.
-            foreach ($deciders->contains($seat->power) ? SendAlert::REMINDERS : [] as $kind => $before) {
-                if ($before < $hours) {
-                    SendAlert::dispatch($kind, $seat->id, $phase->id)->delay($phase->deadline_at->copy()->subHours($before));
-                }
+        // Alone among computers, the player has just made the turn open and is watching it.
+        if ($people->count() > 1) {
+            $people->each(fn (Seat $seat) => SendAlert::dispatch('turn', $seat->id, $phase->id));
+        }
+        $this->remind($game, $phase);
+    }
+
+    /** Plans the reminders before the deadline. Earlier ones for a deadline that has moved find nothing to say. */
+    private function remind(Game $game, Phase $phase): void
+    {
+        $deciding = $game->seats()->whereNotNull('user_id')->whereIn('power', $this->deciders($phase->state))->pluck('id');
+        foreach (SendAlert::REMINDERS as $kind => $before) {
+            $at = $phase->deadline_at->copy()->subHours($before);
+            if ($at->isFuture()) { // one that does not fit the length of the phase is skipped
+                $deciding->each(fn (int $seat) => SendAlert::dispatch($kind, $seat, $phase->id)->delay($at));
             }
         }
     }
 
     private function announceEnd(Game $game, Phase $phase): void
     {
+        $this->endings->rate($game);
         $people = $game->seats()->whereNotNull('user_id')->pluck('id');
         ($people->count() > 1 ? $people : collect())->each(fn (int $id) => SendAlert::dispatch('ended', $id, $phase->id));
     }
@@ -554,6 +611,7 @@ class GameService
 
                 return $owed < 0 || ($owed > 0 && $free);
             })->keys(),
+            default => collect(),
         };
 
         return $powers->unique()->values();

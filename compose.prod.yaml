@@ -1,0 +1,70 @@
+# The site on one server. The README says how to fill in web/.env.production first.
+# docker compose -f compose.prod.yaml --env-file web/.env.production up -d --build
+name: seven-fronts-prod
+
+x-app: &app
+  # The committed resolver is built for this.
+  platform: linux/amd64
+  build: { context: ., dockerfile: docker/Dockerfile.prod }
+  image: seven-fronts-prod
+  env_file: web/.env.production
+  restart: unless-stopped
+  init: true
+
+x-ready: &ready
+  migrate: { condition: service_completed_successfully }
+
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in web/.env.production}
+      POSTGRES_DB: ${DB_DATABASE}
+    volumes: ["db:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      retries: 30
+
+  migrate:
+    <<: *app
+    restart: "no"
+    command: php artisan migrate --force
+    depends_on:
+      db: { condition: service_healthy }
+
+  web:
+    <<: *app
+    command: sh -c "php artisan optimize && exec frankenphp run --config /srv/docker/Caddyfile"
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes: ["certificates:/data/caddy"]
+    depends_on: *ready
+
+  reverb:
+    <<: *app
+    command: php artisan reverb:start --host=0.0.0.0 --port=8080
+    depends_on: *ready
+
+  # Two at once, so that one slow turn never holds up the others.
+  turns:
+    <<: *app
+    command: php artisan queue:work --queue=turns,default --tries=1 --timeout=60 --max-time=3600
+    deploy: { replicas: 2 }
+    depends_on: *ready
+
+  # On its own, so that a slow mail or push service never holds up a turn.
+  alerts:
+    <<: *app
+    command: php artisan queue:work --queue=alerts --tries=1 --timeout=60 --max-time=3600
+    depends_on: *ready
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+    depends_on: *ready
+
+volumes:
+  db:
+  certificates:

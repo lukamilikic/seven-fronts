@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\GameStatus;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 use Tests\GameTestCase;
 
@@ -135,8 +136,52 @@ class PhaseTest extends GameTestCase
         $this->artisan('schedule:run');
         $this->assertSame(1, $this->phase($game)->number);
         $this->travelTo($this->phase($game)->deadline_at);
+        DB::table('heartbeat')->update(['at' => now()->subMinute()]); // it ran every minute until now
         $this->artisan('schedule:run');
         $this->assertSame(2, $this->phase($game)->number);
+    }
+
+    public function test_time_lost_to_an_outage_is_given_back(): void
+    {
+        $game = $this->startedGame();
+        $this->artisan('schedule:run');
+        $due = $this->phase($game)->deadline_at;
+
+        // Down from an hour before the deadline until an hour after it.
+        DB::table('heartbeat')->update(['at' => $due->copy()->subHour()]);
+        $this->travelTo($due->copy()->addHour());
+        $this->artisan('schedule:run');
+        $phase = $this->phase($game);
+        $this->assertSame(1, $phase->number);
+        $this->assertEquals($due->copy()->addHours(2), $phase->deadline_at);
+        $this->assertSame(120, $phase->lost_minutes);
+        $this->assertSame(0, $this->seat($game, 'FR')->missed_total);
+
+        $this->artisan('schedule:run'); // only once
+        $this->assertEquals($phase->deadline_at, $this->phase($game)->deadline_at);
+    }
+
+    public function test_the_players_can_agree_on_more_time(): void
+    {
+        $game = $this->startedGame();
+        $phase = $this->phase($game);
+        $ask = fn (string $power, bool $agree = true) => $this->games->voteTime($this->seat($game, $power)->user, $phase, $agree);
+        foreach (['US', 'SU', 'JP', 'IT', 'DE'] as $power) {
+            $ask($power);
+        }
+        $ask('US', false);
+        $ask('GB');
+        $this->assertSame(['for' => 5, 'of' => 7], $this->games->timeVotes($game, $phase));
+        $this->assertEquals($phase->deadline_at, $this->phase($game)->deadline_at);
+
+        // Whoever leaves no longer stands in the way.
+        $ask('US');
+        $this->games->resign($this->seat($game, 'FR')->user, $game);
+        $this->assertEquals($phase->deadline_at->copy()->addDays(3), $this->phase($game)->deadline_at);
+        $this->assertSame(0, $phase->timeVotes()->count());
+
+        $phase->update(['extra_days' => 12]);
+        $this->assertRefused('any longer', fn () => $ask('US'));
     }
 
     public function test_retreats_wait_only_for_the_dislodged_player(): void

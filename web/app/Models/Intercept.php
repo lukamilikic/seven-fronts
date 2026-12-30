@@ -12,8 +12,15 @@ class Intercept extends Model
 
     protected $guarded = [];
 
+    /** @return BelongsTo<Message, $this> */
     public function message(): BelongsTo
     {
         return $this->belongsTo(Message::class);
+    }
+
+    /** @return BelongsTo<Seat, $this> */
+    public function seat(): BelongsTo
+    {
+        return $this->belongsTo(Seat::class);
     }
 }

@@ -161,7 +161,12 @@ const outcomes: Record<string, string> = {
     convoy_failed: 'convoy failed', convoy_paradox: 'convoy failed (paradox)', no_match: 'did not match an order', retreated: 'retreated',
     built: 'built', disbanded: 'disbanded', invalid: 'not possible',
 };
-export const outcomeText = (r: Report) => (r.dislodged && r.outcome === 'held' ? 'driven out' : (outcomes[r.outcome] ?? r.outcome) + (r.dislodged ? ', driven out' : ''));
+/** Driven out, and with no province to go to. */
+export const isLost = (r: Report, after?: Pick<State, 'dislodged'> | null) => !!r.dislodged && !!after && !after.dislodged?.some((d) => d.at === r.order.at && d.options.length);
+export const outcomeText = (r: Report, after?: Pick<State, 'dislodged'> | null) => {
+    const fate = isLost(r, after) ? 'destroyed' : 'driven out';
+    return r.dislodged && r.outcome === 'held' ? fate : (outcomes[r.outcome] ?? r.outcome) + (r.dislodged ? `, ${fate}` : '');
+};
 export const failed = (r: Report) => ['bounced', 'support_cut', 'convoy_failed', 'convoy_paradox', 'no_match', 'invalid'].includes(r.outcome);
 
 /** What a unit can be told to do. */

@@ -6,7 +6,7 @@
 
 1.2 Players may talk, promise and lie freely. Nothing said in chat binds anyone. Only orders count.
 
-1.3 **Intercepts.** Each power has 2 intercepts for the whole game. A player who uses one chooses another power and is shown one random message, with its writer and its readers, from the private conversations that power is in and the player is not. Only messages from the current and the previous game year can be found. The same message never comes twice, and nobody is told. A player can try once per phase. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
+1.3 **Intercepts.** Each power has 2 intercepts for the whole game. A player who uses one chooses another power and is shown one random message, with its writer and its readers, from the private conversations that power is in and the player is not. Every conversation has the same chance in every phase in which something was written in it, however much that was, so small talk does not hide a secret. Only messages from the current and the previous game year can be found. The same message never comes twice, and nobody is told. A player can try once per phase. If there is nothing to find, the intercept is not used. An eliminated power (10.5) cannot intercept.
 
 ## 2. Map
 
@@ -174,9 +174,19 @@
 
 12.9 **Hidden names.** The host can choose that players see only each other's powers until the game is over.
 
-12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write.
+12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write. A message can carry a plan: orders for any units, drawn on the reader's map. It is an idea and binds nobody.
 
-12.11 **Reliable players only.** The host can close a game to players who gave up more than one in five of their seats, or missed more than two turns per game on average. Practice games do not count, and new players can always join.
+12.11 **Reliable players only.** The host can close a game to players who gave up more than one in five of their seats, or missed more than one in twenty order phases. One missed phase is always forgiven, practice games do not count, and new players can always join.
+
+12.12 **More time.** Any surviving player can ask for three more days in the current phase. The deadline moves once every surviving player agrees, and by at most 12 days in one phase. As with a draw, computer players and open seats have no say. The phase still resolves early once everyone has sealed.
+
+12.13 If the site is down for more than ten minutes, every open phase gets that time back.
+
+12.14 **One late day.** The host can choose that the game waits once for each player: if a player has a decision and has saved nothing at the deadline, the deadline moves by 24 hours, and everyone sees for which power.
+
+12.15 **Open messages.** The host can choose, before anyone joins, that all private messages and intercepts are shown to all players once the game is over.
+
+12.16 A public game does not take two players who last signed in from the same address. People who share a home can play together in a private game.
 
 ## 13. Examples
 
@@ -190,3 +200,13 @@
 | 6. Broken convoy | As example 5. German fleet Hamburg to North Sea, fleet Denmark supports it. | The British fleet is dislodged and the army stays in London. |
 | 7. Paradox | British army London to Low Countries by convoy, fleet North Sea convoys it. German fleet Hamburg to North Sea, fleet Low Countries supports it. | Two consistent results: the army lands and cuts the support that would break its convoy, or the convoy breaks and the army never lands. By 7.5 the army stays, the support stands and the British fleet is dislodged. |
 | 8. Paradox | British army London to Norway by convoy, fleet North Sea convoys it. American fleet Norway supports North Sea to hold. German fleet Hamburg to North Sea, fleet Denmark supports it. | No consistent result: landing cuts the support that keeps the convoy alive. By 7.5 the army stays, the support stands, and 2 against 2 leaves the British fleet in place. |
+
+## 14. Rating
+
+14.1 Everyone starts at 1000. A rating shows how a player has done in rated games, and the list of players is sorted by it.
+
+14.2 A game is rated if it was public and at least four of its seats belong to people when it ends.
+
+14.3 A rated game has one point to share. The winner gets all of it, including whoever led after the last year (11.3), and those who share a draw split it evenly. Before that, each of the seven seats is expected to get a part that depends on its rating: a player 400 points above another is expected to get ten times as much. A computer player counts as 1000. A rating changes by 100 times the difference between the part a player got and the part that was expected. Among seven equal players, a win brings 86, a draw between three brings 19, and going home with nothing costs 14.
+
+14.4 Whoever took over a seat loses nothing in that game. Whoever left a seat in a public game for someone else to take over loses 15.

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\DemoController;
 use App\Http\Controllers\FeedbackController;
@@ -12,7 +13,11 @@ use App\Http\Controllers\TrustController;
 use App\Http\Controllers\TutorialController;
 use Illuminate\Support\Facades\Route;
 
+// No number longer than the database can look up: anything else is simply not found.
+Route::patterns(['game' => '\d{1,18}', 'phase' => '\d{1,18}', 'seat' => '\d{1,18}', 'number' => '\d{1,9}', 'step' => '\d{1,9}']);
+
 Route::get('/rules', RulesController::class);
+Route::inertia('/privacy', 'Privacy');
 
 Route::get('/demo', [TrustController::class, 'show']);
 Route::get('/demo/year', [DemoController::class, 'show']);
@@ -41,6 +46,11 @@ Route::middleware('guest')->group(function () {
 Route::middleware('auth')->group(function () {
     Route::get('/settings', [SettingsController::class, 'show']);
     Route::put('/settings', [SettingsController::class, 'update']);
+    Route::middleware('throttle:6,1')->group(function () {
+        Route::put('/account/password', [AccountController::class, 'password']);
+        Route::put('/account/email', [AccountController::class, 'email']);
+        Route::delete('/account', [AccountController::class, 'destroy']);
+    });
     Route::post('/devices', [SettingsController::class, 'addDevice']);
     Route::delete('/devices', [SettingsController::class, 'removeDevice']);
     Route::get('/feedback', [FeedbackController::class, 'index']);
@@ -49,13 +59,13 @@ Route::middleware('auth')->group(function () {
     Route::post('/verify-email', [AuthController::class, 'sendVerification'])->middleware('throttle:mail');
 
     Route::get('/tutorial/leave', [TutorialController::class, 'leave']);
-    Route::get('/tutorial/{step?}', [TutorialController::class, 'show'])->whereNumber('step');
-    Route::post('/tutorial/{step}', [TutorialController::class, 'play'])->whereNumber('step')->middleware('throttle:60,1');
+    Route::get('/tutorial/{step?}', [TutorialController::class, 'show']);
+    Route::post('/tutorial/{step}', [TutorialController::class, 'play'])->middleware('throttle:60,1');
 
     Route::get('/', [GameController::class, 'index']);
-    Route::post('/games', [GameController::class, 'store']);
+    Route::post('/games', [GameController::class, 'store'])->middleware('throttle:20,1');
     Route::get('/join/{code}', [GameController::class, 'invite'])->name('games.invite');
-    Route::get('/games/{game}/{number?}', [GameController::class, 'show'])->whereNumber(['game', 'number'])->name('games.show')
+    Route::get('/games/{game}/{number?}', [GameController::class, 'show'])->name('games.show')
         ->missing(fn () => redirect('/')->with('status', 'That game is gone. The host may have cancelled it.'));
     Route::get('/games/{game}/messages/{conversation?}', [GameController::class, 'messages'])->scopeBindings()->name('games.messages');
     Route::middleware('throttle:messages')->group(function () {
@@ -73,9 +83,11 @@ Route::middleware('auth')->group(function () {
     Route::post('/games/{game}/rematch', [GameController::class, 'rematch']);
     Route::put('/games/{game}/seen', [GameController::class, 'seen']);
     Route::post('/games/{game}/try', [GameController::class, 'try'])->middleware('throttle:60,1');
-    Route::get('/players/{user:name}', PlayerController::class);
+    Route::get('/players', [PlayerController::class, 'index']);
+    Route::get('/players/{user:name}', [PlayerController::class, 'show']);
     Route::put('/phases/{phase}/orders', [GameController::class, 'saveOrders']);
     Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
+    Route::put('/phases/{phase}/time', [GameController::class, 'voteTime']);
     Route::post('/seats/{seat}/take', [GameController::class, 'takeSeat']);
 });
 

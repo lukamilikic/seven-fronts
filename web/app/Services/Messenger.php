@@ -41,18 +41,36 @@ class Messenger
         return $conversation;
     }
 
-    /** Writes to one or more other seats. Their conversation starts with its first message. */
-    public function write(User $user, Game $game, array $seatIds, string $body): Message
+    /**
+     * Writes to one or more other seats. Their conversation starts with its first message.
+     * `$plan` holds orders for any units on the board, as an idea and nothing more (12.10).
+     */
+    public function write(User $user, Game $game, array $seatIds, string $body, ?array $plan = null): Message
     {
-        return $this->locked($game->id, function (Game $game) use ($user, $seatIds, $body) {
+        return $this->locked($game->id, function (Game $game) use ($user, $seatIds, $body, $plan) {
             $seat = $this->seatOf($user, $game);
             $this->require($game->status !== GameStatus::Lobby, 'Messages open when the game starts.');
+            $plan = $plan ? $this->plan($game, $plan) : null;
             $others = $game->seats()->whereKey($seatIds)->whereKeyNot($seat->id)->get();
             $this->require($others->isNotEmpty() && $others->count() === count(array_unique($seatIds)), 'Choose who to write to.');
             $this->require($others->contains(fn (Seat $s) => ! $s->isComputer()), 'Computer players do not read messages.');
 
-            return $this->post($seat, $this->between($game, $others->pluck('id')->push($seat->id)), $body);
+            return $this->post($seat, $this->between($game, $others->pluck('id')->push($seat->id)), $body, $plan);
         });
+    }
+
+    /** @return array{phase: int, orders: list<array>} */
+    private function plan(Game $game, array $orders): array
+    {
+        $phase = $game->openPhase;
+        $this->require($phase && $phase->state['phase'] === 'orders', 'Plans can be sent only while orders are being written.');
+        $units = array_column($phase->state['units'], null, 'at');
+        $map = app(Resolver::class)->map()['provinces'];
+        $orders = array_values(array_filter(app(GameService::class)->checkOrders($orders, 'orders', true), fn (array $o) => isset($units[$o['at']])
+            && collect(['from', 'to'])->every(fn (string $key) => ! isset($o[$key]) || isset($map[$o[$key]]))));
+        $this->require($orders, 'This plan is empty.');
+
+        return ['phase' => $phase->number, 'orders' => array_map(fn (array $o) => ['power' => $units[$o['at']]['power']] + $o, $orders)];
     }
 
     public function reply(User $user, Conversation $conversation, string $body): Message
@@ -65,12 +83,12 @@ class Messenger
         });
     }
 
-    private function post(Seat $seat, Conversation $conversation, string $body): Message
+    private function post(Seat $seat, Conversation $conversation, string $body, ?array $plan = null): Message
     {
         $this->require($this->canWrite($seat), 'Your power is out of the game. You can still read.');
         $this->require($seat->game->allowsMessages($conversation->is_public), $seat->game->press === 'none' ? 'This game is played without messages.' : 'In this game you can only write to everyone.');
         $message = $conversation->messages()->create([
-            'seat_id' => $seat->id, 'user_id' => $seat->user_id, 'body' => $body,
+            'seat_id' => $seat->id, 'user_id' => $seat->user_id, 'body' => $body, 'plan' => $plan,
             'number' => $conversation->messages()->max('number') + 1, 'phase' => $seat->game->phases()->max('number'),
         ]);
         $members = $conversation->members()->with('seat')->get();
@@ -103,32 +121,40 @@ class Messenger
             // A replacement is not even told whom the last player was writing to.
             ->filter(fn (Member $m) => $m->conversation->is_public || $m->messages_max_id > $seat->messages_after);
         $last = Message::with('seat')->findMany($members->pluck('messages_max_id')->filter())->keyBy('id');
+        $told = fn (Message $m) => ['power' => $m->seat->power, 'body' => (string) str($m->body ?: 'A plan')->limit(80), 'at' => $m->created_at->toIso8601String()];
+        // What the others said to each other, once the game is over and the host wanted it so.
+        $opened = $seat->game->opensMessages() ? $seat->game->conversations()->whereDoesntHave('members', fn (Builder $q) => $q->where('seat_id', $seat->id))
+            ->has('messages')->with('members.seat', 'messages.seat')->get()->map(fn (Conversation $c) => [
+                'id' => $c->token, 'isPublic' => false, 'opened' => true, 'powers' => $c->members->pluck('seat.power')->values(), 'unread' => 0, 'muted' => false,
+                'last' => $told($c->messages->sortBy('id')->last()),
+            ]) : collect();
 
         return $members->sortBy([['conversation.is_public', 'desc'], ['messages_max_id', 'desc']])->values()->map(fn (Member $m) => [
             'id' => $m->conversation->token,
             'isPublic' => $m->conversation->is_public,
+            'opened' => false,
             'powers' => $m->conversation->members->where('seat_id', '!=', $seat->id)->pluck('seat.power')->values(),
             'unread' => $m->unread,
             'muted' => $m->muted,
-            'last' => ($message = $last->get($m->messages_max_id)) ? [
-                'power' => $message->seat->power, 'body' => str($message->body)->limit(80), 'at' => $message->created_at->toIso8601String(),
-            ] : null,
-        ]);
+            'last' => ($message = $last->get($m->messages_max_id)) ? $told($message) : null,
+        ])->concat($opened);
     }
 
     /** The newest messages this seat may see, oldest first. */
     public function messages(Seat $seat, Conversation $conversation, int $count): array
     {
         $messages = $conversation->messages()->with('seat', 'user')
-            ->when(! $conversation->is_public, fn (Builder $q) => $q->where('id', '>', $seat->messages_after))
+            ->when(! $conversation->is_public && ! $seat->game->opensMessages(), fn (Builder $q) => $q->where('id', '>', $seat->messages_after))
             ->latest('id')->limit($count + 1)->get();
+        $spies = $seat->game->opensMessages() ? Intercept::with('seat')->whereIn('message_id', $messages->pluck('id'))->get()->groupBy('message_id') : collect();
 
         return [
             'id' => $conversation->token,
             'earlier' => $messages->count() > $count,
             'messages' => $messages->take($count)->reverse()->values()->map(fn (Message $m) => [
                 'id' => $m->number, 'power' => $m->seat->power, 'player' => $seat->game->hidesNames() ? null : $m->user->name, 'mine' => $m->user_id === $seat->user_id,
-                'phase' => $m->phase, 'body' => $m->body, 'at' => $m->created_at->toIso8601String(),
+                'phase' => $m->phase, 'body' => $m->body, 'plan' => $m->plan, 'at' => $m->created_at->toIso8601String(),
+                'spies' => $spies->get($m->id)?->pluck('seat.power')->values() ?? [],
             ]),
         ];
     }
@@ -182,7 +208,7 @@ class Messenger
                 ->map(fn (Intercept $i, int $n) => [
                     'id' => $n, 'from' => $i->message->seat->power,
                     'to' => $i->message->conversation->members->where('seat_id', '!=', $i->message->seat_id)->pluck('seat.power')->values(),
-                    'body' => $i->message->body, 'at' => $i->message->created_at->toIso8601String(),
+                    'body' => $i->message->body, 'plan' => $i->message->plan, 'at' => $i->message->created_at->toIso8601String(),
                 ]),
         ];
     }

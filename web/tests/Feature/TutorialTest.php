@@ -18,17 +18,19 @@ class TutorialTest extends GameTestCase
         2 => 'PAR bounced, HAM bounced',
         3 => 'PAR bounced, CHN held, LOW held',
         4 => 'PAR moved, CHN supported, LOW held out',
-        5 => 'PRO held out, MIL moved, WME supported',
-        6 => 'PRO retreated',
-        7 => 'LOW held, RHI held',
-        8 => 'PAR built, AQU built',
-        9 => 'PAR moved, NTH supported, LOW held out',
-        10 => 'LOW moved, NTH moved',
+        5 => 'PAR bounced, LOW held, HAM bounced, RHI support_cut',
+        6 => 'AQU moved, CHN convoyed',
+        7 => 'PRO held out, MIL moved, WME supported',
+        8 => 'PRO retreated',
+        9 => 'LOW held, RHI held',
+        10 => 'PAR built, AQU built',
+        11 => 'PAR moved, NTH supported, LOW held out',
+        12 => 'LOW moved, NTH moved',
     ];
 
     public function test_a_new_player_can_pass_every_step_and_only_then_has_passed(): void
     {
-        $this->post('/register', ['name' => 'Ada', 'email' => 'ada@example.test', 'password' => 'long enough', 'password_confirmation' => 'long enough']);
+        $this->post('/register', ['name' => 'Ada', 'email' => 'ada@example.test', 'password' => 'long enough']);
         $user = User::sole();
         $tutorial = app(Tutorial::class);
         $this->assertCount(Tutorial::count(), self::OUTCOMES);
@@ -41,7 +43,7 @@ class TutorialTest extends GameTestCase
                 ->where('attempt.results', fn ($results) => $outcome === collect($results)->map(fn ($r) => $r['order']['at'].' '.$r['outcome'].(($r['dislodged'] ?? false) ? ' out' : ''))->join(', ')));
         }
         // The last lesson swaps one center for another, and the map shows it.
-        $this->assertEquals(['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'GB', 'RHI' => 'FR'], $tutorial->play(10, $tutorial->solution(10))['after']['centers']);
+        $this->assertEquals(['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'GB', 'RHI' => 'FR'], $tutorial->play(12, $tutorial->solution(12))['after']['centers']);
         $this->assertTrue($user->refresh()->tutorial_passed);
         $this->get('/')->assertInertia(fn (Page $page) => $page->where('tutorialPassed', true));
         $this->get('/tutorial/7')->assertInertia(fn (Page $page) => $page->where('step.number', 7));
@@ -50,10 +52,10 @@ class TutorialTest extends GameTestCase
     public function test_the_positions_that_follow_from_an_earlier_step(): void
     {
         $tutorial = app(Tutorial::class);
-        $this->assertEqualsCanonicalizing(['PAR', 'AQU', 'IBE'], $tutorial->step(6)['state']['dislodged'][0]['options']);
-        $this->assertSame('builds', $tutorial->step(8)['state']['phase']);
-        $this->assertSame(['FR'], array_values(array_unique($tutorial->step(8)['state']['centers'])));
-        $this->assertCount(4, $tutorial->step(8)['state']['centers']);
+        $this->assertEqualsCanonicalizing(['PAR', 'AQU', 'IBE'], $tutorial->step(8)['state']['dislodged'][0]['options']);
+        $this->assertSame('builds', $tutorial->step(10)['state']['phase']);
+        $this->assertSame(['FR'], array_values(array_unique($tutorial->step(10)['state']['centers'])));
+        $this->assertCount(4, $tutorial->step(10)['state']['centers']);
     }
 
     public function test_other_orders_are_played_but_do_not_pass(): void

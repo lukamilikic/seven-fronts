@@ -31,7 +31,7 @@ test('the summary tells a player what they lost, and who helped whom', () => {
     const r = reports('FR POL held out, DE BER>POL moved, IT VIE s BER>POL supported, FR PAR>LOW moved, GB CHN s PAR>LOW supported');
     const text = summary('FR', before, r, { units: [], centers: { POL: 'DE', PAR: 'FR', BER: 'DE', LOW: 'FR' } }).map((l) => l.text);
     assert.deepEqual(text, [
-        'Germany took Poland from you.', 'You took the Low Countries.', 'Germany drove your army out of Poland.',
+        'Germany took Poland from you.', 'You took the Low Countries.', 'Germany drove your army out of Poland. It had nowhere to retreat and is lost.',
         'Italy supported an attack on Poland.', 'Britain supported your army in Paris.',
     ]);
     assert.deepEqual(summary('DE', before, r, null).map((l) => l.text), ['You drove France out of Poland.', 'Italy supported your army in Berlin.']);
@@ -49,7 +49,7 @@ test('an enemy in an empty center is a warning for as long as it stands there', 
     const before = { phase: 'orders' as const, season: 'spring' as const, units: units('IT army MIL, FR army TUN'), centers: { TRI: 'IT', MIL: 'IT', TUN: 'FR' } };
     const r = reports('IT MIL held, FR TUN>TRI moved');
     const after = { units: units('IT army MIL, FR army TRI'), centers: before.centers };
-    assert.deepEqual(summary('IT', before, r, after).map((l) => l.text), ['France moved into Tripoli. You lose it if they are still there after the autumn turn.']);
+    assert.deepEqual(summary('IT', before, r, after).map((l) => l.text), ['France moved into Tripoli. You lose the center if they are still there after the autumn turn.']);
     const late = summary('IT', { ...before, season: 'autumn', units: after.units }, reports('IT MIL held, FR TRI held'), after);
     assert.deepEqual(late.map((l) => l.text), ['France is still in Tripoli, and takes it once the retreats are done.']);
 });
@@ -64,5 +64,5 @@ test('one attack is one line, also when it cost a unit and threatens the center'
     const before = { phase: 'orders' as const, season: 'spring' as const, units: units('IT army TRI, FR army TUN, FR army EGY'), centers: { TRI: 'IT' } };
     const r = reports('IT TRI held out, FR TUN>TRI moved, FR EGY s TUN>TRI supported');
     const after = { units: units('FR army TRI, FR army EGY'), centers: before.centers };
-    assert.deepEqual(summary('IT', before, r, after).map((l) => l.text), ['France drove your army out of Tripoli. You lose it if they are still there after the autumn turn.']);
+    assert.deepEqual(summary('IT', before, r, after).map((l) => l.text), ['France drove your army out of Tripoli. It had nowhere to retreat and is lost. You lose the center if they are still there after the autumn turn.']);
 });

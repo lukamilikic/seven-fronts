@@ -30,9 +30,10 @@ class GameController extends Controller
     {
         $unread = $this->messenger->unreadByGame($request->user());
         $mine = fn (Builder $q) => $q->where('user_id', $request->user()->id);
-        // Only who has sealed is loaded here, never what they ordered.
+        // Only who has sealed is loaded here, never what they ordered. */
         $list = function (string $name, Builder $q) use ($request, $unread) {
-            $show = max(20, $request->integer($name));
+            $show = min(500, max(20, $request->integer($name)));
+            /** @var \Illuminate\Database\Eloquent\Collection<int, Game> $games */
             $games = $q->with(['seats', 'latestPhase.submissions:id,phase_id,seat_id,ready'])
                 ->orderByRaw("status in ('lobby', 'active') desc")->latest('id')->limit($show + 1)->get();
 
@@ -70,7 +71,8 @@ class GameController extends Controller
             'players' => $game->seats->count(),
             'computers' => $game->seats->whereNull('user_id')->count(),
             'orderHours' => $game->order_hours,
-            'terms' => $game->only('press', 'last_year', 'anonymous', 'computers', 'reliable'),
+            'adjustHours' => $game->adjust_hours,
+            'terms' => $game->only('press', 'last_year', 'anonymous', 'computers', 'reliable', 'grace', 'reveal'),
             'turn' => $open?->label(),
             'deadline' => $open?->deadline_at->toIso8601String(),
             'hours' => $open && $open->state['phase'] !== 'orders' ? $game->adjust_hours : $game->order_hours,
@@ -137,7 +139,7 @@ class GameController extends Controller
 
         return $this->page($request, $game, null, [
             'chatting' => true,
-            'thread' => $conversation ? $this->messenger->messages($seat, $conversation, max(100, $request->integer('show'))) : null,
+            'thread' => $conversation ? $this->messenger->messages($seat, $conversation, min(5000, max(100, $request->integer('show')))) : null,
         ]);
     }
 
@@ -163,6 +165,9 @@ class GameController extends Controller
                 'sharers' => $game->sharers,
                 'anonymous' => $game->anonymous,
                 'reliable' => $game->reliable,
+                'grace' => $game->grace,
+                'reveal' => $game->reveal,
+                'rated' => $game->is_public,
                 'press' => $game->status === GameStatus::Active || $game->status === GameStatus::Lobby ? $game->press : 'all',
                 'lastYear' => $game->last_year,
                 'computers' => $game->computers,
@@ -178,6 +183,8 @@ class GameController extends Controller
                 'computer' => $s->isComputer(),
                 'mine' => $s->id === $seat?->id,
                 'open' => $s->flagged_at !== null,
+                'rating' => $s->user && (! $game->hidesNames() || $s->id === $seat?->id) && $s->user->rated_games ? $s->user->rating : null,
+                'ratingChange' => $s->rating_change,
                 'alive' => $latest?->fields((string) $s->power) ?? true,
             ]),
             'phase' => $phase ? [
@@ -190,6 +197,9 @@ class GameController extends Controller
                 'waiting' => $phase->resolved_at ? 0 : $this->games->awaited($game, $phase->state)
                     ->whereNotIn('id', $phase->submissions()->where('ready', true)->pluck('seat_id'))->count(),
                 'deadline' => $phase->deadline_at->toIso8601String(),
+                'extraDays' => $phase->extra_days,
+                'lostMinutes' => $phase->lost_minutes,
+                'waitedFor' => $phase->waited_for ?? [],
                 'open' => $phase->resolved_at === null,
             ] : null,
             'history' => fn () => $game->phases()->orderBy('number')->selectRaw("number, json_build_object('season', state->'season', 'year', state->'year', 'phase', state->'phase') as state")
@@ -209,12 +219,13 @@ class GameController extends Controller
     {
         $starts = $game->phases()->whereRaw("state->>'season' = 'spring' and state->>'phase' = 'orders'")->orderBy('number')->get();
         $last = $game->phases()->latest('number')->first();
-        if ($last?->state['phase'] === 'finished') {
+        // Ownership changes before the builds, so the year counts as soon as they begin.
+        if (in_array($last?->state['phase'], ['finished', 'builds'], true)) {
             $starts->push($last);
         }
 
         return $starts->map(fn (Phase $p, int $i) => [
-            'year' => $i ? $p->state['year'] - (int) ($p->state['phase'] !== 'finished') : null,
+            'year' => $i ? $p->state['year'] - (int) ($p->state['phase'] === 'orders') : null,
             'centers' => (object) array_count_values($p->state['centers']),
         ]);
     }
@@ -295,6 +306,7 @@ class GameController extends Controller
             'canVote' => $this->games->canVote($phase, $seat),
             'voted' => $phase->drawVotes()->where('seat_id', $seat->id)->exists(),
             'drawProposed' => $phase->drawVotes()->exists(),
+            'time' => ['mine' => $phase->timeVotes()->where('seat_id', $seat->id)->exists(), 'more' => $phase->extra_days < GameService::MOST_EXTRA_DAYS] + $this->games->timeVotes($phase->game, $phase),
         ];
     }
 
@@ -319,6 +331,13 @@ class GameController extends Controller
     public function voteDraw(Request $request, Phase $phase): RedirectResponse
     {
         $this->games->voteDraw($request->user(), $phase, $request->validate(['agree' => ['required', 'boolean']])['agree']);
+
+        return back();
+    }
+
+    public function voteTime(Request $request, Phase $phase): RedirectResponse
+    {
+        $this->games->voteTime($request->user(), $phase, $request->validate(['agree' => ['required', 'boolean']])['agree']);
 
         return back();
     }

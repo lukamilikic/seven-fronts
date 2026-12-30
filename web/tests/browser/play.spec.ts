@@ -5,7 +5,7 @@ async function signIn(browser: Browser, player: number, options: BrowserContextO
     const page = await (await browser.newContext(options)).newPage();
     await page.goto('/login');
     await page.getByLabel('Email').fill(`player${player}@example.test`);
-    await page.getByLabel('Password').fill('password');
+    await page.getByLabel('Password', { exact: true }).fill('password');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.getByRole('heading', { name: 'Your games' })).toBeVisible();
     return page;
@@ -82,8 +82,15 @@ test('orders that did not arrive are said to be unsealed, and a second window fo
     const label = (await order.getAttribute('aria-label'))!;
     await order.selectOption('move');
     await page.getByLabel(label.replace('Order', 'Destination'), { exact: true }).selectOption({ index: 1 });
-    await page.getByRole('button', { name: 'Save draft' }).click();
+    // Nobody has to press anything: a finished order saves itself.
+    await expect(page.getByText(/^Draft saved, /)).toBeVisible();
     await expect(other.getByLabel(label, { exact: true })).toHaveValue('move');
+
+    // Whoever seals last is told that this opens the turn.
+    await guest.getByRole('button', { name: 'Seal orders' }).click();
+    await expect(guest.getByText('Your orders are sealed')).toBeVisible();
+    await page.getByRole('button', { name: 'Seal and open the turn' }).click();
+    await expect(page.getByText('All orders are open')).toBeVisible({ timeout: 30_000 });
 });
 
 test('a guest is told when the host cancels', async ({ browser }) => {

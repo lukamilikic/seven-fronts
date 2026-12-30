@@ -68,4 +68,6 @@ Two or more powers were tied for the lead in 23% of the games after 1943, and in
 
 Moving one neutral center from Poland, Bavaria or the Balkans to Egypt or the Levant was tried in four versions, with about 430 games each. None was more even, and Germany led less often in all of them.
 
+The East Indies are nobody's goal, which leaves the south quiet. Making them a center, alone or together with changes in Europe, was tried in four versions with about 5,000 games each. Japan then led 23 to 28% of the games after 1946, against 17% now. So they stay as they are.
+
 These bots convoy over one fleet at a time and never make deals. So the numbers show large flaws and not fine ones, and real balance needs playtests. France starts with four centers and gains fastest, but it also falls furthest: it is the one to watch. Germany has the most neighbors and does worst against bots that attack whoever is near. Among people it can talk to them.

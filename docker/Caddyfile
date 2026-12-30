@@ -1,0 +1,23 @@
+# With a domain as SITE_ADDRESS, the server gets its own HTTPS certificate and renews it.
+{
+	frankenphp
+}
+
+{$SITE_ADDRESS} {
+	root * /srv/web/public
+	encode zstd br gzip
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	header /build/* Cache-Control "public, max-age=31536000, immutable"
+
+	# Live updates. Only this path of the socket server is open to the world.
+	handle /app/* {
+		reverse_proxy reverb:8080
+	}
+	handle {
+		php_server
+	}
+}

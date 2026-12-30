@@ -13,7 +13,7 @@ class AuthTest extends GameTestCase
 {
     use RefreshDatabase;
 
-    private const NEW = ['name' => 'Ada', 'email' => 'Ada@Example.test', 'password' => 'long enough', 'password_confirmation' => 'long enough'];
+    private const NEW = ['name' => 'Ada', 'email' => 'Ada@Example.test', 'password' => 'long enough'];
 
     public function test_guests_are_sent_to_sign_in(): void
     {
@@ -39,7 +39,7 @@ class AuthTest extends GameTestCase
     {
         User::factory()->create(['name' => 'ada', 'email' => 'ada@example.test']);
         $this->post('/register', self::NEW)->assertSessionHasErrors(['name', 'email']);
-        $this->post('/register', ['name' => ' <b>', 'password_confirmation' => 'other'] + self::NEW)->assertSessionHasErrors(['name', 'password']);
+        $this->post('/register', ['name' => ' <b>', 'password' => 'short'] + self::NEW)->assertSessionHasErrors(['name', 'password']);
     }
 
     public function test_a_forgotten_password_can_be_reset_once(): void
@@ -54,7 +54,7 @@ class AuthTest extends GameTestCase
         Notification::assertSentTo($user, ResetPassword::class, function ($mail) use (&$token) {
             return $token = $mail->token;
         });
-        $reset = ['token' => $token, 'email' => $user->email, 'password' => 'brand new one', 'password_confirmation' => 'brand new one'];
+        $reset = ['token' => $token, 'email' => $user->email, 'password' => 'brand new one'];
         $this->get("/reset-password/$token?email={$user->email}")->assertInertia(fn (Page $page) => $page->component('Auth')
             ->where('mode', 'reset')->where('token', $token)->where('email', $user->email));
         $this->post('/reset-password', $reset)->assertRedirect('/login');

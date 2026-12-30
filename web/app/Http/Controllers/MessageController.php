@@ -13,13 +13,16 @@ class MessageController extends Controller
 {
     private const BODY = ['required', 'string', 'max:2000'];
 
+    /** A plan speaks for itself, so it needs no words. */
+    private const WITH_PLAN = ['plan' => ['sometimes', 'nullable', 'array', 'max:12'], 'body' => ['required_without:plan', 'nullable', 'string', 'max:2000']];
+
     public function __construct(private Messenger $messenger) {}
 
     public function write(Request $request, Game $game): RedirectResponse
     {
         abort_unless($game->visibleTo($request->user()), 404);
-        $data = $request->validate(['seats' => ['required', 'array', 'max:6'], 'seats.*' => ['integer'], 'body' => self::BODY]);
-        $message = $this->messenger->write($request->user(), $game, $data['seats'], $data['body']);
+        $data = $request->validate(['seats' => ['required', 'array', 'max:6'], 'seats.*' => ['integer']] + self::WITH_PLAN);
+        $message = $this->messenger->write($request->user(), $game, $data['seats'], $data['body'] ?? '', $data['plan'] ?? null);
 
         return redirect()->route('games.messages', [$game, $message->conversation]);
     }

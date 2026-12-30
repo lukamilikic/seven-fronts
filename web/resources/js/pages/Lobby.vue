@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
-import { nextTick, onMounted, onUnmounted, ref, useTemplateRef } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { powers, startingCenters } from '../board.ts';
 import Dial from '../Dial.vue';
 import Emblem from '../Emblem.vue';
@@ -9,15 +9,17 @@ import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 
 interface Row {
-    id: number; name: string; status: string; players: number; computers: number; orderHours: number; terms: { press: string; reliable: boolean; last_year: number | null; anonymous: boolean; computers: boolean }; turn: string | null; deadline: string | null; hours: number; unread: number;
+    id: number; name: string; status: string; players: number; computers: number; orderHours: number; adjustHours: number; terms: { press: string; reliable: boolean; grace: boolean; reveal: boolean; last_year: number | null; anonymous: boolean; computers: boolean }; turn: string | null; deadline: string | null; hours: number; unread: number;
     centers: Record<string, string> | null; mine: { power: string; decides: boolean; sealed: boolean; waiting: number } | null;
 }
 interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false, anonymous: false, reliable: false, press: 'all' });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: 1946 as number | null, computers: false, anonymous: false, reliable: false, grace: true, reveal: false, press: 'all' });
 const starting = ref(false);
+const lessonsHidden = ref(localStorage.getItem('no-lessons') === 'yes');
+watch(lessonsHidden, () => localStorage.setItem('no-lessons', 'yes'));
 const first = useTemplateRef('first');
 async function start() {
     starting.value = true;
@@ -29,9 +31,13 @@ let clock: ReturnType<typeof setInterval>;
 onMounted(() => { clock = setInterval(() => { now.value = Date.now(); }, 15000); });
 onUnmounted(() => clearInterval(clock));
 
+const due = (g: Row) => Number(!!g.mine?.decides && !g.mine.sealed);
+const dueFirst = (rows: Row[]) => [...rows].sort((a, b) => due(b) - due(a));
 const others = (n: number) => (n === 1 ? '1 other' : `${n} others`);
 /** What the host chose, where it is not the usual. */
-const terms = ({ terms: t, orderHours }: Row) => [`${orderHours} hours for orders`, t.last_year && `ends after ${t.last_year}`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
+const terms = ({ terms: t, orderHours, adjustHours }: Row) => [`${orderHours} hours for orders`, t.last_year ? `ends after ${t.last_year}, in ${weeks(t.last_year, orderHours, adjustHours)} weeks at most` : `about ${weeks(1950, orderHours, adjustHours)} weeks if it takes until 1950`, t.press === 'public' && 'public messages only', t.press === 'none' && 'no messages', t.anonymous && 'names hidden', t.reliable && 'reliable players only', t.grace && 'waits a day once for each player', t.reveal && 'all messages open at the end', t.computers && 'computers replace whoever leaves'].filter(Boolean).join(', ');
+/** Every deadline used up: two turns of orders and retreats a year, and one of builds. */
+const weeks = (last: number, orders: number, adjust: number) => Math.ceil(((last - 1938) * (2 * (orders + adjust) + adjust)) / 168);
 const status = (g: Row) => {
     if (g.status === 'lobby') return `Waiting for players, ${g.players} of 7`;
     if (g.status === 'won') return 'Finished with a winner';
@@ -75,7 +81,10 @@ const status = (g: Row) => {
             <label>Messages
                 <select v-model="form.press"><option value="all">Private and public</option><option value="public">Public only</option><option value="none">None during the game</option></select>
             </label>
-            <p v-if="form.last_year" class="note">About {{ Math.round((form.last_year - 1938) * (2 * (form.order_hours + form.adjust_hours) + form.adjust_hours) / 168) }} weeks if every deadline is used up. If nobody has won by then, whoever has the most centers comes first.</p>
+            <p class="length"><template v-if="form.last_year"><b>At most {{ weeks(form.last_year, form.order_hours, form.adjust_hours) }} weeks</b>, if every deadline is used up. Players who seal early make it shorter. If nobody has won by then, whoever has the most centers comes first.</template>
+                <template v-else><b>No fixed end.</b> If it takes until 1946, that is up to {{ weeks(1946, form.order_hours, form.adjust_hours) }} weeks, and until 1950 up to {{ weeks(1950, form.order_hours, form.adjust_hours) }}.</template></p>
+            <label class="tick"><input v-model="form.grace" type="checkbox" />Wait one more day, once for each player, when someone has saved nothing at the deadline</label>
+            <label class="tick"><input v-model="form.reveal" type="checkbox" />Open all private messages and intercepts to everyone when the game is over</label>
             <label class="tick"><input v-model="form.anonymous" type="checkbox" />Hide names until the game is over, so players know each other only by their powers</label>
             <label class="tick"><input v-model="form.reliable" type="checkbox" />Only players who rarely miss a turn or give up. New players can join</label>
             <fieldset>
@@ -83,7 +92,7 @@ const status = (g: Row) => {
                 <label><input v-model="form.is_public" type="radio" :value="true" />Anyone</label>
                 <label><input v-model="form.is_public" type="radio" :value="false" />Only people with the invite link</label>
             </fieldset>
-            <p class="note">It begins when seven players have joined. Powers are dealt at random.</p>
+            <p class="note">It begins when seven players have joined. Powers are dealt at random.{{ form.is_public ? ' Public games with at least four people count for the rating.' : ' Private games do not count for the rating.' }}</p>
             <p class="note">If a player stops sending orders, their seat opens, and the first person to take it gets it. {{ form.is_public ? 'The game does not wait for an open seat.' : 'The game still waits for an open seat until each deadline.' }}</p>
             <div class="buttons">
                 <button class="main" :disabled="form.processing">Start game</button>
@@ -91,15 +100,19 @@ const status = (g: Row) => {
             </div>
         </form>
 
+        <div v-if="!tutorialPassed && !lessonsHidden" class="pad learn" :class="{ after: mine.rows.length }">
+            <p><strong>New to the game?</strong> Learn it in eight short lessons on the real map.</p>
+            <div class="ways"><Link class="button main" href="/tutorial">Open the tutorial</Link><button type="button" @click="lessonsHidden = true">Not now</button></div>
+        </div>
         <template v-for="list in [
             { name: 'mine', title: '', ...mine, empty: 'You are not in a game yet. Join one below, open an invite link, or start your own. To try the game right now, practice against six computer players at your own pace.' },
             { name: 'open', title: 'Open games', ...open, empty: 'No public game is waiting for players right now.' },
             { name: 'vacant', title: 'Games that need a replacement', ...vacant, empty: '' },
         ].filter((l) => l.rows.length || l.empty)" :key="list.name">
-        <section>
+        <section :class="list.name">
             <h2 v-if="list.title">{{ list.title }}</h2>
             <ul v-if="list.rows.length">
-                <li v-for="g in list.rows" :key="g.id">
+                <li v-for="g in dueFirst(list.rows)" :key="g.id">
                     <div class="mini"><WorldMap :units="[]" :centers="g.centers ?? startingCenters" still /></div>
                     <div class="what">
                         <h3><Link :href="`/games/${g.id}`">{{ g.name }}</Link></h3>
@@ -123,12 +136,7 @@ const status = (g: Row) => {
             <button type="button" @click="router.post('/verify-email')">Send it again</button>
         </div>
 
-        <div v-if="!tutorialPassed && list.name === 'mine'" class="pad learn">
-            <p><strong>New to the game?</strong> Learn it in six short lessons on the real map.</p>
-            <Link class="button" href="/tutorial">Open the tutorial</Link>
-        </div>
         </template>
-        <p class="feedback"><Link href="/feedback">Send feedback</Link></p>
     </main>
 </template>
 
@@ -140,10 +148,10 @@ main { --focus: var(--pencil); width: min(100% - 2.8rem, 72rem); margin: 1.75rem
 .light { background: var(--paper); border-color: var(--paper); }
 .outline { color: #fff; border-color: #fff; }
 .outline:hover:not(:disabled) { background: #2b5562; }
-/* Wider screens have it in the top bar. */
-.feedback { display: none; margin-top: 2.6rem; }
 .more { margin-top: 1.25rem; }
 .learn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.7rem 1.5rem; margin-top: 1.2rem; padding: 1.4rem 1.6rem 1.1rem; color: var(--ink); }
+.learn .ways { gap: 0.6rem; }
+.length { margin: 0; }
 .learn p { margin: 0; flex: 1 1 24rem; }
 .told { margin: 1rem 0 0; font-weight: 500; }
 section { margin-top: 1.4rem; }
@@ -181,7 +189,15 @@ fieldset label { font-weight: 400; padding: 0.35rem 0; }
     .time { padding: 1rem 1.2rem 0 0; }
 }
 @media (max-width: 40rem) {
-    .feedback { display: block; }
+    /* What waits for the player comes before the buttons that start something new. */
+    main:has(.mine li) { display: flex; flex-direction: column; }
+    main:has(.mine li) > * { order: 3; }
+    main:has(.mine li) > :is(.mine, .told) { order: 1; }
+    main:has(.mine li) > form { order: 2; margin-top: 1.4rem; }
+    main:has(.mine li) .head { display: contents; }
+    main:has(.mine li) .head .ways { order: 2; margin-top: 1.4rem; }
+    .head .ways { width: 100%; }
+    .head .ways button { flex: 1; padding-inline: 0.6rem; }
     form { grid-template-columns: minmax(0, 1fr); }
     li { grid-template-columns: minmax(0, 1fr); }
     .what { padding-right: 1.2rem; }

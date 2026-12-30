@@ -1,0 +1,14 @@
+.git
+**/node_modules
+**/vendor
+**/.env
+**/.env.*
+!web/.env.production.example
+web/public/build
+web/public/hot
+web/storage/logs/*
+web/storage/framework/cache/data/*
+web/storage/framework/sessions/*
+web/storage/framework/views/*
+web/bootstrap/cache/*
+web/test-results

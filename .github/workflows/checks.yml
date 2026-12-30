@@ -30,6 +30,9 @@ jobs:
           extensions: pdo_pgsql, pcntl, bcmath
           coverage: none
       - run: composer install --no-interaction --prefer-dist
+      - run: composer audit
+      - run: vendor/bin/pint --test
+      - run: vendor/bin/phpstan analyse --memory-limit=1G --no-progress
       - run: cp .env.example .env && php artisan key:generate && php artisan webpush:vapid
       - run: php artisan test
         env:
@@ -48,6 +51,7 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - run: npm audit --omit=dev
       - run: npm test
       - run: npm run build
 
@@ -97,6 +101,44 @@ jobs:
           npm run test:browser
       - if: failure()
         run: tail -n 60 storage/logs/*.log
+
+  # The containers from "Put it on a server", started the way the README says.
+  server:
+    runs-on: ubuntu-latest
+    env:
+      PROD: docker compose -f compose.prod.yaml --env-file web/.env.production
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fill in the settings
+        run: |
+          sed -e "s|^APP_KEY=.*|APP_KEY=base64:$(openssl rand -base64 32)|" \
+              -e "s|^DB_PASSWORD=.*|DB_PASSWORD=$(openssl rand -hex 24)|" \
+              -e "s|^REVERB_APP_KEY=.*|REVERB_APP_KEY=ci-key|" \
+              -e "s|^REVERB_APP_SECRET=.*|REVERB_APP_SECRET=$(openssl rand -hex 16)|" \
+              -e "s|^APP_URL=.*|APP_URL=http://localhost|" \
+              -e "s|^SITE_ADDRESS=.*|SITE_ADDRESS=http://localhost|" \
+              -e "s|^SESSION_SECURE_COOKIE=.*|SESSION_SECURE_COOKIE=false|" \
+              -e "s|^MAIL_MAILER=.*|MAIL_MAILER=log|" web/.env.production.example > web/.env.production
+      - run: $PROD up -d --build
+      - name: The site, its rules and the live updates answer
+        run: |
+          curl --retry 30 --retry-all-errors --retry-delay 2 -sf -o /dev/null http://localhost/up
+          curl -sf http://localhost/login | grep -q 'name="live-key" content="ci-key"'
+          curl -sf http://localhost/rules | grep -q 'Supported attack'
+          file=$(curl -sf http://localhost/login | grep -o '/build/assets/app-[^"]*\.js' | head -n 1)
+          curl -sfI "http://localhost$file" | grep -qi 'cache-control: public, max-age=31536000'
+          answer=$(curl -s -i -N --http1.1 --max-time 5 -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' \
+            -H 'Sec-WebSocket-Key: c2V2ZW4gZnJvbnRzIHRlcw==' 'http://localhost/app/ci-key?protocol=7' --output - || true)
+          grep -aq '101 Switching Protocols' <<< "$answer"
+      - name: Every process keeps running
+        run: |
+          sleep 20
+          $PROD ps -a --format '{{.Service}} {{.State}} {{.ExitCode}}' | tee state.txt
+          test "$(grep -c ' running ' state.txt)" -eq 7
+          grep -q '^migrate exited 0' state.txt
+          test -z "$(docker ps --format '{{.Status}}' | grep -i restarting)"
+      - if: failure()
+        run: $PROD logs --tail 60
 
   # The committed resolver has to be the one its checksum names, and has to agree with a second reading of the rules.
   rules:

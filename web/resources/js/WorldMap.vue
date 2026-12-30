@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
-import { failed, powers, provinces, startingCenters, type Order, type Report, type Unit } from './board.ts';
+import { failed, neighbors, powers, provinces, startingCenters, type Order, type Report, type Unit } from './board.ts';
 import { emblems } from './emblems.ts';
 import type { After } from './explain.ts';
 import shapes from './map-shapes.json';
@@ -85,18 +85,18 @@ defineExpose({ play, finish, drawing: () => drawing.value!, find: (id: string) =
 
 const told = computed(() => !!(props.results && props.after));
 const owners = computed(() => (told.value && stage.value === 3 ? props.after!.centers : props.centers));
-interface Shown { key: string; power: string; type: Unit['type']; where: number[]; out?: boolean; gone?: boolean; fresh?: boolean; ghost?: boolean; push?: string }
+interface Shown { key: string; at: string; power: string; type: Unit['type']; where: number[]; out?: boolean; gone?: boolean; fresh?: boolean; ghost?: boolean; push?: string }
 /** Every piece keeps its key for as long as the turn plays, so the browser slides it from one place to the next. */
 const pieces = computed<Shown[]>(() => {
     const beside = (id: string) => [spot(id)[0] + 25, spot(id)[1] - 13];
     const list: Shown[] = [
-        ...props.units.map((u) => ({ key: u.at, power: u.power, type: u.type, where: spot(u.at) })),
-        ...(props.dislodged ?? []).map((u) => ({ key: `out ${u.at}`, power: u.power, type: u.type, where: beside(u.at), out: true })),
+        ...props.units.map((u) => ({ key: u.at, at: u.at, power: u.power, type: u.type, where: spot(u.at) })),
+        ...(props.dislodged ?? []).map((u) => ({ key: `out ${u.at}`, at: u.at, power: u.power, type: u.type, where: beside(u.at), out: true })),
     ];
     if (!told.value) {
         for (const o of props.orders ?? []) {
             const piece = list.find((p) => p.key === o.at);
-            if (o.action === 'build' && !piece) list.push({ key: `new ${o.at}`, power: startingCenters[o.at], type: o.unit!, where: spot(o.at), ghost: true });
+            if (o.action === 'build' && !piece) list.push({ key: `new ${o.at}`, at: o.at, power: startingCenters[o.at], type: o.unit!, where: spot(o.at), ghost: true });
             if (o.action === 'disband') { const p = list.find((x) => x.key === `out ${o.at}`) ?? piece; if (p) p.gone = true; }
         }
         return list;
@@ -104,9 +104,9 @@ const pieces = computed<Shown[]>(() => {
     for (const r of props.results!) {
         const { at: from, to, action, unit, power } = r.order;
         const piece = list.find((p) => p.key === (action === 'retreat' ? `out ${from}` : from) && p.power === power) ?? list.find((p) => p.key === `out ${from}` && p.power === power);
-        if (r.outcome === 'built') { if (stage.value === 3) list.push({ key: `new ${from}`, power, type: unit!, where: spot(from), fresh: true }); continue; }
+        if (r.outcome === 'built') { if (stage.value === 3) list.push({ key: `new ${from}`, at: from, power, type: unit!, where: spot(from), fresh: true }); continue; }
         if (!piece || stage.value < 2) continue;
-        if ((r.outcome === 'moved' || r.outcome === 'retreated') && to) { piece.where = spot(to); piece.out = false; }
+        if ((r.outcome === 'moved' || r.outcome === 'retreated') && to) { piece.where = spot(to); piece.at = to; piece.out = false; }
         else if (r.dislodged) { piece.where = beside(from); piece.out = true; }
         if (r.outcome === 'bounced' && to && !r.dislodged && stage.value === 2) piece.push = at([(spot(to)[0] - spot(from)[0]) * 0.3, (spot(to)[1] - spot(from)[1]) * 0.3]);
         if (r.outcome === 'disbanded') piece.gone = true;
@@ -142,7 +142,7 @@ const lines = computed(() => {
         if ((o.action === 'move' || o.action === 'retreat') && o.to) {
             // A convoyed move is only a wish until a fleet carries it.
             const wish = !props.results && o.convoy && !list.some((c) => c.action === 'convoy' && c.from === o.at && c.to === o.to);
-            return [{ ...by, kind: wish ? 'move promised' : 'move', bad: o.bad, ...course(o.at, o.to) }];
+            return [{ ...by, kind: wish ? 'move promised' : 'move', bad: o.bad, ...course(o.at, o.to, props.units.find((u) => u.at === o.at)?.type) }];
         }
         if ((o.action === 'support' || o.action === 'convoy') && o.from && o.to !== undefined) {
             // Someone else's move is only a promise until the orders open, so it is drawn faintly.
@@ -158,40 +158,107 @@ const lines = computed(() => {
     });
 });
 /** Markers that an arrow runs over step back while it is there. */
-const crossed = computed(() => new Set(lands.filter((a) => a.center && lines.value.some(({ from, control, to }) =>
-    Array.from({ length: 13 }, (_, i) => i / 12).some((t) => Math.hypot(...[0, 1].map((q) => (1 - t) ** 2 * from[q] + 2 * t * (1 - t) * control[q] + t * t * to[q] - a.center![q])) < 10))).map((a) => a.id)));
-/** So do names that an arrow ends on. */
-const covered = computed(() => new Set(areas.filter((a) => {
-    const [x, y] = occupied.value.has(a.id) ? a.name : a.rest;
-    const half = Math.max(...a.lines.map((l) => l.length)) * 2.9 + 3;
-    return lines.value.some((l) => l.tip && Math.abs(l.to[0] - x) < half && l.to[1] > y - 12 && l.to[1] < y + 11.5 * (a.lines.length - 1) + 5);
-}).map((a) => a.id)));
+const crossed = computed(() => new Set(lands.filter((a) => a.center && lines.value.some((l) => along(l).some(([x, y]) => Math.hypot(x - a.center![0], y - a.center![1]) < 10))).map((a) => a.id)));
 /** An empty province has its name in the middle, so the arrow stops further out. */
-const course = (from: string, to: string) => bend(spot(from), spot(to), occupied.value.has(to) ? 17 : 23);
-/** A slightly curved line that stops short of both ends, so units and opposite moves stay readable. */
-function bend(a: number[], b: number[], stop: number) {
-    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-    const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-    const cut = (d: number) => Math.min(d, length / 3);
-    // Between close neighbors the line swings out to the side, or two pieces would hide it.
-    const aside = Math.max(0, 62 - length) / 62;
-    const swing = Math.min(1, aside * 2.2) * 24;
-    const off = [-uy * swing, ux * swing];
-    const from = [a[0] + ux * cut(15) + off[0], a[1] + uy * cut(15) + off[1]];
-    const to = [b[0] - ux * cut(stop) * (1 - aside) + off[0], b[1] - uy * cut(stop) * (1 - aside) + off[1]];
-    const along = (rise: number) => [(from[0] + to[0]) / 2 - uy * length * rise, (from[1] + to[1]) / 2 + ux * length * rise];
-    const rise = 0.12 + aside * 0.45;
-    return { from, to, control: along(rise), middle: along(rise / 2) };
+const course = (from: string, to: string, type?: Unit['type']) => bend(spot(from), spot(to), occupied.value.has(to) ? 17 : 23, type === 'fleet' ? channel(from, to) : undefined);
+/** A fleet that follows a coast is drawn over the water it follows, and not across the land between. */
+function channel(from: string, to: string): number[] | undefined {
+    if (provinces[from].type === 'sea' || provinces[to].type === 'sea') return undefined;
+    const middle = [0, 1].map((q) => (spot(from)[q] + spot(to)[q]) / 2);
+    const far = (id: string) => Math.hypot(spot(id)[0] - middle[0], spot(id)[1] - middle[1]);
+    const shared = neighbors('fleet', from).filter((id) => provinces[id].type === 'sea' && neighbors('fleet', to).includes(id)).sort((a, b) => far(a) - far(b))[0];
+    return shared && far(shared) < 90 ? spot(shared) : undefined;
 }
+/**
+ * A slightly curved line that stops short of both ends, so units and opposite moves stay readable.
+ * Between close neighbors two pieces would hide it, so there it hops around them and comes down on the target.
+ */
+function bend(a: number[], b: number[], stop: number, via?: number[]) {
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const [u, n] = [[(b[0] - a[0]) / length, (b[1] - a[1]) / length], [-(b[1] - a[1]) / length, (b[0] - a[0]) / length]];
+    const cut = (d: number) => Math.min(d, length / 3);
+    const near = Math.max(0, Math.min(1, (64 - length) / 22));
+    const mix = (far: number, close: number) => far + (close - far) * near;
+    /** So far along the line from one end, and so far beside it. */
+    const place = (p: number[], along: number, beside: number) => [0, 1].map((q) => p[q] + u[q] * along + n[q] * beside);
+    const from = place(a, mix(cut(15), 3), mix(0, 13));
+    const to = place(b, -mix(cut(stop), stop < 20 ? 0 : 7), mix(0, stop < 20 ? 15 : 5));
+    const rise = mix(length * 0.12, stop < 20 ? 34 : 27);
+    let control = place([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], 0, rise);
+    if (via && !near) control = control.map((c, q) => c + (via[q] - c) * 0.85);
+    return { from, to, control, middle: [0, 1].map((q) => (from[q] + 2 * control[q] + to[q]) / 4) };
+}
+const walk = Array.from({ length: 17 }, (_, i) => i / 16);
+const along = ({ from, control, to }: { from: number[]; control: number[]; to: number[] }) => walk.map((t) => [0, 1].map((q) => (1 - t) ** 2 * from[q] + 2 * t * (1 - t) * control[q] + t * t * to[q]));
+
+// ---- names ----
+/** Zoomed out, pieces and names grow against the map so that they stay about the same on the screen. */
+const grown = computed(() => (props.still || props.labels ? 1 : Math.max(1, Math.min(1.45, 0.92 / scale.value))));
+/** From very far away a piece is only a mark in its owner's color: a square for an army, a disc for a fleet. */
+const plain = computed(() => !props.still && !props.labels && scale.value < 0.5);
+const letters = computed(() => 11 * Math.max(1, Math.min(2.1, 1 / scale.value)));
+interface Name { id: string; type: string; lines: string[]; x: number; y: number; crossed: boolean }
+/** Every name where the arrows leave room for it. Zoomed out, the important ones come first and the rest are left out. */
+const written = computed<Name[]>(() => {
+    if (props.still || scale.value < 0.3) return [];
+    const size = letters.value;
+    const paths = lines.value.filter((l) => l.kind.startsWith('move')).map(along);
+    type Box = [number, number, number, number];
+    const around = (x: number, y: number, half: number, rows: number): Box => [x - half, y - size * 0.85, x + half, y + size * 1.05 * (rows - 1) + size * 0.25];
+    const meet = (a: Box, b: Box) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    const hit = ([l, t, r, b]: Box) => paths.some((path) => path.some(([x, y]) => x > l - 4 && x < r + 4 && y > t - 4 && y < b + 4));
+    const pieces = [...occupied.value].map((id): Box => { const [x, y] = spot(id); const g = 17 * grown.value; return [x - g, y - g * 0.6, x + g, y + g * 0.6]; });
+    const list = (props.labels ? areas.filter((a) => props.labels!.includes(a.id)) : areas).map((a) => {
+        const held = occupied.value.has(a.id);
+        const [x, y] = held ? a.name : a.rest;
+        const usual = held ? y + (y - a.spot[1]) * (grown.value - 1) + (size - 11) * 0.7 : y;
+        return { id: a.id, type: a.type, lines: a.lines, x, y: usual, crossed: false, half: (Math.max(...a.lines.map((l) => l.length)) * size) / 11 * 3.1 + 3, held, spot: a.spot, center: a.center };
+    });
+    type Try = (typeof list)[number];
+    const boxed = (n: Try, x = n.x, y = n.y) => around(x, y, n.half, n.lines.length);
+    // A name that an arrow runs over moves to the next place that is free of arrows, pieces, markers and other names.
+    const settled = list.filter((n) => !hit(boxed(n))).map((n) => boxed(n));
+    for (const n of list.filter((l) => hit(boxed(l)))) {
+        const above = n.spot[1] - 15 * grown.value - (n.lines.length - 1) * size * 1.05;
+        // Beside a piece there is little room, so a long name takes two lines there.
+        const words = n.lines.join(' ').split(' ');
+        const narrower = (Math.max(...words.map((w) => w.length)) * size) / 11 * 3.1 + 3;
+        const side = 17 * grown.value + narrower;
+        const level = n.spot[1] + size * 0.35 - (words.length - 1) * size * 0.5;
+        const places = n.held
+            ? [[n.x, above], [n.x, n.spot[1] + 14 * grown.value + size], [n.x, above - size * 1.3], [n.x, n.y + size], [n.spot[0] - side, level], [n.spot[0] + side, level]]
+            : [[n.x, n.y + size * 1.3], [n.x, n.y - size * 1.2], [n.x, n.y + size * 2.4]];
+        const free = places.find(([x, y], i) => {
+            const box = i > 3 ? around(x, y, narrower, words.length) : boxed(n, x, y);
+            const c = n.center;
+            return !hit(box) && ![...pieces, ...settled].some((b) => meet(box, b)) && !(c && meet(box, [c[0] - 8, c[1] - 8, c[0] + 8, c[1] + 8]));
+        });
+        if (free) {
+            [n.x, n.y] = free;
+            if (places.indexOf(free) > 3) [n.lines, n.half] = [words, narrower];
+        }
+        else n.crossed = true;
+        settled.push(boxed(n));
+    }
+    if (scale.value > 0.85 || props.labels) return list;
+    const rank = (n: Try) => (startingCenters[n.id] ? 0 : provinces[n.id].center ? 1 : n.type === 'sea' ? 2 : 3);
+    const taken = [...pieces];
+    return list.filter((n) => !n.crossed).sort((a, b) => rank(a) - rank(b)).filter((n) => {
+        const box = boxed(n);
+        if (box[0] < RIM || box[2] > W - RIM || taken.some((t) => meet(box, t))) return false;
+        taken.push(box);
+        return true;
+    });
+});
 
 // ---- looking around ----
 const box = useTemplateRef('box');
 const zoom = ref(1);
 const big = ref(false);
 const keyOpen = ref(false);
-/** Screen pixels per map unit. Below about 0.9 no name can be read, so none is written. */
+/** Screen pixels per map unit. Below about 0.9 there is no room for every name. */
 const width = ref(1000);
-const scale = computed(() => (width.value * zoom.value) / shapes.width);
+const scale = computed(() => (width.value * zoom.value) / shapes.width || 1);
 const furthest = computed(() => (6 * shapes.width) / width.value);
 /** Zoomed out all the way, the whole world stands beside the order pad and not behind it. */
 const closest = ref(1);
@@ -247,7 +314,7 @@ function moved() {
     if (!el) return;
     paper.value = `${-el.scrollLeft}px ${-el.scrollTop}px`;
     const found: Record<string, string[]> = {};
-    if (props.selected && narrow() && !props.labels) for (const id of props.targets ?? []) {
+    if (props.selected && !props.labels) for (const id of props.targets ?? []) {
         const [x, y] = [spot(id)[0] * scale.value + inset.value - el.scrollLeft, spot(id)[1] * scale.value + rise() - el.scrollTop];
         const side = x < 0 ? 'west' : x > visible(el) ? 'east' : y < 0 ? 'north' : y > el.clientHeight - floor() ? 'south' : '';
         if (side) (found[side] ??= []).push(id);
@@ -290,7 +357,7 @@ async function show(ids: string[], keepZoom = true, nearest = props.labels ? 2.8
         framed = true;
     }
     const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
-    const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + (props.labels || narrow() ? 45 : 75)];
+    const [left, right, top, bottom] = [Math.min(...xs) - (props.labels ? 78 : 45), Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + (props.labels ? 45 : narrow() ? 62 : 75)];
     const middle = [(left + right) / 2, (top + bottom) / 2];
     if (!keepZoom) { const to = Math.min(visible(el) / (right - left), (el.clientHeight - floor()) / (bottom - top), nearest); await look((to * shapes.width) / width.value, aloof(middle, spots, to)); return; }
     const inView = left * scale.value >= el.scrollLeft && right * scale.value <= el.scrollLeft + visible(el) && top * scale.value >= el.scrollTop && bottom * scale.value <= el.scrollTop + el.clientHeight - floor();
@@ -311,7 +378,10 @@ watch(() => props.selected, async (id) => {
     const here = fromMap;
     fromMap = false;
     await nextTick();
-    if (id && (!here || narrow())) void show([id, ...(props.targets ?? [])]);
+    if (!id || (here && !narrow())) return;
+    // What a convoy could reach is far away. The arrows at the edges point there.
+    const beside = (props.targets ?? []).filter((to) => (['army', 'fleet'] as const).some((type) => neighbors(type, id).includes(to)));
+    void show([id, ...(beside.length ? beside : (props.targets ?? []))]);
 });
 watch(() => props.pointed, (id) => { if (id && !playing.value) void show([id]); });
 
@@ -413,7 +483,7 @@ const click = (id: string) => {
                     <template v-for="id in [...(targets ?? []), ...(selected ? [selected] : [])]" :key="id">
                         <path :d="table[id].path" class="ring under" /><path :d="table[id].path" :class="['ring', { chosen: id === selected }]" />
                     </template>
-                    <g v-if="!still && !labels && scale > 0.55">
+                    <g v-if="!still && !labels && scale > 0.5">
                         <g v-for="a in lands.filter((x) => x.isCenter)" :key="a.id" :class="['tag', { held: owners[a.id], crossed: crossed.has(a.id) }]" :transform="`translate(${a.center})`" :style="owners[a.id] ? { '--owner': `var(--${owners[a.id]})` } : undefined">
                             <path v-if="a.leader" class="leader" :d="`M0 0L${a.leader[0] - a.center![0]} ${a.leader[1] - a.center![1]}`" />
                             <circle v-if="!owners[a.id]" r="4" />
@@ -428,20 +498,18 @@ const click = (id: string) => {
                     <g v-for="(l, i) in lines.filter((x) => !x.kind.startsWith('move'))" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
-                    <template v-if="!still">
-                        <g v-if="scale > 0.85">
-                            <text v-for="a in labels ? areas.filter((x) => labels!.includes(x.id)) : areas" :key="a.id" :class="['name', a.type, { crossed: covered.has(a.id) }]" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :y="(occupied.has(a.id) ? a.name : a.rest)[1]">
-                                <tspan v-for="(l, i) in a.lines" :key="i" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :dy="i ? 11.5 : 0">{{ l }}</tspan>
-                            </text>
-                        </g>
-                    </template>
+                    <text v-for="n in written" :key="n.id" :class="['name', n.type, { crossed: n.crossed }]" :x="n.x" :y="n.y" :style="{ fontSize: `${n.type === 'sea' ? letters * 1.045 : letters}px` }" @click="click(n.id)" @mouseenter="tell(n.id)">
+                        <tspan v-for="(l, i) in n.lines" :key="i" :x="n.x" :dy="i ? letters * 1.045 : 0">{{ l }}</tspan>
+                    </text>
                     <!-- Over the names, because where a move goes matters more. Support and convoys stay under them. -->
                     <g v-for="(l, i) in lines.filter((x) => x.kind.startsWith('move'))" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
-                    <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /></g>
+                    <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /><circle v-if="l.power" class="tail" :cx="l.from[0]" :cy="l.from[1]" r="3.6" :fill="`var(--${l.power})`" /></g>
                     <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(p.where), '--push': p.push }">
-                        <g :class="{ push: p.push }"><Piece :power="p.power" :type="p.type" /><path v-if="p.gone && !told" class="cross" d="M-11-11 11 11M11-11-11 11" /></g>
+                        <rect v-if="!still" class="hit" x="-18" y="-15" width="36" height="30" @click="click(p.at)" @mouseenter="tell(p.at)" />
+                        <g v-if="plain" class="mark" :transform="`scale(${Math.min(3, 0.75 / scale)})`"><rect v-if="p.type === 'army'" x="-5.5" y="-5.5" width="11" height="11" :fill="`var(--${p.power})`" /><circle v-else r="6" :fill="`var(--${p.power})`" /></g>
+                        <g v-else :class="{ push: p.push }"><Piece :power="p.power" :type="p.type" :transform="grown > 1 ? `scale(${grown})` : undefined" /><path v-if="p.gone && !told" class="cross" d="M-11-11 11 11M11-11-11 11" /></g>
                     </g>
                     <g v-if="!still" class="frame">
                         <path :d="`M0 0H${W}V${H}H0ZM${RIM} ${RIM}V${H - RIM}H${W - RIM}V${RIM}Z`" fill-rule="evenodd" class="rim" />
@@ -452,10 +520,10 @@ const click = (id: string) => {
         </div>
         <div v-if="!still" class="grain" :style="{ backgroundPosition: paper }" />
         <button v-for="(ids, side) in edges" :key="side" type="button" :class="['edge', side]" :aria-label="`Also possible, out of view: ${ids.map((id) => provinces[id].name).join(', ')}`" @click="show(ids)"><svg viewBox="0 0 20 20"><path d="M7 4 13 10 7 16" /></svg></button>
-        <div v-if="big && !playing && (hint || seal)" class="dock">
-            <p v-if="hint" class="hint" aria-live="polite">{{ hint }}</p>
+        <div v-if="!playing && (big ? hint || seal : selected && actions?.length && !labels)" class="dock" :class="{ beside: !big }">
+            <p v-if="hint && big" class="hint" aria-live="polite">{{ hint }}</p>
             <div v-if="selected && actions?.length" class="acts" role="group" aria-label="What this unit does">
-                <button v-for="a in actions" :key="a.id" type="button" :aria-pressed="a.on" :disabled="a.off" @click="emit('act', a.id)">{{ a.text }}</button>
+                <button v-for="a in actions" :key="a.id" type="button" :aria-pressed="a.on" :disabled="a.off" @click="emit('act', a.id)">{{ a.text }}<kbd>{{ a.text[0] }}</kbd></button>
             </div>
             <div v-else-if="seal" class="acts sum"><span>{{ seal.text }}</span><button v-if="seal.label" type="button" :class="seal.stay ? 'on' : 'wax'" :disabled="seal.off" @click="seal.stay || toggle(); emit('seal')">{{ seal.label }}</button></div>
         </div>
@@ -470,14 +538,23 @@ const click = (id: string) => {
                 <button type="button" class="more" :aria-expanded="keyOpen" @click="keyOpen = !keyOpen">Key</button>
             </div>
             <dl v-if="keyOpen" class="key">
-                <div><dt><svg viewBox="-16 -9 32 18"><circle r="4.5" fill="var(--ink)" stroke="#fff" /></svg></dt><dd>Supply center that nobody owns</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><circle r="7" fill="var(--FR)" /><path :d="emblems.FR" transform="translate(-5.2 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>Supply center, with its owner's mark. A dot in place of the mark: the owner's unit is there</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-12.5" y="-7" width="25" height="14" rx="7" fill="var(--FR)" /><path :d="star" transform="translate(-5.8 0)" fill="#fff" /><path :d="emblems.FR" transform="translate(0.6 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>Center a power started with, and can build in</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="3.4" /></svg></dt><dd>Border that cannot be crossed</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3" /></svg></dt><dd>Two provinces linked across a gap</dd></div>
+                <h3>Units</h3>
+                <div><dt><svg viewBox="-16 -9 32 18"><Piece power="FR" type="army" transform="scale(0.78)" /></svg></dt><dd>Army. The letters say whose it is</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><Piece power="FR" type="fleet" transform="scale(0.78)" /></svg></dt><dd>Fleet</dd></div>
+                <h3>Supply centers</h3>
+                <div><dt><svg viewBox="-16 -9 32 18"><circle r="4.5" fill="var(--ink)" stroke="#fff" /></svg></dt><dd>Nobody owns it yet</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><circle r="7" fill="var(--FR)" /><path :d="emblems.FR" transform="translate(-5.2 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>Owned, with its owner's mark</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-12.5" y="-7" width="25" height="14" rx="7" fill="var(--FR)" /><path :d="star" transform="translate(-5.8 0)" fill="#fff" /><path :d="emblems.FR" transform="translate(0.6 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>With a star: a home center, where the power that began there can build</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><circle cx="-8" r="7" fill="var(--FR)" /><path :d="star" transform="translate(-8 0)" fill="#fff" /><circle cx="8" r="7" fill="var(--FR)" /><circle cx="8" r="2.4" fill="#fff" /></svg></dt><dd>Star or dot alone: the same, while its owner's unit stands there</dd></div>
+                <h3>Orders</h3>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H11M5-5 11 0 5 5" fill="none" stroke="var(--ink)" stroke-width="5" /><path d="M-13 0H11M5-5 11 0 5 5" fill="none" stroke="var(--pencil)" stroke-width="2.6" /><circle cx="-12" r="3.2" fill="var(--FR)" stroke="#fff" /></svg></dt><dd>Move. Once orders are open, it starts with a dot in the color of its power</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H10M10-6V6" fill="none" stroke="var(--ink)" stroke-width="5" /><path d="M-13 0H10M10-6V6" fill="none" stroke="#ff8d7d" stroke-width="2.6" /></svg></dt><dd>Blocked, or without effect</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H13" stroke="var(--ink)" stroke-width="5.6" stroke-linecap="round" /><path d="M-12 0H13" stroke="var(--pencil)" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.5 6" /></svg></dt><dd>Support</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H13" stroke="var(--ink)" stroke-width="5.6" stroke-linecap="round" /><path d="M-12 0H13" stroke="var(--pencil)" stroke-width="3" stroke-linecap="round" stroke-dasharray="7 6" /></svg></dt><dd>Convoy</dd></div>
+                <h3>Borders</h3>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="3.4" /></svg></dt><dd>Cannot be crossed</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3" /></svg></dt><dd>Linked across a gap</dd></div>
                 <div><dt><svg viewBox="-16 -9 32 18"><rect x="-14" y="-8" width="28" height="16" fill="url(#hatch)" /></svg></dt><dd>Land nobody can enter</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H11M5-5 11 0 5 5" fill="none" stroke="#a07f00" stroke-width="3" /></svg></dt><dd>Move. It ends in a bar if it failed</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><path d="M-13 0H13" stroke="#a07f00" stroke-width="3.4" stroke-linecap="round" stroke-dasharray="0.5 6" /></svg></dt><dd>Support. Long dashes are a convoy</dd></div>
             </dl>
         </template>
     </div>
@@ -498,18 +575,24 @@ const click = (id: string) => {
 .stripe { stroke: rgb(255 255 255 / 0.13); stroke-width: 3; }
 .water { fill: none; stroke: #cfe3df; stroke-opacity: 0.075; stroke-linejoin: round; }
 .coast { fill: none; stroke: #15303b; stroke-width: 3; stroke-linejoin: round; }
-.area { fill: var(--land); stroke: #75847b; stroke-width: 0.9; cursor: pointer; transition: fill 0.7s; }
+.area { --base: var(--land); fill: var(--base); stroke: #75847b; stroke-width: 0.9; cursor: pointer; transition: fill 0.7s; }
 .still .area { cursor: default; }
 .area.sea { fill: var(--sea); stroke: rgb(255 255 255 / 0.2); }
-.area.center { fill: var(--center); }
-.area.owned { fill: var(--owner); }
-.area.target { fill: color-mix(in oklab, var(--pencil) 42%, var(--land)); transition: none; }
-.area.sea.target { fill: color-mix(in oklab, var(--pencil) 26%, var(--sea)); }
+.area.center { --base: var(--center); }
+.area.owned { --base: var(--owner); }
+/* Lit, and still in its owner's color: whose land it is matters most when choosing where to go. */
+.area.target { fill: color-mix(in oklab, #fff 34%, var(--base)); transition: none; }
+.area.sea.target { fill: color-mix(in oklab, #fff 20%, var(--sea)); }
 .over { pointer-events: none; }
+/* A piece or a name stands for its own province, wherever on the map it reaches. */
+.map:not(.still) :is(.hit, .name) { pointer-events: auto; cursor: pointer; }
+.hit { fill: transparent; }
+.mark :is(rect, circle) { stroke: #fff; stroke-width: 1.4; }
+.tail { stroke: #fff; stroke-width: 1.3; }
 .closed { fill: none; stroke: var(--ink); stroke-width: 3.2; }
 .link { stroke: #e9eee0; stroke-width: 1.8; stroke-dasharray: 3 3; }
-.ring { fill: none; stroke: var(--pencil); stroke-width: 1.8; stroke-dasharray: 5 3.5; }
-.ring.under { stroke: var(--ink); stroke-width: 3.4; stroke-dasharray: none; }
+.ring { fill: none; stroke: var(--pencil); stroke-width: 2.4; stroke-dasharray: 6 3.5; }
+.ring.under { stroke: var(--ink); stroke-width: 4.4; stroke-dasharray: none; }
 .ring.chosen { stroke-width: 3; stroke-dasharray: none; }
 .name { font: 600 11px var(--text); text-anchor: middle; fill: var(--ink); paint-order: stroke; stroke: rgb(240 243 230 / 0.8); stroke-width: 2.6px; stroke-linejoin: round; }
 .name { transition: opacity 0.3s; }
@@ -557,12 +640,12 @@ const click = (id: string) => {
 .grain { position: absolute; inset: 0; pointer-events: none; opacity: 0.16; mix-blend-mode: multiply; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .1 0 0 0 0 .12 0 0 0 0 .1 0 0 0 1.4 -.45'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23n)'/%3E%3C/svg%3E"); }
 .edge { position: absolute; display: grid; place-items: center; width: 2.75rem; min-height: 2.75rem; padding: 0; border: 0; background: none; }
 .edge svg { width: 1.9rem; padding: 0.3rem; border-radius: 50%; fill: none; stroke: var(--ink); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; background: var(--pencil); box-shadow: 0 1px 4px rgb(8 28 36 / 0.5); }
-.edge.east { right: 0.2rem; top: 38%; }
+.edge.east { right: calc(var(--covered, 0px) + 0.2rem); top: 38%; }
 .edge.west { left: 0.2rem; top: 38%; }
 .edge.west svg { rotate: 180deg; }
-.edge.north { left: calc(50% - 1.4rem); top: 0.2rem; }
+.edge.north { left: calc(50% - var(--covered, 0px) / 2 - 1.4rem); top: 0.2rem; }
 .edge.north svg { rotate: -90deg; }
-.edge.south { left: calc(50% - 1.4rem); bottom: 0.6rem; }
+.edge.south { left: calc(50% - var(--covered, 0px) / 2 - 1.4rem); bottom: 0.6rem; }
 .edge.south svg { rotate: 90deg; }
 .big .edge.south { bottom: 12.5rem; }
 .tools { position: absolute; left: 1rem; bottom: 1rem; display: flex; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
@@ -573,6 +656,9 @@ const click = (id: string) => {
 .info { position: absolute; left: 1rem; bottom: 4.4rem; }
 .dock { position: absolute; left: 50%; bottom: 1rem; translate: -50%; display: grid; justify-items: center; gap: 0.5rem; width: max-content; max-width: calc(100% - 2rem); pointer-events: none; }
 .dock .hint { max-width: 100%; }
+.dock.beside { left: calc(50% - var(--covered, 0px) / 2); bottom: 1rem; }
+kbd { display: inline-grid; place-items: center; min-width: 1.3em; margin-left: 0.5rem; font: 500 0.78rem/1.35 var(--text); text-transform: uppercase; border: 1px solid; border-radius: 3px; opacity: 0.65; }
+@media (pointer: coarse) { kbd { display: none; } }
 .dock .acts { pointer-events: auto; }
 .sum { align-items: center; gap: 0.9rem; padding: 0.4rem 0.4rem 0.4rem 0.9rem; font-weight: 500; }
 .acts .wax { color: #fff; background: var(--wax); border-radius: 999px; }
@@ -583,11 +669,14 @@ const click = (id: string) => {
 .map:not(.big) .skip.always { display: none; }
 .skip:hover:not(:disabled) { background: rgb(16 40 50); }
 .key { position: absolute; left: 1rem; max-width: min(26rem, calc(100% - 2rem)); bottom: 4.4rem; max-height: calc(100% - 5.4rem); overflow-y: auto; margin: 0; padding: 0.7rem 1rem; display: grid; gap: 0.35rem; font-size: 0.94rem; background: var(--paper); border-radius: 3px; box-shadow: 0 1px 8px rgb(8 28 36 / 0.5); }
+.key h3 { margin-top: 0.4rem; }
+.key h3:first-child { margin-top: 0; }
 .key div { display: flex; align-items: center; gap: 0.7rem; }
 .key dt { flex: none; width: 2.6rem; }
 .key svg { display: block; }
 .key dd { margin: 0; }
 /* A phone has little map to spare: pinching zooms, and the rest waits until only the map is shown. */
+@media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) { .dock.beside { display: none; } }
 @media (max-width: 40rem) {
     .map:not(.big) .more { display: none; }
     .info { bottom: 1rem; left: 4.6rem; max-width: calc(100% - 5.6rem); }

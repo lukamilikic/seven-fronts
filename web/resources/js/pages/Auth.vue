@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
-import { computed } from 'vue';
+import { computed, nextTick, useTemplateRef } from 'vue';
 import { powers, startingCenters, type Report, type Unit } from '../board.ts';
+import PasswordField from '../PasswordField.vue';
 import WorldMap from '../WorldMap.vue';
 
 const props = defineProps<{ mode: 'login' | 'register' | 'forgot' | 'reset'; token: string | null; email: string }>();
@@ -12,8 +13,13 @@ const text = computed(() => ({
     forgot: { title: 'Reset your password', url: '/forgot-password', button: 'Email me a link' },
     reset: { title: 'Choose a new password', url: '/reset-password', button: 'Change password' },
 })[props.mode]);
-const form = useForm({ name: '', email: props.email, password: '', password_confirmation: '', token: props.token, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-const submit = () => form.post(text.value.url, { onFinish: () => form.reset('password', 'password_confirmation') });
+const form = useForm({ name: '', email: props.email, password: '', token: props.token, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+const box = useTemplateRef('box');
+const submit = () => form.post(text.value.url, {
+    onError: async () => { await nextTick(); box.value?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); },
+    // A new password that was fine need not be typed again because of something else.
+    onFinish: () => { if (!isNew.value || form.errors.password) form.reset('password'); },
+});
 /** The link was asked for, so there is nothing left to fill in. */
 const sent = computed(() => props.mode === 'forgot' && !!page.props.status);
 const isNew = computed(() => props.mode === 'register' || props.mode === 'reset');
@@ -34,7 +40,7 @@ const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM',
         <p>Seven powers, one map. Promise what you like, then write your orders in secret. They all open at the same moment.</p>
         <p class="pace">For seven players. One turn a day, a few minutes each. <a href="/rules" target="_blank">Read the rules</a></p>
         <Link v-if="mode === 'login' || mode === 'register'" class="button demo" href="/demo">Play a demo, no account needed</Link>
-        <form class="pad" @submit.prevent="submit">
+        <form ref="box" class="pad" @submit.prevent="submit">
             <h2 v-if="mode !== 'login'">{{ sent ? 'Check your email' : text.title }}</h2>
             <p v-if="page.props.status" role="status"><strong>{{ page.props.status }}</strong></p>
             <label v-if="mode === 'register'">Username
@@ -44,17 +50,14 @@ const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM',
             <p v-if="form.errors.name" class="error" role="alert">{{ form.errors.name }}</p>
             <label v-if="!sent">Email <input v-model="form.email" type="email" autocomplete="email" required :aria-invalid="!!form.errors.email" /></label>
             <p v-if="form.errors.email" class="error" role="alert">{{ form.errors.email }}</p>
-            <label v-if="mode !== 'forgot'">{{ mode === 'reset' ? 'New password' : 'Password' }}
-                <input v-model="form.password" type="password" :autocomplete="isNew ? 'new-password' : 'current-password'" required :aria-invalid="!!form.errors.password" />
-            </label>
-            <p v-if="form.errors.password" class="error" role="alert">{{ form.errors.password }}</p>
-            <label v-if="isNew">Repeat the password <input v-model="form.password_confirmation" type="password" autocomplete="new-password" required /></label>
+            <PasswordField v-if="mode !== 'forgot'" v-model="form.password" :label="mode === 'reset' ? 'New password' : 'Password'" :fresh="isNew" :error="form.errors.password" />
             <div class="go">
                 <button v-if="!sent" class="main" :disabled="form.processing">{{ mode === 'forgot' && form.processing ? 'Sending…' : text.button }}</button>
                 <Link v-if="mode === 'login'" href="/register">Create an account</Link>
                 <Link v-else href="/login">Back to sign in</Link>
                 <Link v-if="sent" href="/forgot-password">Try another address</Link>
             </div>
+            <p v-if="mode === 'register'" class="note"><a href="/privacy" target="_blank">What we keep about you</a></p>
             <p v-if="mode === 'login'"><Link href="/forgot-password">Forgot your password?</Link></p>
         </form>
         </div>

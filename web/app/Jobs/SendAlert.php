@@ -28,7 +28,7 @@ class SendAlert implements ShouldQueue
     /** What a player can switch off. */
     public const CHOICES = ['started', 'day_left', 'hours_left', 'missing', 'resolved', 'message'];
 
-    /** @param string $kind 'message', 'turn', 'ended' or a reminder. $about is the message's or the phase's id. */
+    /** @param string $kind 'message', 'turn', 'moved', 'grace', 'ended' or a reminder. $about is the message's or the phase's id. */
     public function __construct(public string $kind, public int $seatId, public int $about)
     {
         // The worker empties the default queue first, so alerts never hold up a turn.
@@ -45,6 +45,8 @@ class SendAlert implements ShouldQueue
         $alert = match ($this->kind) {
             'message' => $this->message($seat, $resolver->map()['powers']),
             'turn' => $this->turn($seat, $games),
+            'moved' => $this->moved($seat, $games, 'The site was down for a while.'),
+            'grace' => $this->moved($seat, $games, 'Time ran out and you had saved nothing, so the game waits one more day for you. It does so only once.'),
             'ended' => $this->ended($seat, $resolver->map()),
             default => $this->reminder($seat),
         };
@@ -99,6 +101,17 @@ class SendAlert implements ShouldQueue
         ]);
 
         return $lines ? $this->aboutGame($seat, $seat->game->name, implode(' ', $lines)) : null;
+    }
+
+    /** There is more time than the player thinks (12.13, 12.14). */
+    private function moved(Seat $seat, GameService $games, string $why): ?Alert
+    {
+        $phase = Phase::findOrFail($this->about);
+        $waits = ! $phase->resolved_at && $games->deciders($phase->state)->contains($seat->power)
+            && ! $phase->submissions()->where('seat_id', $seat->id)->where('ready', true)->exists();
+
+        return $waits && $seat->user->wants('started')
+            ? $this->aboutGame($seat, "More time, {$seat->game->name}", "$why {$phase->label()}: yours are now due {$this->due($phase, $seat)}.") : null;
     }
 
     private function ended(Seat $seat, array $map): ?Alert

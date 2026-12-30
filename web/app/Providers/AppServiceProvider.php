@@ -15,8 +15,22 @@ use RuntimeException;
 
 class AppServiceProvider extends ServiceProvider
 {
+    /** What makes this server unfit for the public, if anything. */
+    public static function unsafe(): ?string
+    {
+        return match (true) {
+            config('app.debug') => 'APP_DEBUG is on, so errors would show passwords and code to visitors.',
+            in_array(config('broadcasting.connections.reverb.secret'), [null, '', 'local-secret'], true) => 'REVERB_APP_SECRET is missing or still the example, so anyone could listen in on live updates.',
+            default => null,
+        };
+    }
+
     public function boot(): void
     {
+        // Better no site than one that gives away its players.
+        if ($this->app->isProduction() && ! $this->app->runningInConsole() && $problem = self::unsafe()) {
+            throw new RuntimeException("$problem See \"Put it on a server\" in the README.");
+        }
         if ($proxies = config('game.trusted_proxies')) {
             TrustProxies::at($proxies === '*' ? '*' : explode(',', $proxies));
         }

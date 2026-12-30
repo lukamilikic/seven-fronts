@@ -5,7 +5,7 @@ namespace App\Services;
 use Illuminate\Support\Arr;
 
 /**
- * Six lessons in ten steps, all played as France and settled by the real resolver.
+ * Eight lessons in twelve steps, all played as France and settled by the real resolver.
  *
  * A step without units goes on from the position its predecessor's solution leads to.
  */
@@ -53,7 +53,25 @@ class Tutorial
             'hint' => 'Move Paris to the Low Countries first. The game then offers to add support from the Channel.',
         ],
         [
-            'lesson' => 4, 'title' => 'Retreats',
+            'lesson' => 4, 'title' => 'Cutting support',
+            'goal' => 'Germany is about to do the same to you: Hamburg attacks your army in the Low Countries, and the Rhineland supports it. Your army in Paris can stop that. Attack the Rhineland with it, and let the Low Countries hold.',
+            'units' => ['FR army PAR', 'FR army LOW', 'DE army HAM', 'DE army RHI'], 'centers' => ['PAR' => 'FR', 'LOW' => 'FR', 'HAM' => 'DE', 'RHI' => 'DE'],
+            'others' => [['power' => 'DE', 'at' => 'HAM', 'action' => 'move', 'to' => 'LOW'], ['power' => 'DE', 'at' => 'RHI', 'action' => 'support', 'from' => 'HAM', 'to' => 'LOW']],
+            'solution' => [['at' => 'PAR', 'action' => 'move', 'to' => 'RHI'], ['at' => 'LOW', 'action' => 'hold']],
+            'done' => 'Your attack on the Rhineland failed, and still it saved you. A unit that is attacked cannot give support, whether the attack gets in or not. So it was one against one, and you held. Only an attack from the very province the support is aimed at does not cut it.',
+            'hint' => 'Move Paris to the Rhineland and let the Low Countries hold. The attack does not have to succeed.',
+        ],
+        [
+            'lesson' => 5, 'title' => 'Convoys',
+            'goal' => 'Armies cannot swim, but fleets can carry them. Britain has left London empty. Move your army from Bordeaux to London by convoy, and have your fleet in the English Channel carry it. Pick the army first: London lights up because the fleet is there.',
+            'units' => ['FR army AQU', 'FR fleet CHN'], 'centers' => ['PAR' => 'FR', 'AQU' => 'FR', 'LON' => 'GB'],
+            'solution' => [['at' => 'AQU', 'action' => 'move', 'to' => 'LON', 'convoy' => true], ['at' => 'CHN', 'action' => 'convoy', 'from' => 'AQU', 'to' => 'LON']],
+            'want' => [['at' => 'AQU', 'action' => 'move', 'to' => 'LON'], ['at' => 'CHN', 'action' => 'convoy', 'from' => 'AQU', 'to' => 'LON']],
+            'done' => 'Your army crossed in one turn. The fleet stays at sea and carries one army per turn. Several fleets in a row make a longer crossing, and they may belong to others. If one of them is driven out, the army stays where it was.',
+            'hint' => 'Move Bordeaux to London, by convoy. The game then offers to carry it with your fleet.',
+        ],
+        [
+            'lesson' => 6, 'title' => 'Retreats',
             'goal' => 'Now you are the one under attack. Italy is coming for your army in Provence with two units. Let it hold.',
             'units' => ['FR army PRO', 'IT army MIL', 'IT fleet WME'], 'centers' => ['PAR' => 'FR', 'AQU' => 'FR', 'MIL' => 'IT'],
             'others' => [['power' => 'IT', 'at' => 'MIL', 'action' => 'move', 'to' => 'PRO'], ['power' => 'IT', 'at' => 'WME', 'action' => 'support', 'from' => 'MIL', 'to' => 'PRO']],
@@ -62,7 +80,7 @@ class Tutorial
             'hint' => 'Getting out of the way would be sensible, but let Provence hold this once.',
         ],
         [
-            'lesson' => 4, 'title' => 'Retreats',
+            'lesson' => 6, 'title' => 'Retreats',
             'goal' => 'A unit that is driven out must retreat or disband. Choose where your army goes.',
             'solution' => [['at' => 'PRO', 'action' => 'retreat', 'to' => 'PAR']],
             'want' => [['at' => 'PRO', 'action' => 'retreat']],
@@ -70,7 +88,7 @@ class Tutorial
             'hint' => 'That works too, but your army is gone. Choose a province for it instead.',
         ],
         [
-            'lesson' => 5, 'title' => 'Autumn and builds',
+            'lesson' => 7, 'title' => 'Autumn and builds',
             'goal' => 'It is autumn, and your units stand in two supply centers that nobody owns yet. A dot or a star on the map marks a supply center. Hold both.',
             'season' => 'autumn', 'units' => ['FR army LOW', 'FR army RHI'], 'centers' => ['PAR' => 'FR', 'AQU' => 'FR'],
             'solution' => [['at' => 'LOW', 'action' => 'hold'], ['at' => 'RHI', 'action' => 'hold']],
@@ -78,7 +96,7 @@ class Tutorial
             'hint' => 'Centers change hands after autumn. Hold in both, or you leave without them.',
         ],
         [
-            'lesson' => 5, 'title' => 'Autumn and builds',
+            'lesson' => 7, 'title' => 'Autumn and builds',
             'goal' => 'Each center feeds one unit. You have four centers and two units, so you can build two more. Pick what to build in Paris and in Bordeaux.',
             'solution' => [['at' => 'PAR', 'action' => 'build', 'unit' => 'army'], ['at' => 'AQU', 'action' => 'build', 'unit' => 'fleet']],
             'want' => [['at' => 'PAR', 'action' => 'build'], ['at' => 'AQU', 'action' => 'build']],
@@ -86,23 +104,23 @@ class Tutorial
             'hint' => 'You can build two units. Pick one for Paris and one for Bordeaux.',
         ],
         [
-            'lesson' => 6, 'title' => 'Promises',
+            'lesson' => 8, 'title' => 'Promises',
             'goal' => 'A German army is back in the Low Countries, and you have one army. That is not enough, but Britain has written to you. Move Paris to the Low Countries.',
             'message' => 'Germany worries me too. Go for the Low Countries, and my fleet in the North Sea will support you.',
             'units' => ['FR army PAR', 'GB fleet NTH', 'DE army LOW'], 'centers' => ['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'DE'],
             'others' => [['power' => 'GB', 'at' => 'NTH', 'action' => 'support', 'from' => 'PAR', 'to' => 'LOW'], ['power' => 'DE', 'at' => 'LOW', 'action' => 'hold']],
             'solution' => [['at' => 'PAR', 'action' => 'move', 'to' => 'LOW']],
-            'done' => 'Britain kept its word, and together you were stronger than Germany. Units can support another power as well as their own. Nobody wins this game alone, so write to the others.',
+            'done' => 'Britain kept its word, and together you were stronger than Germany. Units can support another power as well as their own. Hardly anyone gets to 18 centers without help, so write to the others.',
             'hint' => 'Move Paris to the Low Countries, and see whether Britain does as promised.',
         ],
         [
-            'lesson' => 6, 'title' => 'Promises',
+            'lesson' => 8, 'title' => 'Promises',
             'goal' => 'It is autumn, and the Low Countries are yours. Britain writes again. Trust the message, and move your army from the Low Countries to the Rhineland, a center nobody owns yet.',
             'message' => 'The Rhineland is wide open. Go now. My fleet stays in the North Sea, you have my word.',
             'season' => 'autumn', 'units' => ['FR army LOW', 'GB fleet NTH'], 'centers' => ['PAR' => 'FR', 'LON' => 'GB', 'LOW' => 'FR'],
             'others' => [['power' => 'GB', 'at' => 'NTH', 'action' => 'move', 'to' => 'LOW']],
             'solution' => [['at' => 'LOW', 'action' => 'move', 'to' => 'RHI']],
-            'done' => 'You won the Rhineland, but Britain took the Low Countries behind your back. You hoped for one more center and only swapped one for another. No promise binds anyone. Before you rely on one, ask what it costs you if it is broken.',
+            'done' => 'You won the Rhineland, but Britain took the Low Countries behind your back. You hoped for one more center and only swapped one for another. No promise binds anyone. Before you rely on one, ask what it costs you if it is broken. You also have two intercepts per game: each shows you one private message between other powers, and they are never told.',
             'hint' => 'Careful is good, and it would have kept your center. For this lesson, take the risk and move to the Rhineland.',
         ],
     ];

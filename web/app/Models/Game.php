@@ -11,12 +11,18 @@ class Game extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'sharers' => 'array'];
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'sharers' => 'array'];
 
     /** Whether players are still only their powers to each other. */
     public function hidesNames(): bool
     {
         return $this->anonymous && in_array($this->status, [GameStatus::Lobby, GameStatus::Active], true);
+    }
+
+    /** Whether every private message lies open: the host chose so, and the game is over (12.15). */
+    public function opensMessages(): bool
+    {
+        return $this->reveal && ! in_array($this->status, [GameStatus::Lobby, GameStatus::Active], true);
     }
 
     /** Once a game is over, everyone may talk. */
@@ -31,26 +37,31 @@ class Game extends Model
         return $this->is_public || session("invited.{$this->id}") || $this->seats()->where('user_id', $user->id)->exists();
     }
 
+    /** @return HasMany<Seat, $this> */
     public function seats(): HasMany
     {
         return $this->hasMany(Seat::class);
     }
 
+    /** @return HasMany<Conversation, $this> */
     public function conversations(): HasMany
     {
         return $this->hasMany(Conversation::class);
     }
 
+    /** @return HasMany<Phase, $this> */
     public function phases(): HasMany
     {
         return $this->hasMany(Phase::class);
     }
 
+    /** @return HasOne<Phase, $this> */
     public function openPhase(): HasOne
     {
         return $this->hasOne(Phase::class)->whereNull('resolved_at');
     }
 
+    /** @return HasOne<Phase, $this> */
     public function latestPhase(): HasOne
     {
         return $this->hasOne(Phase::class)->ofMany('number', 'max');

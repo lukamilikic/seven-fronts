@@ -1,0 +1,32 @@
+# The whole site in one image. compose.prod.yaml starts it once per process.
+FROM node:24-slim AS pages
+WORKDIR /srv
+COPY web/package.json web/package-lock.json web/
+RUN cd web && npm ci
+COPY data data
+COPY web web
+RUN cd web && npm run build
+
+FROM composer:2 AS libraries
+WORKDIR /srv/web
+COPY web/composer.json web/composer.lock ./
+# The extensions are in the last stage, where the code runs.
+RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist --ignore-platform-reqs
+COPY web ./
+RUN composer dump-autoload --no-dev --optimize --no-scripts --ignore-platform-reqs
+
+FROM dunglas/frankenphp:1-php8.4
+RUN install-php-extensions pdo_pgsql pcntl bcmath opcache \
+    && cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
+    && setcap CAP_NET_BIND_SERVICE=+eip /usr/local/bin/frankenphp
+WORKDIR /srv/web
+COPY docs/rules.md /srv/docs/rules.md
+COPY data /srv/data
+COPY resolver/build/resolver /srv/resolver/build/resolver
+COPY docker/Caddyfile /srv/docker/Caddyfile
+COPY --from=libraries /srv/web ./
+COPY --from=pages /srv/web/public/build public/build
+RUN mkdir -p storage/logs storage/framework/cache/data storage/framework/sessions storage/framework/views bootstrap/cache \
+    && php artisan package:discover \
+    && chown -R www-data:www-data storage bootstrap/cache /data/caddy /config/caddy
+USER www-data

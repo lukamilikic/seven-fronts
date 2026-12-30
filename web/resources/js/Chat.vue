@@ -5,20 +5,26 @@ const drafts: Record<string, string> = {};
 
 <script setup lang="ts">
 import { Link, router, useForm } from '@inertiajs/vue3';
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
-import { powers } from './board.ts';
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
+import { powers, type Order } from './board.ts';
 import Emblem from './Emblem.vue';
+import Plan from './Plan.vue';
 import { when } from './time.ts';
 
-export interface Chat { id: string; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
-export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number }[] }
-export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; at: string }[] }
-const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[] }>();
+export interface Sent { phase: number; orders: (Order & { power: string })[] }
+export interface Chat { id: string; opened: boolean; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
+export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number; plan: Sent | null; spies: string[] }[] }
+export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; plan: Sent | null; at: string }[] }
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[]; phase: number | null; status: string }>();
+const emit = defineEmits<{ plan: [orders: Order[]] }>();
+const turnOf = (plan: Sent) => props.history.find((h) => h.number === plan.phase)?.label.replace(', orders', '');
 
 const base = `/games/${props.gameId}/messages`;
 const names = new Intl.ListFormat('en-US');
 const list = (ids: string[]) => names.format(ids.map((p) => powers[p].name));
 const title = (c: Chat) => (c.isPublic ? 'Everyone' : list(c.powers));
+/** What the others wrote to each other, once the game is over and the host wanted it opened. */
+const between = computed(() => props.chats.filter((c) => c.opened));
 const open = computed(() => props.chats.find((c) => c.id === props.thread?.id));
 
 // ---- writing ----
@@ -72,7 +78,11 @@ const silence = computed(() => (props.press === 'none' ? 'This game is played wi
 
 // ---- intercepting ----
 const spy = useForm({ seat: null as number | null });
-const intercept = () => spy.post(`/games/${props.gameId}/intercepts`, { preserveScroll: true, preserveState: true, onSuccess: () => spy.reset() });
+const finds = useTemplateRef<HTMLElement[]>('finds');
+const intercept = () => spy.post(`/games/${props.gameId}/intercepts`, {
+    preserveScroll: true, preserveState: true,
+    onSuccess: async () => { spy.reset(); await nextTick(); const last = finds.value?.at(-1); last?.scrollIntoView({ block: 'center', behavior: 'smooth' }); last?.focus({ preventScroll: true }); },
+});
 
 // ---- reading ----
 const box = ref<HTMLElement>();
@@ -98,8 +108,9 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
     <div v-if="thread && open" class="thread">
         <header>
             <Link :href="base" preserve-state preserve-scroll>All messages</Link>
-            <button type="button" class="link" @click="mute(open)">{{ open.muted ? 'Unmute' : 'Mute' }}</button>
+            <button v-if="!open.opened" type="button" class="link" @click="mute(open)">{{ open.muted ? 'Unmute' : 'Mute' }}</button>
             <h2>{{ title(open) }}</h2>
+            <p v-if="status" class="note">{{ status }}</p>
             <p v-if="open.muted" class="note">Muted: new messages here do not alert you.</p>
         </header>
         <div ref="box" class="messages" tabindex="0" role="log" :aria-label="`Messages with ${title(open)}`">
@@ -108,18 +119,20 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <p v-if="m.phase !== thread.messages[i - 1]?.phase" class="turn"><Link :href="`/games/${gameId}/${m.phase}`" preserve-state preserve-scroll>{{ history.find((h) => h.number === m.phase)?.label }}</Link></p>
             <article :style="{ '--owner': `var(--${m.power})` }">
                 <h3><Emblem :power="m.power" />{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine || !m.player ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
-                <p>{{ m.body }}</p>
+                <p v-if="m.body">{{ m.body }}</p>
+                <Plan v-if="m.plan" :plan="m.plan" :turn="turnOf(m.plan)" :current="m.plan.phase === phase" @show="emit('plan', m.plan.orders)" />
+                <p v-if="m.spies.length" class="note">Intercepted by {{ list(m.spies) }}.</p>
             </article>
             </template>
             <p v-if="!thread.messages.length" class="note">Nothing has been said here yet.</p>
         </div>
-        <form v-if="canWrite && (press === 'all' || (press === 'public' && open.isPublic))" @submit.prevent="send">
+        <form v-if="!open.opened && canWrite && (press === 'all' || (press === 'public' && open.isPublic))" @submit.prevent="send">
             <p v-if="error" class="error" role="alert">{{ error }}</p>
-            <textarea v-model="form.body" rows="3" maxlength="2000" required :aria-label="`Message to ${title(open)}`" :placeholder="`Write to ${open.isPublic ? 'everyone' : title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
+            <textarea v-model="form.body" rows="1" maxlength="2000" required :aria-label="`Message to ${title(open)}`" :placeholder="`Write to ${open.isPublic ? 'everyone' : title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
-            <span class="note">Nobody can edit or delete a message.<template v-if="!open.isPublic"> Another power could intercept it.</template></span>
+            <span v-if="!thread.messages.some((m) => m.mine)" class="note">Nobody can edit or delete a message.<template v-if="!open.isPublic"> Another power could intercept it.</template></span>
         </form>
-        <p v-else class="note out">{{ canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
+        <p v-else class="note out">{{ open.opened ? 'You were not in this conversation. It was opened when the game ended.' : canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
     </div>
 
     <div v-else-if="starting && solo" class="thread">
@@ -130,15 +143,16 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
         <div class="messages"><p class="note">Nothing has been said here yet.</p></div>
         <form @submit.prevent="send">
             <p v-if="error" class="error" role="alert">{{ error }}</p>
-            <textarea ref="first" v-model="form.body" rows="3" maxlength="2000" required :aria-label="`Message to ${powers[solo].name}`" :placeholder="`Write to ${powers[solo].name}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
+            <textarea ref="first" v-model="form.body" rows="1" maxlength="2000" required :aria-label="`Message to ${powers[solo].name}`" :placeholder="`Write to ${powers[solo].name}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
             <span class="note">Nobody can edit or delete a message. Another power could intercept it.</span>
         </form>
     </div>
 
     <div v-else class="list">
+        <h1 class="hidden">Messages</h1>
         <ul>
-            <li v-for="c in chats" :key="c.id">
+            <li v-for="c in chats.filter((c) => !c.opened)" :key="c.id">
                 <Link :href="`${base}/${c.id}`" preserve-state preserve-scroll :class="{ unread: c.unread && !c.muted }">
                     <strong><Emblem v-for="p in c.isPublic ? [] : c.powers" :key="p" :power="p" />{{ title(c) }}</strong>
                     <b v-if="c.unread" class="count">{{ c.unread }}<span class="hidden"> unread</span></b>
@@ -166,6 +180,12 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
         </template>
         <p v-else class="note">{{ canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
 
+        <section v-if="between.length" class="intercepts">
+            <h2>Between the others</h2>
+            <p class="note">The host chose to open every private message at the end.</p>
+            <ul><li v-for="c in between" :key="c.id"><Link :href="`${base}/${c.id}`" preserve-state preserve-scroll><strong><Emblem v-for="p in c.powers" :key="p" :power="p" />{{ title(c) }}</strong><span class="note">{{ powers[c.last!.power].name }}: {{ c.last!.body }}</span></Link></li></ul>
+        </section>
+
         <section v-if="intercepts.left || intercepts.found.length" class="intercepts">
             <h2>Intercepts</h2>
             <form v-if="intercepts.left" @submit.prevent="intercept">
@@ -179,9 +199,10 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             </form>
             <p v-else-if="intercepts.left === 0" class="note">You have used all your intercepts.</p>
             <div aria-live="polite">
-                <article v-for="i in intercepts.found" :key="i.id" :style="{ '--owner': `var(--${i.from})` }">
+                <article v-for="i in intercepts.found" :key="i.id" ref="finds" tabindex="-1" :style="{ '--owner': `var(--${i.from})` }">
                     <h3><Emblem :power="i.from" />{{ powers[i.from].name }} to {{ list(i.to) }} <span class="note">{{ when(i.at) }}</span></h3>
-                    <p>{{ i.body }}</p>
+                    <p v-if="i.body">{{ i.body }}</p>
+                    <Plan v-if="i.plan" :plan="i.plan" :turn="turnOf(i.plan)" :current="i.plan.phase === phase" @show="emit('plan', i.plan.orders)" />
                 </article>
             </div>
         </section>
@@ -190,7 +211,8 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
 
 <style scoped>
 p { margin: 0; }
-.list, .thread > form, .out { padding: 1rem var(--gutter) 1.2rem; }
+.list { padding: 1rem var(--gutter) 1.2rem; }
+.thread > form, .out { padding: 0.8rem var(--gutter); }
 .list { display: grid; gap: 1.1rem; align-content: start; justify-items: start; overflow-y: auto; }
 .list ul, .list form { width: 100%; }
 .list li a, .list .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.75rem; margin: 0 calc(-1 * var(--gutter)); padding: 0.75rem var(--gutter); border-bottom: 1px solid var(--rule); text-decoration: none; }
@@ -210,6 +232,9 @@ legend { padding: 0 0 0.3rem; font: 600 1.15rem/1.2 var(--display); }
 fieldset label { padding: 0.4rem 0; font-weight: 500; }
 form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
 form fieldset, form .error, textarea { width: 100%; margin-top: 0; }
+/* One line that grows with the text, with the button beside it. */
+.thread textarea { flex: 1; width: auto; min-width: 0; field-sizing: content; min-height: 2.75rem; max-height: 9rem; resize: none; }
+.thread form .note { width: 100%; }
 .intercepts { display: grid; gap: 0.8rem; width: 100%; padding: 1.1rem 0 0; border-top: 1px solid var(--rule); }
 .intercepts form p { width: 100%; }
 .intercepts select { flex: 1 1 13rem; min-width: 0; margin: 0; }
@@ -228,4 +253,8 @@ form fieldset, form .error, textarea { width: 100%; margin-top: 0; }
 article { padding: 0.6rem var(--gutter) 0.7rem calc(var(--gutter) - 6px); border-left: 6px solid var(--owner); background: color-mix(in oklab, var(--owner) 14%, var(--paper)); }
 article + article { margin-top: 0.5rem; }
 article p { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+    .thread header { padding-block: 0.5rem 0.6rem; }
+    .thread header h2 { font-size: 1.2rem; }
+}
 </style>
