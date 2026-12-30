@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
-import { builds, isComplete, powers, type Order, type Report, type State } from '../board.ts';
+import { builds, isComplete, powers, the, type Order, type Report, type State } from '../board.ts';
 import Chat, { type Chat as ChatRow, type Intercepts, type Thread } from '../Chat.vue';
 import Dial from '../Dial.vue';
 import { useDrafting } from '../drafting.ts';
