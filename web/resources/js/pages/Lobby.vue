@@ -16,7 +16,7 @@ interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false, anonymous: false });
 const starting = ref(false);
 const first = useTemplateRef('first');
 async function start() {
@@ -37,6 +37,7 @@ const status = (g: Row) => {
     if (g.status === 'ended') return 'Ended without a winner';
     if (!g.mine) return 'A seat is open';
     if (g.mine.decides && !g.mine.sealed) return 'Your orders are not sealed';
+    if (!g.mine.waiting) return 'All orders are being opened now';
     return `${g.mine.decides ? 'Sealed' : 'Nothing to decide'}, waiting for ${others(g.mine.waiting)}`;
 };
 </script>
@@ -69,7 +70,8 @@ const status = (g: Row) => {
             <label>When a player disappears
                 <select v-model="form.computers"><option :value="false">Their units hold</option><option :value="true">The computer plays</option></select>
             </label>
-            <p v-if="form.last_year" class="note">About {{ Math.round((form.last_year - 1938) * (2 * (form.order_hours + form.adjust_hours) + form.adjust_hours) / 168) }} weeks if every deadline is used up. If nobody has won by then, whoever has the most centers does.</p>
+            <p v-if="form.last_year" class="note">About {{ Math.round((form.last_year - 1938) * (2 * (form.order_hours + form.adjust_hours) + form.adjust_hours) / 168) }} weeks if every deadline is used up. If nobody has won by then, whoever has the most centers comes first.</p>
+            <label class="tick"><input v-model="form.anonymous" type="checkbox" />Hide names until the game is over, so players know each other only by their powers</label>
             <fieldset>
                 <legend>Who can join</legend>
                 <label><input v-model="form.is_public" type="radio" :value="true" />Anyone</label>
@@ -160,9 +162,10 @@ li:hover h3 a { text-decoration: underline; }
 .time p { margin: 0; min-width: 9rem; }
 .time strong { display: block; font: 600 1.25rem/1.25 var(--display); }
 form { --focus: #1c6ea4; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem 1.4rem; margin-top: 1.2rem; padding: 1.7rem 1.6rem 1.5rem; color: var(--ink); }
-form > :is(h2, .name, p, fieldset, .buttons) { grid-column: 1 / -1; margin: 0; }
+form > :is(h2, .name, .tick, p, fieldset, .buttons) { grid-column: 1 / -1; margin: 0; }
 fieldset { border: 0; padding: 0; }
 legend { font-weight: 600; padding: 0; }
+.tick { font-weight: 400; }
 fieldset label { font-weight: 400; padding: 0.35rem 0; }
 .buttons { display: flex; gap: 0.6rem; }
 @media (max-width: 56rem) {

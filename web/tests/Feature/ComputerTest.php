@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Enums\GameStatus;
+use App\Jobs\SendAlert;
 use App\Models\Seat;
 use App\Models\User;
+use App\Services\ComputerPlayer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Page;
 use Tests\GameTestCase;
 
@@ -107,5 +110,49 @@ class ComputerTest extends GameTestCase
             $this->expire($game);
         }
         $this->assertSame(GameStatus::Ended, $game->refresh()->status);
+    }
+
+    public function test_a_public_game_filled_with_computers_does_not_run_on_without_people(): void
+    {
+        $game = $this->lobby(['is_public' => true, 'computers' => false]);
+        $host = User::find($game->host_id);
+        $this->games->fill($host, $game);
+        $this->games->resign($host, $game);
+        $this->assertSame([GameStatus::Ended, 1], [$game->refresh()->status, $game->phases()->count()]);
+    }
+
+    public function test_seats_of_computers_are_offered_in_the_lobby(): void
+    {
+        $game = $this->lobby(['is_public' => true]);
+        $this->games->fill(User::find($game->host_id), $game);
+        $listed = fn () => $this->actingAs(User::factory()->create())->get('/')->inertiaProps('vacant.rows');
+        $this->assertSame([$game->id], array_column($listed(), 'id'));
+        $phase = $this->phase($game);
+        $human = $game->seats()->whereNotNull('user_id')->value('power');
+        $phase->update(['state' => ['units' => array_values(array_filter($phase->state['units'], fn ($u) => $u['power'] === $human))] + $phase->state]);
+        $this->assertSame([], $listed()); // every computer is off the board
+    }
+
+    public function test_nobody_is_alerted_to_turns_they_made_open_themselves(): void
+    {
+        Queue::fake([SendAlert::class]);
+        $this->games->practice(User::factory()->create());
+        Queue::assertNothingPushed();
+    }
+
+    public function test_computers_never_send_two_units_to_one_place_and_do_use_convoys(): void
+    {
+        $bot = app(ComputerPlayer::class);
+        $state = $this->games->opening();
+        for ($i = 0; $i < 60; $i++) {
+            foreach (['IT', 'DE', 'FR'] as $power) {
+                $goals = array_column(array_filter($bot->orders($state, $power), fn (array $o) => $o['action'] === 'move'), 'to');
+                $this->assertSame($goals, array_unique($goals));
+            }
+        }
+        // An army with nothing to win at home, a fleet beside it, and empty centers across the water.
+        $state = ['units' => [['power' => 'GB', 'type' => 'army', 'at' => 'SCO'], ['power' => 'GB', 'type' => 'fleet', 'at' => 'NTH']], 'centers' => ['LON' => 'GB', 'SCO' => 'GB']] + $state;
+        $seen = collect(range(1, 40))->map(fn () => array_column($bot->orders($state, 'GB'), 'action', 'at'));
+        $this->assertTrue($seen->contains(['SCO' => 'move', 'NTH' => 'convoy']));
     }
 }

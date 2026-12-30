@@ -11,9 +11,9 @@ import Emblem from './Emblem.vue';
 import { when } from './time.ts';
 
 export interface Chat { id: string; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
-export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string; mine: boolean; body: string; at: string; phase: number }[] }
+export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number }[] }
 export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; at: string }[] }
-const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; intercepts: Intercepts; seats: { id: number; power: string | null; player: string; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[] }>();
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[] }>();
 
 const base = `/games/${props.gameId}/messages`;
 const names = new Intl.ListFormat('en-US');
@@ -26,6 +26,15 @@ const starting = ref(false);
 const draftKey = () => `${props.gameId}-${props.thread?.id ?? 'new'}`;
 const form = useForm({ body: '', seats: [] as number[] });
 form.body = drafts[draftKey()] ?? '';
+/** Powers that have no private conversation with this player yet. They are listed all the same. */
+const quiet = computed(() => others.value.filter((s) => !props.chats.some((c) => !c.isPublic && c.powers.length === 1 && c.powers[0] === s.power)));
+const first = ref<HTMLTextAreaElement>();
+async function begin(seats: number[]) {
+    form.seats = seats;
+    starting.value = true;
+    await nextTick();
+    first.value?.focus();
+}
 const others = computed(() => props.seats.filter((s) => !s.mine && s.alive && !s.computer));
 const error = computed(() => Object.values(form.errors)[0]);
 function send() {
@@ -42,6 +51,14 @@ watch(draftKey, (now, before) => {
     form.clearErrors();
 });
 onUnmounted(() => { drafts[draftKey()] = form.body; });
+onMounted(() => {
+    // Sent here from the list of powers.
+    const to = others.value.find((s) => s.id === Number(new URLSearchParams(location.search).get('to')));
+    if (!to || props.thread) return;
+    const chat = props.chats.find((c) => !c.isPublic && c.powers.length === 1 && c.powers[0] === to.power);
+    if (chat) router.visit(`${base}/${chat.id}`, { replace: true, preserveState: true, preserveScroll: true });
+    else void begin([to.id]);
+});
 
 // ---- intercepting ----
 const spy = useForm({ seat: null as number | null });
@@ -80,7 +97,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <template v-for="(m, i) in thread.messages" :key="m.id">
             <p v-if="m.phase !== thread.messages[i - 1]?.phase" class="turn"><Link :href="`/games/${gameId}/${m.phase}`" preserve-state preserve-scroll>{{ history.find((h) => h.number === m.phase)?.label }}</Link></p>
             <article :style="{ '--owner': `var(--${m.power})` }">
-                <h3><Emblem :power="m.power" />{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
+                <h3><Emblem :power="m.power" />{{ m.mine ? 'You' : powers[m.power].name }} <span class="note">{{ m.mine || !m.player ? '' : `${m.player}, ` }}{{ when(m.at) }}</span></h3>
                 <p>{{ m.body }}</p>
             </article>
             </template>
@@ -105,16 +122,19 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
                     <span v-if="c.muted" class="note">Muted</span>
                 </Link>
             </li>
+            <template v-if="canWrite">
+                <li v-for="s in quiet" :key="s.id"><button type="button" class="row" @click="begin([s.id])"><strong><Emblem :power="s.power!" />{{ powers[s.power!].name }}</strong><span class="note">Nothing has been said here yet.</span></button></li>
+            </template>
         </ul>
         <template v-if="canWrite">
-            <button v-if="!starting" type="button" @click="starting = true">Write to other powers</button>
+            <button v-if="!starting" type="button" @click="begin([])">Write to several powers</button>
             <form v-else @submit.prevent="send">
                 <fieldset>
                     <legend>Who should read this?</legend>
                     <label v-for="s in others" :key="s.id"><input v-model="form.seats" type="checkbox" :value="s.id" /> <Emblem :power="s.power!" />{{ powers[s.power!].name }} <span class="note">{{ s.player }}</span></label>
                 </fieldset>
                 <p v-if="error" class="error" role="alert">{{ error }}</p>
-                <textarea v-model="form.body" rows="3" maxlength="2000" required aria-label="Message" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
+                <textarea ref="first" v-model="form.body" rows="3" maxlength="2000" required aria-label="Message" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
                 <button class="main" :disabled="form.processing || !form.seats.length || !form.body.trim()">Send</button>
                 <button type="button" @click="starting = false">Cancel</button>
                 <span v-if="intercepts.left !== null && form.seats.length < seats.length - 1" class="note">Another power could intercept this message.</span>
@@ -149,8 +169,9 @@ p { margin: 0; }
 .list, .thread > form, .out { padding: 1rem var(--gutter) 1.2rem; }
 .list { display: grid; gap: 1.1rem; align-content: start; justify-items: start; overflow-y: auto; }
 .list ul, .list form { width: 100%; }
-.list li a { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.75rem; margin: 0 calc(-1 * var(--gutter)); padding: 0.75rem var(--gutter); border-bottom: 1px solid var(--rule); text-decoration: none; }
-.list li a:hover { background: #e9eee9; }
+.list li a, .list .row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.1rem 0.75rem; margin: 0 calc(-1 * var(--gutter)); padding: 0.75rem var(--gutter); border-bottom: 1px solid var(--rule); text-decoration: none; }
+.list .row { width: calc(100% + 2 * var(--gutter)); font-weight: 400; text-align: left; border-width: 0 0 1px; border-radius: 0; }
+.list li a:hover, .list .row:hover { background: #e9eee9; }
 .list li strong { font-weight: 500; }
 .list li .unread strong { font-weight: 700; }
 .list li .note { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

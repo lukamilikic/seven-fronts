@@ -6,6 +6,8 @@ import { summary, type After } from './explain.ts';
 const props = defineProps<{ power: string; before: State; results: Report[]; after: After | null }>();
 const pointed = defineModel<string | null>('pointed');
 const lines = computed(() => summary(props.power, props.before, props.results, props.after));
+/** A power without orders in this phase had no say in how it went. */
+const idle = computed(() => !props.results.some((r) => r.order.power === props.power));
 const count = (centers: Record<string, string>) => Object.values(centers).filter((p) => p === props.power).length;
 const [was, is] = [computed(() => count(props.before.centers)), computed(() => count(props.after?.centers ?? props.before.centers))];
 </script>
@@ -14,9 +16,9 @@ const [was, is] = [computed(() => count(props.before.centers)), computed(() => c
     <div class="story" role="status">
         <p v-if="was !== is" class="count" :class="is > was ? 'good' : 'bad'">Your centers: {{ was }} <span aria-label="to">→</span> <b>{{ is }}</b></p>
         <ul v-if="lines.length">
-            <li v-for="(l, i) in lines" :key="i" :class="l.tone" @mouseenter="pointed = l.at" @mouseleave="pointed = null">{{ l.text }}</li>
+            <li v-for="(l, i) in lines" :key="i" :class="l.tone" @pointermove="$event.pointerType === 'mouse' && (pointed = l.at)" @pointerleave="pointed = null">{{ l.text }}</li>
         </ul>
-        <p v-else>Everything went as you ordered, and nobody touched you.</p>
+        <p v-else>{{ idle ? 'You had nothing to decide, and nobody touched you.' : 'Everything went as you ordered, and nobody touched you.' }}</p>
     </div>
 </template>
 

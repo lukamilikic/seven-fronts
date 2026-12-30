@@ -1,5 +1,5 @@
 // Why an order came to what it came to, and what a turn meant for one power.
-import { failed, the, The, type Order, type Report, type State, type Unit } from './board.ts';
+import { failed, startingCenters, the, The, type Order, type Report, type State, type Unit } from './board.ts';
 
 export type After = Pick<State, 'units' | 'dislodged' | 'centers'>;
 const who = (r: Report) => the(r.order.power);
@@ -50,7 +50,7 @@ function blocked(r: Report, results: Report[], units: Unit[]): string {
 export interface Line { text: string; tone: 'good' | 'bad' | 'plain'; at: string }
 
 /** What happened to this power, the most important first. */
-export function summary(power: string, before: Pick<State, 'units' | 'dislodged' | 'centers' | 'phase'>, results: Report[], after: After | null): Line[] {
+export function summary(power: string, before: Pick<State, 'units' | 'dislodged' | 'centers' | 'phase'> & Partial<Pick<State, 'season'>>, results: Report[], after: After | null): Line[] {
     const lines: Line[] = [];
     const add = (tone: Line['tone'], at: string, text: string) => lines.push({ tone, at, text });
     const unit = (at: string) => ([...(before.dislodged ?? []), ...before.units].find((u) => u.at === at && u.power === power)?.type ?? 'unit');
@@ -61,6 +61,13 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
         if (owner === was) continue;
         if (owner === power) add('good', id, `You took ${the(id)}${was ? ` from ${the(was)}` : ''}.`);
         else if (was === power) add('bad', id, `${The(owner)} took ${the(id)} from you.`);
+    }
+    // The one loss that can still be stopped.
+    for (const guest of after?.units ?? []) {
+        if (guest.power === power || after!.centers[guest.at] !== power) continue;
+        const stayed = before.units.some((u) => u.at === guest.at && u.power === guest.power);
+        const what = `${The(guest.power)} ${stayed ? 'is still in' : 'moved into'} ${the(guest.at)}`;
+        add('bad', guest.at, before.season === 'autumn' ? `${what}, and takes it once the retreats are done.` : `${what}. You lose it if they are still there after the autumn turn.`);
     }
     for (const r of mine) {
         const { at, action, to } = r.order as Order;
@@ -106,3 +113,7 @@ export function sights(power: string, before: Pick<State, 'units' | 'centers'> &
     const near = new Set([...own, ...Object.entries(before.centers).filter(([, p]) => p === power).map(([id]) => id)]);
     return [...near, ...results.filter((r) => r.order.power === power || near.has(r.order.to ?? '')).flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
 }
+
+/** Where this power stands: its units, and the centers it started with and still owns. */
+export const standing = (power: string | null | undefined, { units, dislodged, centers }: Pick<State, 'units' | 'dislodged' | 'centers'>) =>
+    [...new Set([...[...units, ...(dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at), ...Object.keys(startingCenters).filter((id) => startingCenters[id] === power && centers[id] === power)])];

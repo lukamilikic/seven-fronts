@@ -1,6 +1,6 @@
 // Writing orders on the map: used by the game, the demo and the tutorial.
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
-import { builds, choose, isComplete, optionsFor, plays, provinces, targets, the, The, type Order, type State } from './board.ts';
+import { actionsFor, builds, choose, isComplete, optionsFor, plays, provinces, targets, the, The, type Order, type State } from './board.ts';
 
 export interface Turn { state: State; power: string; saved: Order[] | null; open: boolean }
 
@@ -35,6 +35,10 @@ export function useDrafting(turn: () => Turn | null) {
         const unit = units.find((u) => u.at === selected.value);
         return unit ? optionsFor(unit, units) : null;
     });
+    const actions = computed(() => {
+        const unit = turn()?.state.units.find((u) => u.at === selected.value);
+        return unit && options.value && draft.value ? actionsFor(unit, options.value).map((a) => ({ ...a, on: draft.value!.action === a.id })) : [];
+    });
     const highlighted = computed(() => {
         if (plan.value) return plan.value.owed > 0 ? plan.value.sites : turn()!.state.units.filter((u) => u.power === turn()!.power).map((u) => u.at);
         if (phase.value === 'retreats') return leaving().find((u) => u.at === selected.value)?.options ?? [];
@@ -42,6 +46,12 @@ export function useDrafting(turn: () => Turn | null) {
     });
 
     const replace = (next: Order) => { orders.value = orders.value.map((o) => (o.at === next.at ? next : o)); };
+    function act(action: string) {
+        if (!draft.value) return;
+        notice.value = '';
+        replace({ at: draft.value.at, action: action as Order['action'] });
+        if (action === 'hold') selected.value = null;
+    }
     function pick(id: string) {
         if (!phase.value) return;
         notice.value = '';
@@ -76,12 +86,12 @@ export function useDrafting(turn: () => Turn | null) {
 
     const hint = computed(() => {
         if (!phase.value) return '';
-        if (plan.value) return plan.value.owed > 0 ? 'Pick a lit province to build there. Pick it again to change the unit.' : 'Pick the units to disband, on the map or in the list.';
+        if (plan.value) return plan.value.owed > 0 ? 'Pick a lit province to build there. Pick it again to change the unit.' : 'Pick the units to disband.';
         if (phase.value === 'retreats') return draft.value ? `Pick where the unit from ${the(draft.value.at)} goes.` : 'Pick a unit that was driven out.';
-        if (!draft.value) return turn()!.power === '*' ? 'Pick any unit on the map, yours or not, and give it an order.' : 'Pick one of your units on the map or in the list.';
+        if (!draft.value) return turn()!.power === '*' ? 'Pick any unit on the map, yours or not, and give it an order.' : 'Pick one of your units.';
         if (draft.value.action === 'support') return draft.value.from && !isComplete(draft.value) ? `Where is the unit in ${the(draft.value.from)} going? Pick it again if it stays put.` : 'Pick the unit to help. Your support adds 1 to its strength, and this unit stays where it is.';
         if (draft.value.action === 'convoy') return draft.value.from && !isComplete(draft.value) ? 'Now pick where the army lands.' : 'Pick the army to carry.';
-        return `${The(draft.value.at)}: pick where to move, or change the order in the list.`;
+        return `${The(draft.value.at)}: pick where to move, or choose another order.`;
     });
     watch(selected, () => { notice.value = ''; });
 
@@ -89,5 +99,5 @@ export function useDrafting(turn: () => Turn | null) {
     onMounted(() => document.addEventListener('keydown', escape));
     onUnmounted(() => document.removeEventListener('keydown', escape));
 
-    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, reset };
+    return { orders, selected, highlighted, hint: computed(() => notice.value || hint.value), warned: computed(() => !!notice.value), pick, actions, act, reset };
 }

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Jobs\SendAlert;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -36,9 +37,10 @@ class SettingsController extends Controller
             'email_alerts' => ['required', 'boolean'],
             'quiet_from' => ['nullable', 'required_with:quiet_to', 'date_format:H:i'],
             'quiet_to' => ['nullable', 'required_with:quiet_from', 'date_format:H:i', 'different:quiet_from'],
-            'timezone' => ['required', 'timezone:all_with_bc'],
+            'timezone' => ['required', 'string'], // sent by the browser, not chosen
         ], ['quiet_to.different' => 'Quiet hours need to end at a different time than they start.']);
         $data['muted_alerts'] = array_values(array_diff(SendAlert::CHOICES, $data['alerts']));
+        $data['timezone'] = User::zone($data['timezone']);
         unset($data['alerts']);
         $request->user()->update($data);
 

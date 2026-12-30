@@ -53,13 +53,14 @@ The resolver is written in Blood, a language that is still very young, so you wi
 ```sh
 docker compose run --rm cli php artisan test
 cd web && npm test && npm run build
-node tools/check-map.mjs
+npx playwright install chromium && npm run test:browser   # needs the site running and the seeded players
+node ../tools/check-map.mjs
 ```
 
 GitHub runs these on every push. It also gives the resolver 5,000 random positions and compares each answer with a second, slower reading of the rules in `tools/fuzz-resolver.mjs`.
 
 - After changing `data/map.json`, run `node tools/draw-map.mjs`. It redraws the map and lists every place where the drawing and the rules disagree.
-- After changing a `.blood` file, run `resolver/build.sh` and commit the new program with its checksum.
+- After changing a `.blood` file, run `resolver/build.sh` and commit the new program with its checksum. Without the compiler, open an issue or send the `.blood` change alone: the maintainer builds it. The PHP tests and the fuzz test then show whether it does what you meant.
 
 ## Put it on a server
 

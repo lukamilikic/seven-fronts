@@ -51,6 +51,52 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # The site as people use it, with its queue and its socket server.
+  browser:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: game
+          POSTGRES_PASSWORD: local-only
+          POSTGRES_DB: game
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U game" --health-interval 2s --health-retries 30
+    defaults:
+      run:
+        working-directory: web
+    env:
+      DB_HOST: 127.0.0.1
+      REVERB_HOST: 127.0.0.1
+      PHP_CLI_SERVER_WORKERS: 4
+    steps:
+      - uses: actions/checkout@v5
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: pdo_pgsql, pcntl, bcmath
+          coverage: none
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: cp .env.example .env && php artisan key:generate && php artisan webpush:vapid && php artisan migrate --seed --force
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Play
+        run: |
+          php artisan serve --port=8000 --no-reload > storage/logs/serve.log 2>&1 &
+          php artisan reverb:start > storage/logs/reverb.log 2>&1 &
+          php artisan queue:work --queue=default,alerts --tries=1 > storage/logs/queue.log 2>&1 &
+          curl --retry 20 --retry-connrefused --retry-delay 1 -sf -o /dev/null http://localhost:8000/login
+          npm run test:browser
+      - if: failure()
+        run: tail -n 60 storage/logs/*.log
+
   # The committed resolver has to be the one its checksum names, and has to agree with a second reading of the rules.
   rules:
     runs-on: ubuntu-latest

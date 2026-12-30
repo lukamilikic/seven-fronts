@@ -148,7 +148,7 @@
 
 11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Every player with a vote sees that a draw is proposed, but not by whom or how many agree. Open seats (12.5) and computer players (12.7) have no vote.
 
-11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. If nobody has won after its autumn ownership update, the power with the most centers wins. If two or more are tied for the most, they share a draw.
+11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. If nobody has won after its autumn ownership update, the power with the most centers comes first, which is recorded as a lead and not as a win. If two or more are tied for the most, only they share a draw.
 
 11.4 **Stalemate.** If no center changes hands for 3 years in a row, the game ends in a draw between all surviving powers.
 
@@ -168,9 +168,11 @@
 
 12.6 The first volunteer to take an open seat gets it. In a private game, a volunteer needs the invite link. The new player takes over the position as it stands and does not see the previous player's private messages or intercepted ones. Only the intercepts that are left (1.3) can still be used.
 
-12.7 **Computer players.** The host can start a game before seven people have joined, and the computer plays the empty seats. The host can also choose that the computer plays open seats until someone takes them. Computer players follow the same rules, see only what a player in their seat would see, and never convoy, write or answer messages. Anyone who is not in the game can take over from one, as in 12.6.
+12.7 **Computer players.** The host can start a game before seven people have joined, and the computer plays the empty seats. The host can also choose that the computer plays open seats until someone takes them. Computer players follow the same rules, see only what a player in their seat would see, and never write or answer messages. Anyone who is not in the game can take over from one, as in 12.6.
 
 12.8 A player can give up their seat at any time. It is then open at once.
+
+12.9 **Hidden names.** The host can choose that players see only each other's powers until the game is over.
 
 ## 13. Examples
 

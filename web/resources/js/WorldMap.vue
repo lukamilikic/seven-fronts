@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { failed, powers, provinces, startingCenters, type Order, type Report, type Unit } from './board.ts';
+import { emblems } from './emblems.ts';
 import type { After } from './explain.ts';
 import shapes from './map-shapes.json';
 import Piece from './Piece.vue';
@@ -19,17 +20,19 @@ const props = defineProps<{
     pointed?: string | null;
     /** What to do next. Shown on the map where the order pad is hidden or far away. */
     hint?: string;
-    /** Where to open the map: a province, or 'world'. */
-    focus?: string;
+    /** Where to open the map: these provinces, or the whole world. */
+    focus?: string[] | 'world';
+    /** What the selected unit can do instead. Shown where the order pad is hidden. */
+    actions?: { id: string; text: string; on: boolean; off?: boolean }[];
     /** Provinces to bring into view when a turn plays. */
     frame?: string[];
     still?: boolean;
     /** For a small scene: only these provinces are named, and nothing else is written on the map. */
     labels?: string[];
 }>();
-const emit = defineEmits<{ pick: [province: string]; settled: [] }>();
+const emit = defineEmits<{ pick: [province: string]; act: [action: string]; settled: [] }>();
 
-interface Shape { path: string; spot: number[]; name: number[]; rest: number[]; lines: string[]; center?: number[] }
+interface Shape { path: string; spot: number[]; name: number[]; rest: number[]; lines: string[]; center?: number[]; leader?: number[] }
 const table = shapes.provinces as unknown as Record<string, Shape>;
 const areas = Object.entries(table).map(([id, shape]) => ({ id, ...shape, type: provinces[id].type, isCenter: !!provinces[id].center }));
 const [seas, lands] = [areas.filter((a) => a.type === 'sea'), areas.filter((a) => a.type !== 'sea')];
@@ -49,6 +52,7 @@ function play() {
     stop();
     if (!props.results || !props.after || props.still) return;
     // Behind another tab nobody would see it, so it waits.
+    keyOpen.value = false;
     if (document.visibilityState !== 'visible') { stage.value = 0; document.addEventListener('visibilitychange', play, { once: true }); return; }
     if (props.frame?.length) void show(props.frame, false);
     if (calm) { stage.value = 1; timers = [window.setTimeout(finish, 1600)]; return; }
@@ -56,11 +60,12 @@ function play() {
     const open = 350 + Math.min(1100, props.results.length * 45);
     timers = [window.setTimeout(() => { stage.value = 1; }, 60), window.setTimeout(() => { stage.value = 2; }, open + 350), window.setTimeout(finish, open + 1250)];
 }
-watch(() => props.results, () => {
+// A live update brings the same turn again as a new object, and that is no reason to play it again.
+watch(() => props.results && JSON.stringify([props.units, props.results]), () => {
     if (props.after) { play(); return; }
     stop();
     stage.value = 3;
-    if (framed) { framed = false; void look(ideal(), props.focus ? spot(props.focus) : [620, 340]); } // back to writing orders
+    if (framed) { framed = false; void overview(); } // back to writing orders
 });
 onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
 defineExpose({ play, finish });
@@ -70,7 +75,7 @@ const owners = computed(() => (told.value && stage.value === 3 ? props.after!.ce
 interface Shown { key: string; power: string; type: Unit['type']; where: number[]; out?: boolean; gone?: boolean; fresh?: boolean; ghost?: boolean; push?: string }
 /** Every piece keeps its key for as long as the turn plays, so the browser slides it from one place to the next. */
 const pieces = computed<Shown[]>(() => {
-    const beside = (id: string) => [spot(id)[0] + 14, spot(id)[1] + 14];
+    const beside = (id: string) => [spot(id)[0] + 25, spot(id)[1] - 13];
     const list: Shown[] = [
         ...props.units.map((u) => ({ key: u.at, power: u.power, type: u.type, where: spot(u.at) })),
         ...(props.dislodged ?? []).map((u) => ({ key: `out ${u.at}`, power: u.power, type: u.type, where: beside(u.at), out: true })),
@@ -99,10 +104,14 @@ const pieces = computed<Shown[]>(() => {
     return list.filter((p) => !(p.gone && stage.value === 3 && props.results!.some((r) => r.outcome === 'disbanded')));
 });
 /** Where a unit stands, the name makes room for it. */
-const occupied = computed(() => new Set((told.value && stage.value > 1 ? props.after!.units : props.units).map((u) => u.at)));
+const holders = computed<Record<string, string>>(() => Object.fromEntries((told.value && stage.value > 1 ? props.after!.units : props.units).map((u) => [u.at, u.power])));
+const occupied = computed(() => new Set(Object.keys(holders.value)));
 
 // ---- what the player is told about a province ----
 const info = ref('');
+let fading = 0;
+/** After a tap it goes away by itself. A mouse takes it along. */
+const mention = (id: string) => { tell(id); clearTimeout(fading); fading = window.setTimeout(() => { info.value = ''; }, 3000); };
 const tell = (id: string) => {
     const p = provinces[id];
     const owner = owners.value[id];
@@ -157,7 +166,9 @@ const keyOpen = ref(false);
 const width = ref(1000);
 const scale = computed(() => (width.value * zoom.value) / shapes.width);
 const furthest = computed(() => (6 * shapes.width) / width.value);
-const limit = (z: number) => Math.max(1, Math.min(furthest.value, z));
+/** Zoomed out all the way, the whole world stands beside the order pad and not behind it. */
+const closest = ref(1);
+const limit = (z: number) => Math.max(closest.value, Math.min(furthest.value, z));
 /** The part of the box that the order pad does not cover. */
 const visible = (el: HTMLElement) => el.clientWidth - parseFloat(getComputedStyle(el, '::after').width || '0');
 /** A map lower than its box is centered, so it starts some way down. */
@@ -170,32 +181,37 @@ async function zoomAt(to: number, x: number, y: number) {
     await nextTick();
     el.scrollTo(mx * scale.value - x, my * scale.value + rise() - y);
 }
-/** Where names are readable: about 1.8 pixels per map unit. A small scene fills a wide screen better from closer by. */
-const ideal = () => ((props.labels && width.value > 800 ? 2.6 : 1.8) * shapes.width) / width.value;
 async function look(to: number, [x, y]: number[], smooth = false) {
     const el = box.value!;
     zoom.value = limit(to);
     await nextTick();
-    el.scrollTo({ left: x * scale.value - visible(el) / 2, top: y * scale.value - el.clientHeight / 2, behavior: smooth && !calm ? 'smooth' : 'auto' });
+    el.scrollTo({ left: x * scale.value - visible(el) / 2, top: y * scale.value + rise() - (el.clientHeight - (props.labels ? 0 : 56)) / 2, behavior: smooth && !calm ? 'smooth' : 'auto' });
 }
 const step = (by: number) => { const el = box.value!; void zoomAt(zoom.value * by, visible(el) / 2, el.clientHeight / 2); };
 let framed = false;
+/** The view to write orders from. */
+async function overview() {
+    if (props.focus === 'world') { await look(0, [800, 400]); return; }
+    if (!props.focus?.length) { await look((1.8 * shapes.width) / width.value, [620, 340]); return; }
+    await show(props.focus, false, 1.8);
+    framed = false;
+}
 /** Brings these provinces into view: only by moving the map, or by changing the zoom as well. */
-async function show(ids: string[], keepZoom = true) {
+async function show(ids: string[], keepZoom = true, nearest = props.labels ? 2.8 : 2.2) {
     const el = box.value;
     let spots = ids.filter((id) => table[id]).map(spot);
     if (!el || !spots.length) return;
     if (!keepZoom) {
         // A power on both sides of the world: closer to where most of it happens beats everything at once and tiny.
-        const [w, h] = [visible(el) / 1.05 - 90, el.clientHeight / 1.05 - 90];
+        const [w, h] = [visible(el) / 0.95 - 90, el.clientHeight / 0.95 - 90];
         const windows = spots.map(([x, y]) => spots.filter((s) => s[0] >= x && s[0] <= x + w && Math.abs(s[1] - y) <= h / 2));
         spots = windows.reduce((a, b) => (b.length > a.length ? b : a));
         framed = true;
     }
     const [xs, ys] = [spots.map((s) => s[0]), spots.map((s) => s[1])];
-    const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + 75];
+    const [left, right, top, bottom] = [Math.min(...xs) - 45, Math.max(...xs) + 45, Math.min(...ys) - 45, Math.max(...ys) + (props.labels ? 45 : 75)];
     const middle = [(left + right) / 2, (top + bottom) / 2];
-    if (!keepZoom) { await look((Math.min(visible(el) / (right - left), el.clientHeight / (bottom - top), 2.2) * shapes.width) / width.value, middle); return; }
+    if (!keepZoom) { await look((Math.min(visible(el) / (right - left), el.clientHeight / (bottom - top), nearest) * shapes.width) / width.value, middle); return; }
     const inView = left * scale.value >= el.scrollLeft && right * scale.value <= el.scrollLeft + visible(el) && top * scale.value >= el.scrollTop && bottom * scale.value <= el.scrollTop + el.clientHeight;
     if (inView) return;
     const fits = (right - left) * scale.value <= visible(el) && (bottom - top) * scale.value <= el.clientHeight;
@@ -209,28 +225,36 @@ watch(() => props.selected, async (id) => {
     await nextTick();
     if (id && !here) void show([id, ...(props.targets ?? [])]);
 });
-watch(() => props.pointed, (id) => { if (id) void show([id]); });
+watch(() => props.pointed, (id) => { if (id && !playing.value) void show([id]); });
 
 let sizes: ResizeObserver;
 onMounted(() => {
     if (props.still) return;
     const el = box.value!;
-    width.value = el.clientWidth;
-    sizes = new ResizeObserver(() => { width.value = el.clientWidth; });
+    const measure = () => {
+        width.value = el.clientWidth;
+        const outMost = zoom.value === closest.value;
+        closest.value = visible(el) / el.clientWidth;
+        if (outMost || zoom.value < closest.value) zoom.value = closest.value;
+    };
+    measure();
+    sizes = new ResizeObserver(measure);
     sizes.observe(el);
-    if (props.focus === 'world') void look(1, [800, 400]);
-    else void look(ideal(), props.focus ? spot(props.focus) : [620, 340]);
+    if (props.labels) void show(props.labels, false);
+    else void overview();
     el.addEventListener('wheel', wheel, { passive: false });
     el.addEventListener('touchmove', pinch, { passive: false });
     if (props.after) play();
 });
-onUnmounted(() => sizes?.disconnect());
+onUnmounted(() => { sizes?.disconnect(); clearTimeout(fading); });
 
 const inBox = (x: number, y: number) => { const r = box.value!.getBoundingClientRect(); return [x - r.left, y - r.top] as const; };
 const wheel = (e: WheelEvent) => {
-    if (!e.ctrlKey && !e.metaKey) return; // a plain wheel scrolls the map
+    const close = e.ctrlKey || e.metaKey; // which is also how a trackpad reports a pinch
+    if (!close && (props.labels || Math.abs(e.deltaX) > Math.abs(e.deltaY))) return;
     e.preventDefault();
-    void zoomAt(zoom.value * Math.exp(-e.deltaY * 0.006), ...inBox(e.clientX, e.clientY));
+    const turn = Math.max(-100, Math.min(100, e.deltaY * (e.deltaMode ? 33 : 1)));
+    void zoomAt(zoom.value * Math.exp(-turn * (close ? 0.006 : 0.0019)), ...inBox(e.clientX, e.clientY));
 };
 let spread = 0;
 const pinch = (e: TouchEvent) => {
@@ -241,10 +265,16 @@ const pinch = (e: TouchEvent) => {
     if (spread) void zoomAt((zoom.value * now) / spread, ...inBox((a.clientX + b.clientX) / 2, (a.clientY + b.clientY) / 2));
     spread = now;
 };
+function toggle() {
+    big.value = !big.value;
+    if (!big.value) keyOpen.value = false;
+}
 const keys = (e: KeyboardEvent) => {
     const by = { '+': 1.35, '=': 1.35, '-': 1 / 1.35 }[e.key];
     if (by && !e.ctrlKey && !e.metaKey) { e.preventDefault(); step(by); }
-    if (e.key === 'Escape' && big.value) big.value = false;
+    if (e.key !== 'Escape') return;
+    if (keyOpen.value) keyOpen.value = false;
+    else if (big.value && !props.selected) toggle();
 };
 /** Dragging with a mouse moves the map. Touch already scrolls it. */
 let grip: { x: number; y: number; left: number; top: number; moved: boolean } | null = null;
@@ -257,7 +287,7 @@ const drag = (e: PointerEvent) => {
 };
 const click = (id: string) => {
     if (grip?.moved) return;
-    tell(id);
+    mention(id);
     if (playing.value) { finish(); return; }
     fromMap = true;
     emit('pick', id);
@@ -267,9 +297,9 @@ const click = (id: string) => {
 
 <template>
     <div class="map" :class="{ still, big, playing }" @keydown="keys">
-        <div ref="box" class="scroll" :tabindex="still ? undefined : 0" @pointerdown="grab" @pointermove="drag">
+        <div ref="box" class="scroll" :tabindex="still ? undefined : 0" :role="still ? undefined : 'group'" :aria-label="still ? undefined : 'Map. Arrow keys move it, plus and minus zoom.'" @pointerdown="grab" @pointermove="drag">
             <svg :viewBox="`0 0 ${shapes.width} ${shapes.height}`" preserveAspectRatio="xMidYMid slice" :style="still ? undefined : { width: `${zoom * 100}%` }" role="img" :aria-label="still || labels ? 'Map of the game' : 'Map of the world. Every order can also be given in the orders panel.'"
-                @dblclick="still || zoomAt(zoom * 1.7, ...inBox($event.clientX, $event.clientY))">
+                @mouseleave="info = ''" @dblclick="still || zoomAt(zoom * 1.7, ...inBox($event.clientX, $event.clientY))">
                 <defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" class="wild" /><path d="M0 0V7" class="stripe" /></pattern></defs>
                 <path
                     v-for="a in seas" :key="a.id" :d="a.path" fill-rule="evenodd" :class="['area sea', { target: targets?.includes(a.id) }]" @click="click(a.id)" @mouseenter="tell(a.id)"
@@ -286,19 +316,22 @@ const click = (id: string) => {
                     <template v-for="id in [...(targets ?? []), ...(selected ? [selected] : [])]" :key="id">
                         <path :d="table[id].path" class="ring under" /><path :d="table[id].path" :class="['ring', { chosen: id === selected }]" />
                     </template>
-                    <g v-for="(l, i) in lines" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
+                    <g v-if="!still && !labels && scale > 0.55">
+                        <g v-for="a in lands.filter((x) => x.isCenter)" :key="a.id" :class="['tag', { held: owners[a.id] }]" :transform="`translate(${a.center})`" :style="owners[a.id] ? { '--owner': `var(--${owners[a.id]})` } : undefined">
+                            <path v-if="a.leader" class="leader" :d="`M0 0L${a.leader[0] - a.center![0]} ${a.leader[1] - a.center![1]}`" />
+                            <circle v-if="!owners[a.id]" r="4" />
+                            <!-- The owner's own unit stands there and says the rest. -->
+                            <template v-else-if="holders[a.id] === owners[a.id]"><circle r="6.5" class="badge" /><path v-if="startingCenters[a.id]" :d="star" /><circle v-else r="2.2" class="dot" /></template>
+                            <template v-else>
+                                <rect :x="startingCenters[a.id] ? -12.5 : -7" y="-7" :width="startingCenters[a.id] ? 25 : 14" height="14" rx="7" />
+                                <path v-if="startingCenters[a.id]" :d="star" transform="translate(-5.8 0)" /><path :d="emblems[owners[a.id]]" :transform="`translate(${startingCenters[a.id] ? 0.6 : -5.2} -5.2) scale(0.65)`" />
+                            </template>
+                        </g>
+                    </g>
+                    <g v-for="(l, i) in lines" :key="`${l.id} ${l.kind} ${i}`" :class="['pencil', l.kind, { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }">
                         <path class="casing" :d="l.path" pathLength="1" /><path class="lead" :d="l.path" :pathLength="told && playing && l.kind === 'move' ? 1 : undefined" />
                     </g>
                     <template v-if="!still">
-                        <template v-if="scale > 0.62 && !labels">
-                            <g v-for="a in lands.filter((x) => x.isCenter)" :key="a.id" :class="['tag', { held: owners[a.id] }]" :transform="`translate(${a.center})`" :style="owners[a.id] ? { '--owner': `var(--${owners[a.id]})` } : undefined">
-                                <template v-if="owners[a.id]">
-                                    <rect :x="startingCenters[a.id] ? -14 : -9" y="-6.5" :width="startingCenters[a.id] ? 28 : 18" height="13" rx="6.5" />
-                                    <path v-if="startingCenters[a.id]" :d="star" transform="translate(-6.5 0)" /><text :x="startingCenters[a.id] ? 4.5 : 0" y="3.3">{{ owners[a.id] }}</text>
-                                </template>
-                                <circle v-else r="4" />
-                            </g>
-                        </template>
                         <g v-if="scale > 0.85">
                             <text v-for="a in labels ? areas.filter((x) => labels!.includes(x.id)) : areas" :key="a.id" :class="['name', a.type]" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :y="(occupied.has(a.id) ? a.name : a.rest)[1]">
                                 <tspan v-for="(l, i) in a.lines" :key="i" :x="(occupied.has(a.id) ? a.name : a.rest)[0]" :dy="i ? 11.5 : 0">{{ l }}</tspan>
@@ -306,7 +339,7 @@ const click = (id: string) => {
                         </g>
                     </template>
                     <!-- Over the names, because where an arrow ends matters more. -->
-                    <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /></g>
+                    <g v-for="(l, i) in lines.filter((x) => x.tip)" :key="`tip ${l.id} ${i}`" :class="['pencil', { bad: l.bad, faded: !playing && pointed && pointed !== l.id, opening: told && playing }]" :style="{ '--delay': `${l.delay}ms` }"><path class="casing tip" :d="l.tip" /><path class="lead tip" :d="l.tip" /></g>
                     <g v-for="p in pieces" :key="p.key" :class="['stand', { out: p.out, gone: p.gone, fresh: p.fresh, ghost: p.ghost }]" :style="{ transform: at(p.where), '--push': p.push }">
                         <g :class="{ push: p.push }"><Piece :power="p.power" :type="p.type" /><path v-if="p.gone && !told" class="cross" d="M-11-11 11 11M11-11-11 11" /></g>
                     </g>
@@ -314,21 +347,24 @@ const click = (id: string) => {
             </svg>
         </div>
         <div v-if="!still" class="grain" />
-        <p v-if="hint" class="hint" :class="{ picked: selected }"><span>{{ hint }}</span></p>
+        <p v-if="hint && big" class="hint">{{ hint }}</p>
+        <div v-if="big && selected && actions?.length" class="acts" role="group" aria-label="What this unit does">
+            <button v-for="a in actions" :key="a.id" type="button" :aria-pressed="a.on" :disabled="a.off" @click="emit('act', a.id)">{{ a.text }}</button>
+        </div>
         <button v-if="told && playing" type="button" class="skip" @click="finish">Skip</button>
         <template v-if="!still && !labels">
-            <p v-if="info && !hint" class="info">{{ info }}</p>
+            <p v-if="info && !hint && !playing" class="info">{{ info }}</p>
             <div class="tools">
-                <button type="button" aria-label="Zoom in" title="Zoom in" :disabled="zoom >= furthest" @click="step(1.4)"><svg viewBox="0 0 20 20"><path d="M10 4V16M4 10H16" /></svg></button>
-                <button type="button" aria-label="Zoom out" title="Zoom out" :disabled="zoom <= 1" @click="step(1 / 1.4)"><svg viewBox="0 0 20 20"><path d="M4 10H16" /></svg></button>
-                <button type="button" aria-label="Show the whole world" title="Whole world" @click="look(1, [800, 400])"><svg viewBox="0 0 20 20"><path d="M10 3A7 7 0 1 0 10 17 7 7 0 1 0 10 3M3 10H17M10 3C6.5 6.5 6.5 13.5 10 17M10 3C13.5 6.5 13.5 13.5 10 17" /></svg></button>
-                <button type="button" :aria-pressed="big" :aria-label="big ? 'Show the order pad again' : 'Show only the map'" :title="big ? 'Show the order pad' : 'Only the map'" @click="big = !big"><svg viewBox="0 0 20 20"><path :d="big ? 'M8 3V8H3M12 17V12H17M8 8 3 3M12 12 17 17' : 'M3 8V3H8M17 12V17H12M3 3 8 8M17 17 12 12'" /></svg></button>
-                <button type="button" :aria-expanded="keyOpen" @click="keyOpen = !keyOpen">Key</button>
+                <button type="button" class="more" aria-label="Zoom in" title="Zoom in" :disabled="zoom >= furthest" @click="step(1.4)"><svg viewBox="0 0 20 20"><path d="M10 4V16M4 10H16" /></svg></button>
+                <button type="button" class="more" aria-label="Zoom out" title="Zoom out" :disabled="zoom <= closest" @click="step(1 / 1.4)"><svg viewBox="0 0 20 20"><path d="M4 10H16" /></svg></button>
+                <button type="button" class="more" aria-label="Show the whole world" title="Whole world" @click="look(0, [800, 400])"><svg viewBox="0 0 20 20"><path d="M10 3A7 7 0 1 0 10 17 7 7 0 1 0 10 3M3 10H17M10 3C6.5 6.5 6.5 13.5 10 17M10 3C13.5 6.5 13.5 13.5 10 17" /></svg></button>
+                <button type="button" :aria-pressed="big" :aria-label="big ? undefined : 'Show only the map'" :title="big ? undefined : 'Only the map'" @click="toggle"><template v-if="big">Back to the pad</template><svg v-else viewBox="0 0 20 20"><path d="M3 8V3H8M17 12V17H12M3 3 8 8M17 17 12 12" /></svg></button>
+                <button type="button" class="more" :aria-expanded="keyOpen" @click="keyOpen = !keyOpen">Key</button>
             </div>
             <dl v-if="keyOpen" class="key">
                 <div><dt><svg viewBox="-16 -9 32 18"><circle r="4.5" fill="var(--ink)" stroke="#fff" /></svg></dt><dd>Supply center that nobody owns</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-10" y="-6.5" width="20" height="13" rx="6.5" fill="var(--FR)" /><text y="3.4">FR</text></svg></dt><dd>Supply center and its owner</dd></div>
-                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-14" y="-6.5" width="28" height="13" rx="6.5" fill="var(--FR)" /><path :d="star" transform="translate(-6.5 0)" fill="#fff" /><text x="4.5" y="3.4">FR</text></svg></dt><dd>Center a power started with, and can build in</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><circle r="7" fill="var(--FR)" /><path :d="emblems.FR" transform="translate(-5.2 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>Supply center, with its owner's mark</dd></div>
+                <div><dt><svg viewBox="-16 -9 32 18"><rect x="-12.5" y="-7" width="25" height="14" rx="7" fill="var(--FR)" /><path :d="star" transform="translate(-5.8 0)" fill="#fff" /><path :d="emblems.FR" transform="translate(0.6 -5.2) scale(0.65)" fill="#fff" /></svg></dt><dd>Center a power started with, and can build in</dd></div>
                 <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="3.4" /></svg></dt><dd>Border that cannot be crossed</dd></div>
                 <div><dt><svg viewBox="-16 -9 32 18"><path d="M-14 0H14" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 3" /></svg></dt><dd>Two provinces linked across a gap</dd></div>
                 <div><dt><svg viewBox="-16 -9 32 18"><rect x="-14" y="-8" width="28" height="16" fill="url(#hatch)" /></svg></dt><dd>Land nobody can enter</dd></div>
@@ -372,7 +408,9 @@ const click = (id: string) => {
 .tag circle { fill: var(--ink); stroke: #eef1e4; stroke-width: 1.4; }
 .tag rect { fill: var(--owner); stroke: #fff; stroke-width: 1.1; }
 .tag path { fill: #fff; }
-.tag text, .key text { font: 700 9px var(--text); fill: #fff; text-anchor: middle; }
+.tag .badge { fill: var(--owner); stroke: #fff; stroke-width: 1.1; }
+.tag .dot { fill: #fff; stroke: none; }
+.tag .leader { fill: none; stroke: #eef1e4; stroke-width: 1.2; }
 .stand { transition: transform 0.75s cubic-bezier(0.45, 0.05, 0.25, 1), opacity 0.5s; }
 .out :deep(.top) { stroke: var(--pencil); stroke-dasharray: 3 2; }
 .gone { opacity: 0.45; }
@@ -408,15 +446,24 @@ const click = (id: string) => {
 .tools svg { width: 1.25rem; fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .info, .hint { position: absolute; left: 1rem; margin: 0; max-width: calc(100% - var(--covered, 0px) - 2rem); padding: 0.35rem 0.7rem; font-weight: 500; font-size: 0.94rem; border-radius: 3px; background: var(--paper); pointer-events: none; box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
 .info { bottom: 4.4rem; }
-.hint { display: none; top: 1rem; }
-.big .hint, .hint.picked { display: block; }
+.hint { top: 1rem; }
+.acts { position: absolute; left: 50%; bottom: 1rem; translate: -50%; display: flex; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 5px rgb(8 28 36 / 0.45); }
+.acts button { border: 0; padding-inline: 1rem; white-space: nowrap; }
+.acts [aria-pressed='true'] { color: #fff; background: var(--ink); }
 .skip { position: absolute; left: calc(50% - var(--covered, 0px) / 2); top: 1rem; translate: -50%; color: #fff; background: rgb(16 40 50 / 0.82); border-color: transparent; }
 .skip:hover:not(:disabled) { background: rgb(16 40 50); }
-.key { position: absolute; left: 1rem; bottom: 4.4rem; margin: 0; padding: 0.7rem 1rem; display: grid; gap: 0.35rem; font-size: 0.94rem; background: var(--paper); border-radius: 3px; box-shadow: 0 1px 8px rgb(8 28 36 / 0.5); }
+.key { position: absolute; left: 1rem; bottom: 4.4rem; max-height: calc(100% - 5.4rem); overflow-y: auto; margin: 0; padding: 0.7rem 1rem; display: grid; gap: 0.35rem; font-size: 0.94rem; background: var(--paper); border-radius: 3px; box-shadow: 0 1px 8px rgb(8 28 36 / 0.5); }
 .key div { display: flex; align-items: center; gap: 0.7rem; }
 .key dt { flex: none; width: 2.6rem; }
 .key svg { display: block; }
 .key dd { margin: 0; }
-@media (min-width: 56.01rem) { .hint.picked { display: none; } .big .hint { display: block; } }
+/* A phone has little map to spare: pinching zooms, and the rest waits until only the map is shown. */
+@media (max-width: 40rem) {
+    .map:not(.big) .more { display: none; }
+    .info { bottom: 1rem; left: 4.6rem; max-width: calc(100% - 5.6rem); }
+    .big .info { bottom: 4.4rem; left: 1rem; }
+    .acts { bottom: 4.6rem; }
+    .skip { left: auto; right: 1rem; top: auto; bottom: 1rem; translate: none; }
+}
 @media (prefers-reduced-motion: reduce) { .stand, .area { transition: none; } .push, .fresh .piece, .opening, .opening path { animation: none !important; stroke-dasharray: revert-layer; } }
 </style>

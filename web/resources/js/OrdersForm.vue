@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue';
-import { builds, carriers, couldHelp, helps, isComplete, optionsFor, plays, powers, provinces, strayFrom, the, The, type Kind, type Options, type Order, type State } from './board.ts';
+import { computed, nextTick, useTemplateRef, watch } from 'vue';
+import { actionsFor, builds, carriers, couldHelp, helps, isComplete, optionsFor, plays, powers, provinces, strayFrom, the, The, type Kind, type Options, type Order, type State } from './board.ts';
 import Piece from './Piece.vue';
+import Seal from './Seal.vue';
 
 const props = defineProps<{ state: State; power: string; ready: boolean; saved: boolean; dirty: boolean; busy: boolean; error?: string; lesson?: boolean }>();
 const orders = defineModel<Order[]>('orders', { required: true });
@@ -19,12 +20,9 @@ const orderAt = (at: string) => orders.value.find((o) => o.at === at);
 const set = (order: Order) => { orders.value = orders.value.map((o) => (o.at === order.at ? order : o)); };
 const value = (e: Event) => (e.target as HTMLSelectElement).value;
 
-const actions = (at: string, type: Kind) => [
-    { id: 'hold', text: 'holds' },
-    { id: 'move', text: 'moves to' },
-    { id: 'support', text: 'supports', off: !Object.keys(options.value[at].support).length },
-    ...(type === 'fleet' && provinces[at].type === 'sea' ? [{ id: 'convoy', text: 'carries', off: !Object.keys(options.value[at].convoy).length }] : []),
-];
+/** A press anywhere on the line picks the unit, except on something that does its own work. */
+const press = (e: Event, at: string) => { if (!(e.target as Element).closest('button, select')) selected.value = selected.value === at ? null : at; };
+const others = computed(() => Object.keys(powers).map((power) => ({ power, units: units.value.filter((u) => u.power === power && !listed.value.includes(u)) })).filter((g) => g.units.length));
 const kinds = { army: 'Army', fleet: 'Fleet' };
 
 // ---- support and convoy: one menu for "which unit, going where" ----
@@ -56,12 +54,23 @@ const carries = (fleet: string, o: Order) => { const c = orderAt(fleet); return 
 const voyage = (at: string) => {
     const move = orderAt(at)!;
     const fleets = chain(move);
-    return fleets.length ? { idle: fleets.filter((u) => u.power === props.power && !carries(u.at, move)), others: fleets.filter((u) => u.power !== props.power) } : null;
+    return fleets.length ? { idle: fleets.filter((u) => plays(props.power, u) && !carries(u.at, move)), others: fleets.filter((u) => !plays(props.power, u)) } : null;
 };
 const carry = (at: string, fleets: { at: string }[]) => { const { to } = orderAt(at)!; fleets.forEach((f) => set({ at: f.at, action: 'convoy', from: at, to })); };
 const crossings = (at: string) => {
     const own = options.value[at].convoyTo.filter((p) => carriers(at, p, props.state.units, props.power).every((u) => u.power === props.power));
     return [{ label: 'By convoy, with your fleets', to: own }, { label: 'By convoy, needs fleets of others', to: options.value[at].convoyTo.filter((p) => !own.includes(p)) }].filter((g) => g.to.length);
+};
+// ---- units of one power that get in each other's way. Legal, and sometimes meant, so only a remark ----
+const owner = (at: string) => units.value.find((u) => u.at === at)?.power;
+const jam = (at: string) => {
+    const move = orderAt(at)!;
+    if (move.action !== 'move' || !move.to) return '';
+    const own = orders.value.filter((o) => o.at !== at && owner(o.at) === owner(at));
+    const rival = own.find((o) => o.action === 'move' && o.to === move.to);
+    if (rival) return `${The(rival.at)} is going there too. With equal support, neither gets in.`;
+    const stays = own.find((o) => o.at === move.to && o.action !== 'move');
+    return stays ? `Your unit in ${the(stays.at)} stays there, so this move fails.` : '';
 };
 const DISBAND = '-';
 
@@ -73,6 +82,9 @@ function setDisband(at: string, on: boolean) {
     const rest = orders.value.filter((o) => o.at !== at);
     orders.value = on ? [...rest, { at, action: 'disband' }] : rest;
 }
+// The button that was pressed is gone, so the keyboard goes on from what replaced it.
+const done = useTemplateRef('done');
+watch(() => props.ready, async (ready) => { await nextTick(); if (ready) done.value?.focus({ preventScroll: true }); });
 const missing = computed(() => orders.value.filter((o) => !isComplete(o)));
 /** What sealing would mean, where that is easy to overlook. */
 const remark = computed(() => {
@@ -89,13 +101,13 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
         <fieldset :disabled="ready || busy">
             <legend class="hidden">Your {{ state.phase }}</legend>
             <template v-if="state.phase === 'orders'">
-                <div v-for="u in listed" :key="u.at" class="unit" :class="{ on: selected === u.at }">
+                <div v-for="u in listed" :key="u.at" class="unit row" :class="{ on: selected === u.at }" @click="press($event, u.at)">
                     <svg class="chip" viewBox="-18 -14 36 28" aria-hidden="true"><Piece :power="u.power" :type="u.type" /></svg>
                     <div>
                         <button type="button" class="who" :aria-pressed="selected === u.at" @click="selected = selected === u.at ? null : u.at">{{ kinds[u.type] }} in <b>{{ name(u.at) }}</b></button>
                         <div class="line" @focusin="selected = u.at">
                             <select class="pick" :aria-label="`Order for ${name(u.at)}`" :value="orderAt(u.at)!.action" @change="set({ at: u.at, action: value($event) as Order['action'] }); selected = u.at">
-                                <option v-for="a in actions(u.at, u.type)" :key="a.id" :value="a.id" :disabled="a.off">{{ a.text }}</option>
+                                <option v-for="a in actionsFor(u, options[u.at])" :key="a.id" :value="a.id" :disabled="a.off">{{ a.text }}</option>
                             </select>
                             <select v-if="orderAt(u.at)!.action === 'move'" class="pick" :class="{ todo: !orderAt(u.at)!.to }" :aria-label="`Destination for ${name(u.at)}`" :value="orderAt(u.at)!.to ? `${orderAt(u.at)!.to}${orderAt(u.at)!.convoy ? '~' : ''}` : ''"
                                 @change="set({ at: u.at, action: 'move', to: value($event).slice(0, 3), convoy: value($event).endsWith('~') })">
@@ -116,6 +128,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
                             </template>
                         </div>
                         <p v-if="backers(u.at).length" class="aid">Strength {{ backers(u.at).length + 1 }}, with {{ backers(u.at).join(' and ') }}.</p>
+                        <p v-if="jam(u.at)" class="aid warn">{{ jam(u.at) }}</p>
                         <p v-if="stray(u.at)" class="aid warn">{{ stray(u.at)!.why }} <button v-if="stray(u.at)!.order" type="button" class="link" @click="set(stray(u.at)!.order!)">{{ stray(u.at)!.fix }}</button></p>
                         <template v-if="voyage(u.at)">
                             <p v-if="voyage(u.at)!.idle.length" class="aid warn">No fleet of yours carries this army yet. <button type="button" class="link" @click="carry(u.at, voyage(u.at)!.idle)">Carry it with {{ voyage(u.at)!.idle.map((f) => the(f.at)).join(' and ') }}</button></p>
@@ -127,6 +140,12 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
                         </p>
                     </div>
                 </div>
+                <label v-if="power === '*'" class="add">Add a unit
+                    <select value="" @change="selected = value($event); ($event.target as HTMLSelectElement).value = ''">
+                        <option value="" disabled>pick it here or on the map</option>
+                        <optgroup v-for="g in others" :key="g.power" :label="powers[g.power].name"><option v-for="u in g.units" :key="u.at" :value="u.at">{{ kinds[u.type] }} in {{ name(u.at) }}</option></optgroup>
+                    </select>
+                </label>
             </template>
 
             <template v-else-if="state.phase === 'retreats'">
@@ -171,9 +190,9 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
             <p v-if="missing.length" class="error">Finish the order for {{ missing.map((o) => name(o.at)).join(', ') }}.</p>
             <p v-if="!ready && remark" class="remark">{{ remark }}</p>
             <div v-if="ready" class="sealed">
-                <span class="wax" aria-hidden="true"><svg viewBox="0 0 60 60"><path d="M30 3c6 0 8 4 13 5s9 4 10 9 5 7 4 13-3 7-4 12-5 8-10 9-7 5-13 5-8-3-13-4-8-5-9-10-5-7-4-13 3-7 4-12 5-8 10-9 6-5 12-5Z" /><circle class="mark" cx="30" cy="30" r="17.5" /><path class="mark seven" d="M22 21.5H38L27.5 39.5" /></svg></span>
+                <Seal class="wax" />
                 <div>
-                    <strong role="status">Your orders are sealed</strong>
+                    <strong ref="done" role="status" tabindex="-1">Your orders are sealed</strong>
                     <button type="button" class="link" :disabled="busy" @click="emit('save', false)">Break the seal to change them</button>
                 </div>
             </div>
@@ -199,6 +218,9 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .unit label { font-weight: 400; }
 .unit b { font-weight: 600; }
 .chip { flex: none; width: 2.4rem; margin-top: 0.5rem; }
+.row { cursor: pointer; }
+.add { padding: 0.65rem var(--gutter); }
+.sealed strong:focus { outline: none; }
 .who { min-height: 0; padding: 0; border: 0; background: none; font-weight: 400; text-align: left; }
 .who:hover:not(:disabled) { background: none; text-decoration: underline; }
 .line { display: flex; flex-wrap: wrap; gap: 0.2rem 0.6rem; }
@@ -215,14 +237,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .seal:hover:not(:disabled) { background: #7f1a22; }
 .sealed { display: flex; align-items: center; gap: 0.9rem; }
 .sealed strong { display: block; font: 600 1.15rem/1.3 var(--display); }
-.wax svg { display: block; width: 3.6rem; fill: var(--wax); animation: press 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-.wax .mark { fill: none; stroke: #ecb7bb; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
-.wax .seven { stroke-width: 4.2; }
+.wax { flex: none; width: 3.6rem; animation: press 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
 .remark { font-weight: 500; }
 form > .note { padding: 0 var(--gutter) 1.1rem; }
 @keyframes press { from { transform: scale(1.7) rotate(-14deg); opacity: 0; } }
 @media (max-height: 30rem) { .foot { position: static; } }
-@media (prefers-reduced-motion: reduce) { .wax svg { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .wax { animation: none; } }
 @media (max-width: 40rem), (max-width: 56rem) and (orientation: portrait) {
     .foot { box-shadow: 0 -1px 0 var(--rule); }
     .seal { flex: 1; }

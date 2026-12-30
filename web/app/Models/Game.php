@@ -11,7 +11,13 @@ class Game extends Model
 {
     protected $guarded = [];
 
-    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean'];
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'sharers' => 'array'];
+
+    /** Whether players are still only their powers to each other. */
+    public function hidesNames(): bool
+    {
+        return $this->anonymous && in_array($this->status, [GameStatus::Lobby, GameStatus::Active], true);
+    }
 
     /** Public games are open to every account. Private ones need a seat or, for this session, the invite link. */
     public function visibleTo(User $user): bool

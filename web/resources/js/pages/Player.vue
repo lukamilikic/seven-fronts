@@ -4,9 +4,9 @@ import { powers } from '../board.ts';
 import Emblem from '../Emblem.vue';
 import TopBar from '../TopBar.vue';
 
-type Result = 'won' | 'drew' | 'survived' | 'eliminated';
+type Result = 'won' | 'led' | 'drew' | 'survived' | 'eliminated';
 defineProps<{ player: string; since: string; record: Record<Result, number>; missed: number; left: number; games: { id: number | null; name: string; power: string; result: Result; centers: number; year: number; missed: number }[] }>();
-const words: Record<Result, string> = { won: 'Won', drew: 'Shared a draw', survived: 'Survived', eliminated: 'Eliminated' };
+const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year', drew: 'Shared a draw', survived: 'Survived', eliminated: 'Eliminated' };
 </script>
 
 <template>

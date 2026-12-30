@@ -55,7 +55,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/', [GameController::class, 'index']);
     Route::post('/games', [GameController::class, 'store']);
     Route::get('/join/{code}', [GameController::class, 'invite'])->name('games.invite');
-    Route::get('/games/{game}/{number?}', [GameController::class, 'show'])->whereNumber(['game', 'number'])->name('games.show');
+    Route::get('/games/{game}/{number?}', [GameController::class, 'show'])->whereNumber(['game', 'number'])->name('games.show')
+        ->missing(fn () => redirect('/')->with('status', 'That game is gone. The host may have cancelled it.'));
     Route::get('/games/{game}/messages/{conversation?}', [GameController::class, 'messages'])->scopeBindings()->name('games.messages');
     Route::middleware('throttle:messages')->group(function () {
         Route::post('/games/{game}/messages', [MessageController::class, 'write']);
@@ -77,3 +78,6 @@ Route::middleware('auth')->group(function () {
     Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
     Route::post('/seats/{seat}/take', [GameController::class, 'takeSeat']);
 });
+
+// Runs the same middleware as a real page, so the error page knows who is looking.
+Route::fallback(fn () => abort(404));

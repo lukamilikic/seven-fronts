@@ -5,6 +5,8 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -20,4 +22,16 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        // A page of the game's own. While developing, a crash still shows its details.
+        $exceptions->respond(function (Response $response, Throwable $e, Request $request) {
+            $status = $response->getStatusCode();
+            if ($status === 419) {
+                return back()->with('status', 'That page was open for too long. Please try again.');
+            }
+            if ($request->expectsJson() || ! in_array($status, [403, 404, 429, 500, 503], true) || ($status === 500 && config('app.debug'))) {
+                return $response;
+            }
+
+            return rescue(fn () => Inertia::render('Error', ['code' => $status])->toResponse($request)->setStatusCode($status), $response);
+        });
     })->create();

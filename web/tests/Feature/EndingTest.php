@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Enums\GameStatus;
 use App\Models\Game;
 use App\Models\User;
+use App\Services\Resolver;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Page;
@@ -39,7 +40,45 @@ class EndingTest extends GameTestCase
     {
         $game = $this->startedGame(['last_year' => 1943]);
         $this->yearEnds($game, ['year' => 1943, 'centers' => ['BER' => 'DE', 'PAR' => 'FR'], 'units' => [['power' => 'DE', 'type' => 'army', 'at' => 'BER'], ['power' => 'FR', 'type' => 'army', 'at' => 'PAR']]]);
-        $this->assertSame([GameStatus::Drawn, null], [$game->refresh()->status, $game->winner]);
+        $this->assertSame([GameStatus::Drawn, null, ['DE', 'FR']], [$game->refresh()->status, $game->winner, $game->sharers]);
+    }
+
+    public function test_only_the_tied_leaders_share_that_draw(): void
+    {
+        $game = $this->startedGame(['last_year' => 1943]);
+        $army = fn (string $power, string $at) => ['power' => $power, 'type' => 'army', 'at' => $at];
+        $this->yearEnds($game, ['year' => 1943, 'centers' => ['BER' => 'DE', 'HAM' => 'DE', 'PAR' => 'FR', 'AQU' => 'FR', 'MIL' => 'IT'], 'units' => [$army('DE', 'BER'), $army('FR', 'PAR'), $army('IT', 'MIL')]]);
+        $this->assertSame([GameStatus::Drawn, ['DE', 'FR']], [$game->refresh()->status, $game->sharers]);
+        foreach (['DE' => 'drew', 'IT' => 'survived', 'GB' => 'eliminated'] as $power => $result) {
+            $this->actingAs($user = $this->seat($game, $power)->user)->get('/players/'.rawurlencode($user->name))->assertInertia(fn (Page $page) => $page->where('games.0.result', $result));
+        }
+    }
+
+    public function test_giving_up_can_complete_a_draw_that_everyone_else_wants(): void
+    {
+        $game = $this->startedGame();
+        foreach (['US', 'SU', 'JP', 'IT', 'DE', 'GB'] as $power) {
+            $this->games->voteDraw($this->seat($game, $power)->user, $this->phase($game), true);
+        }
+        $this->assertSame(GameStatus::Active, $game->refresh()->status);
+        $this->games->resign($this->seat($game, 'FR')->user, $game);
+        $this->assertSame(GameStatus::Drawn, $game->refresh()->status);
+    }
+
+    public function test_names_can_stay_hidden_until_the_end(): void
+    {
+        $game = $this->startedGame(['anonymous' => true]);
+        $name = $this->seat($game, 'FR')->user->name;
+        $page = $this->actingAs($this->seat($game, 'DE')->user)->get("/games/{$game->id}");
+        $this->assertStringNotContainsString($name, $page->getContent());
+        $game->update(['status' => GameStatus::Drawn]);
+        $this->assertStringContainsString($name, $this->get("/games/{$game->id}")->getContent());
+    }
+
+    public function test_guests_of_a_cancelled_game_are_told(): void
+    {
+        $this->actingAs(User::factory()->create())->get('/games/999999')->assertRedirect('/')->assertSessionHas('status');
+        $this->get('/no/such/page')->assertNotFound()->assertInertia(fn (Page $page) => $page->component('Error')->where('code', 404));
     }
 
     public function test_three_years_without_a_change_are_a_draw(): void
@@ -100,14 +139,18 @@ class EndingTest extends GameTestCase
     {
         $user = User::factory()->create(['name' => 'Ada L.']);
         $results = [];
-        foreach (['won', 'drew', 'eliminated', 'survived', 'private', 'practice'] as $result) {
+        foreach (['won', 'led', 'drew', 'eliminated', 'survived', 'private', 'practice'] as $result) {
             $game = $this->startedGame(['name' => "Game $result", 'is_public' => $result !== 'private']);
             $seat = $this->seat($game, 'DE');
             $seat->update(['user_id' => $user->id]);
             $game->update(match ($result) {
                 'drew', 'private', 'practice' => ['status' => GameStatus::Drawn],
-                default => ['status' => GameStatus::Won, 'winner' => $result === 'won' ? 'DE' : 'FR'],
+                default => ['status' => GameStatus::Won, 'winner' => in_array($result, ['won', 'led'], true) ? 'DE' : 'FR'],
             });
+            if ($result === 'won') { // with fewer than 18 it is only a lead
+                $centers = array_keys(array_filter(app(Resolver::class)->map()['provinces'], fn (array $p) => $p['center'] ?? false));
+                $game->openPhase->update(['state' => ['centers' => array_fill_keys(array_slice($centers, 0, 18), 'DE')] + $game->openPhase->state]);
+            }
             if ($result === 'eliminated') {
                 $game->openPhase->update(['state' => ['units' => [], 'centers' => ['PAR' => 'FR']] + $game->openPhase->state]);
             }
@@ -117,7 +160,7 @@ class EndingTest extends GameTestCase
             $results[] = $result;
         }
         $this->actingAs(User::factory()->create())->get('/players/Ada%20L.')->assertInertia(fn (Page $page) => $page->component('Player')
-            ->where('record', ['won' => 1, 'drew' => 2, 'survived' => 1, 'eliminated' => 1])->has('games', 5)->missing('email')
+            ->where('record', ['led' => 1, 'won' => 1, 'drew' => 2, 'survived' => 1, 'eliminated' => 1])->has('games', 6)->missing('email')
             ->where('games.0.name', 'Private game')->where('games.0.id', null));
     }
 

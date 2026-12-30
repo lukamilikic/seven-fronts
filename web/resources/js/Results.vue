@@ -25,7 +25,7 @@ const why = (r: Report) => reason(r, props.results, props.before.units);
         <details v-for="g in groups" :key="`${g.power} ${all}`" :open="all || g.near || groups.length < 3">
             <summary><Emblem :power="g.power" />{{ powers[g.power].name }}</summary>
             <ul>
-                <li v-for="(r, i) in g.reports" :key="i" :class="{ bad: failed(r) || r.dislodged, on: pointed === r.order.at }" @mouseenter="pointed = r.order.at" @mouseleave="pointed = null">
+                <li v-for="(r, i) in g.reports" :key="i" :class="{ bad: failed(r) || r.dislodged, on: pointed === r.order.at }" @pointermove="$event.pointerType === 'mouse' && (pointed = r.order.at)" @pointerleave="pointed = null">
                     <button type="button" :aria-pressed="pointed === r.order.at" @focus="pointed = r.order.at" @blur="pointed = null">
                         <span>{{ provinces[r.order.at]?.name ?? r.order.at }}: {{ describe(r.order) }}</span><b>{{ outcomeText(r) }}</b>
                         <small v-if="why(r)">{{ why(r) }}</small>

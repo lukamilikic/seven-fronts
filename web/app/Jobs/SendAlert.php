@@ -11,6 +11,7 @@ use App\Services\GameService;
 use App\Services\Resolver;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Support\Arr;
 use NotificationChannels\WebPush\WebPushChannel;
 
 /**
@@ -104,7 +105,7 @@ class SendAlert implements ShouldQueue
     {
         $body = match ($seat->game->status) {
             GameStatus::Won => "{$powers[$seat->game->winner]['name']} won the game.",
-            GameStatus::Drawn => 'The game ended in a draw between the survivors.',
+            GameStatus::Drawn => 'The game ended in a draw between '.Arr::join(array_map(fn (string $p) => $powers[$p]['name'], $seat->game->sharers), ', ', ' and ').'.',
             default => 'Nobody is left to play it.',
         };
 

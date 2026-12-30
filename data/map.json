@@ -16,7 +16,7 @@
     "GUL": { "name": "Gulf States", "type": "coast", "center": true },
     "CAL": { "name": "Western States", "type": "land" },
     "CAN": { "name": "Canada", "type": "coast" },
-    "CAM": { "name": "Central America", "type": "coast" },
+    "CAM": { "name": "Central America", "type": "coast", "center": true },
     "BRA": { "name": "Brazil", "type": "coast", "center": true },
 
     "LON": { "name": "London", "type": "coast", "center": true },
@@ -57,7 +57,7 @@
     "TRI": { "name": "Tripoli", "type": "coast", "center": true },
     "EGY": { "name": "Egypt", "type": "coast" },
     "WAF": { "name": "West Africa", "type": "coast" },
-    "EAF": { "name": "East Africa", "type": "coast", "center": true },
+    "EAF": { "name": "East Africa", "type": "coast" },
     "SAF": { "name": "Southern Africa", "type": "coast" },
     "TUR": { "name": "Turkey", "type": "coast" },
     "LEV": { "name": "Levant", "type": "coast" },

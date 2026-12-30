@@ -3,7 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
 import { powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
-import { sights, type After } from '../explain.ts';
+import { sights, standing, type After } from '../explain.ts';
 import { play } from '../sound.ts';
 import Emblem from '../Emblem.vue';
 import OrdersForm from '../OrdersForm.vue';
@@ -18,7 +18,7 @@ const props = defineProps<{
 }>();
 const page = usePage<{ errors: Record<string, string> }>();
 const error = computed(() => Object.values(page.props.errors)[0]);
-const { orders, selected, highlighted, hint, warned, pick, reset } = useDrafting(() => ({ state: props.step.state, power: props.power, saved: null, open: !props.attempt }));
+const { orders, selected, highlighted, hint, warned, pick, actions, act, reset } = useDrafting(() => ({ state: props.step.state, power: props.power, saved: null, open: !props.attempt }));
 reset();
 
 const pointed = ref<string | null>(null);
@@ -34,7 +34,8 @@ function seal() {
 }
 const { state } = props.step;
 const turn = computed(() => { const { season, year, phase } = props.step.state; return `${season === 'spring' ? 'Spring' : 'Autumn'} ${year}${phase === 'orders' ? '' : ` ${phase}`}`; });
-const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power === props.power)?.at;
+const focus = standing(props.power, state);
+const hushed = ref(true);
 </script>
 
 <template>
@@ -44,7 +45,7 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
         <section class="board" aria-label="Map">
             <WorldMap
                 :units="step.state.units" :dislodged="step.state.phase === 'retreats' ? step.state.dislodged : []" :centers="step.state.centers" :after="attempt?.after" :orders :results="attempt?.results" :selected :targets="highlighted"
-                :focus :frame="attempt ? sights(power, step.state, attempt.results) : undefined" :hint :pointed @pick="pick"
+                :focus :frame="attempt ? sights(power, step.state, attempt.results) : undefined" :hint :actions :pointed @pick="pick" @act="act" @settled="hushed = false"
             />
         </section>
         <aside class="pad">
@@ -61,7 +62,7 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
                     <p><Emblem power="GB" /><b>{{ powers.GB.name }}</b></p>
                     <p>{{ step.message }}</p>
                 </blockquote>
-                <p v-if="hint" class="note lead" :class="{ warned }">{{ hint }}</p>
+                <p v-if="hint" class="note lead tell" :class="{ warned }">{{ hint }}</p>
                 <OrdersForm v-model:orders="orders" v-model:selected="selected" :state="step.state" :power :ready="false" :saved="false" dirty :busy :error lesson @save="seal" />
             </template>
 
@@ -75,7 +76,7 @@ const focus = [...(state.dislodged ?? []), ...state.units].find((u) => u.power =
                     <Link v-else-if="step.last" class="button main" href="/tutorial/leave">Go and play</Link>
                     <Link v-else class="button main" :href="`/tutorial/${step.number + 1}`">Continue</Link>
                 </div>
-                <Results v-model:pointed="pointed" :results="attempt.results" :mine="power" :before="step.state" />
+                <Results class="later" :class="{ hushed }" v-model:pointed="pointed" :results="attempt.results" :mine="power" :before="step.state" />
             </template>
 
             <p v-if="!(attempt?.passed && step.last)" class="note leave"><Link href="/tutorial/leave">Leave the tutorial</Link></p>

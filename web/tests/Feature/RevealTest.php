@@ -93,6 +93,14 @@ class RevealTest extends GameTestCase
         $this->assertSame(1, $this->phase($game)->submissions()->count());
         $this->assertSame(1, $this->phase($game)->number);
 
+        // One turn further, on the board that the first idea led to.
+        $next = $response->json('next');
+        $this->assertSame(['autumn', 'orders'], [$next['state']['season'], $next['state']['phase']]);
+        $later = $this->postJson("/games/{$game->id}/try", ['orders' => [['at' => 'NTH', 'action' => 'move', 'to' => 'DEN']], 'from' => $next['from']])->assertOk();
+        $this->assertSame(['spring', 1940], [$later->json('next.state.season'), $later->json('next.state.year')]); // builds are filled in
+        $this->assertSame('GB', $later->json('after.centers.DEN') ?? $later->json('next.state.centers.DEN'));
+        $this->postJson("/games/{$game->id}/try", ['orders' => [], 'from' => json_encode($next['state'])])->assertUnprocessable();
+
         $private = $this->startedGame(['is_public' => false]);
         $this->postJson("/games/{$private->id}/try", ['orders' => []])->assertNotFound();
     }

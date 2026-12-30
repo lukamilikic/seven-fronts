@@ -19,7 +19,7 @@ const change = (i: number, power: string) => (i ? (props.years[i].centers[power]
         <div class="bars" aria-hidden="true">
             <div v-for="(b, i) in bars" :key="i" class="bar">
                 <div class="stack"><span v-for="p in b.parts" :key="p.power" :title="`${powers[p.power].name}: ${p.n}`" :style="{ height: `${(100 * p.n) / TOTAL}%`, background: `var(--${p.power})` }">{{ p.n > 1 ? p.n : '' }}</span></div>
-                <small>{{ b.year ?? 'Start' }}</small>
+                <small>{{ years.length < 10 ? (b.year ?? 'Start') : b.year ? `’${b.year % 100}` : '' }}</small>
             </div>
         </div>
         <div class="scroller">

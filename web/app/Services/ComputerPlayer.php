@@ -5,10 +5,10 @@ namespace App\Services;
 use Illuminate\Support\Arr;
 
 /**
- * Plays one power in the demo: takes what is near and unowned, attacks in strength, and guards what is threatened.
+ * Plays one power: takes what is near and unowned, attacks in strength, guards what is threatened, and ships armies overseas.
  *
  * It sees only the board, never what anyone else has ordered.
- * shortcut: it never convoys or writes messages, so armies on islands mostly stay there. Fine for a one-year demo.
+ * shortcut: a convoy uses one fleet, never a chain, and it writes no messages.
  */
 class ComputerPlayer
 {
@@ -48,7 +48,10 @@ class ComputerPlayer
         $taken = []; // where one of these units is already going
 
         $foe = fn (string $p) => isset($board[$p]) && $board[$p]['power'] !== $power;
-        $open = fn (string $p) => ! isset($taken[$p]) && ! isset($mine[$p]);
+        // By reference, because an arrow function would copy the list while it is still empty.
+        $open = function (string $p) use (&$taken, $mine) {
+            return ! isset($taken[$p]) && ! isset($mine[$p]);
+        };
         $threatened = fn (string $p) => collect($board)->contains(fn (array $u) => $u['power'] !== $power && $this->reaches($u, $p));
 
         foreach ($mine as $at => $unit) {
@@ -56,6 +59,22 @@ class ComputerPlayer
             $guarding = ($state['centers'][$at] ?? null) === $power && $threatened($at) && $this->chance(40);
             if ($taking || $guarding) {
                 $orders[$at] = ['at' => $at, 'action' => 'hold'];
+            }
+        }
+
+        // Armies with nothing to win on foot go by sea, over a fleet that lies ready.
+        $stranded = fn (array $unit) => $unit['type'] === 'army' && $this->isStranded($state, $power, $unit['at']);
+        $landings = fn (string $sea, string $from) => array_filter($this->next['fleet'][$sea] ?? [], fn (string $p) => $p !== $from
+            && $this->wants($state, $power, $p) && $open($p) && ! $foe($p));
+        foreach (array_diff_key($mine, $orders) as $at => $army) {
+            foreach ($stranded($army) ? array_diff_key($mine, $orders) : [] as $sea => $fleet) {
+                if ($fleet['type'] === 'fleet' && $this->isSea($sea) && $this->reaches($fleet, $at) && ($goals = $landings($sea, $at)) && $this->chance(60)) {
+                    $to = Arr::random($goals);
+                    $taken[$to] = true;
+                    $orders[$at] = ['at' => $at, 'action' => 'move', 'to' => $to, 'convoy' => true];
+                    $orders[$sea] = ['at' => $sea, 'action' => 'convoy', 'from' => $at, 'to' => $to];
+                    break;
+                }
             }
         }
 
@@ -77,6 +96,21 @@ class ComputerPlayer
             $helpers = $foe($target) ? 1 + (int) $this->chance(50) : (int) ($threatened($target) && $this->chance(50));
             foreach (array_slice($near, 1, $helpers) as $unit) {
                 $orders[$unit['at']] = ['at' => $unit['at'], 'action' => 'support', 'from' => $near[0]['at'], 'to' => $target];
+            }
+        }
+
+        // The others are brought to the coast they wait on.
+        foreach (array_diff_key($mine, $orders) as $at => $army) {
+            foreach ($stranded($army) ? array_diff_key($mine, $orders) : [] as $sea => $fleet) {
+                $places = $fleet['type'] !== 'fleet' ? [] : array_filter($this->neighbors($fleet), fn (string $p) => $this->isSea($p) && $open($p) && ! $foe($p)
+                    && in_array($at, $this->next['fleet'][$p], true) && $landings($p, $at));
+                if ($places && $this->chance(70)) {
+                    $to = Arr::random($places);
+                    $taken[$to] = true;
+                    $orders[$sea] = ['at' => $sea, 'action' => 'move', 'to' => $to];
+                    $orders[$at] = ['at' => $at, 'action' => 'hold'];
+                    break;
+                }
             }
         }
 
@@ -122,7 +156,23 @@ class ComputerPlayer
     {
         $driven = array_filter($state['dislodged'], fn (array $d) => $d['power'] === $power && $d['options'] !== []);
 
-        return array_map(fn (array $d) => ['at' => $d['at'], 'action' => 'retreat', 'to' => Arr::random($d['options'])], array_values($driven));
+        // Into a center if there is one, else to wherever the next center is nearest. Two units in one place would both be lost.
+        $taken = [];
+        $orders = [];
+        foreach ($driven as $unit) {
+            $worth = [];
+            foreach (array_diff($unit['options'], $taken) as $p) {
+                $center = $this->map['provinces'][$p]['center'] ?? false;
+                $near = collect($this->distances($unit['type'], $p))->filter(fn (int $steps, string $q) => $this->wants($state, $power, $q))->min() ?? 9;
+                $worth[$p] = ($center ? 3 : 0) - $near + $this->whim();
+            }
+            arsort($worth);
+            $to = array_key_first($worth);
+            $orders[] = ['at' => $unit['at'], 'action' => $to ? 'retreat' : 'disband'] + ($to ? ['to' => $to] : []);
+            $taken[] = $to;
+        }
+
+        return $orders;
     }
 
     private function builds(array $state, string $power): array
@@ -143,6 +193,18 @@ class ComputerPlayer
     }
 
     // ---- the board ----
+
+    /** Whether an army stands on a coast with no center worth having within two moves. */
+    private function isStranded(array $state, string $power, string $at): bool
+    {
+        return $this->map['provinces'][$at]['type'] === 'coast'
+            && ! collect($this->distances('army', $at))->contains(fn (int $steps, string $p) => $steps <= 2 && $this->wants($state, $power, $p));
+    }
+
+    private function isSea(string $province): bool
+    {
+        return $this->map['provinces'][$province]['type'] === 'sea';
+    }
 
     private function wants(array $state, string $power, string $province): bool
     {
@@ -176,7 +238,7 @@ class ComputerPlayer
         return $steps;
     }
 
-    // ---- so that no two demos are alike ----
+    // ---- so that no two games are alike ----
 
     private function chance(int $percent): bool
     {

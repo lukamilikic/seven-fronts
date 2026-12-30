@@ -163,3 +163,11 @@ const outcomes: Record<string, string> = {
 };
 export const outcomeText = (r: Report) => (r.dislodged && r.outcome === 'held' ? 'driven out' : (outcomes[r.outcome] ?? r.outcome) + (r.dislodged ? ', driven out' : ''));
 export const failed = (r: Report) => ['bounced', 'support_cut', 'convoy_failed', 'convoy_paradox', 'no_match', 'invalid'].includes(r.outcome);
+
+/** What a unit can be told to do. */
+export const actionsFor = (unit: Unit, options: Options): { id: Order['action']; text: string; off?: boolean }[] => [
+    { id: 'hold', text: 'holds' },
+    { id: 'move', text: 'moves to' },
+    { id: 'support', text: 'supports', off: !Object.keys(options.support).length },
+    ...(unit.type === 'fleet' && provinces[unit.at].type === 'sea' ? [{ id: 'convoy' as const, text: 'carries', off: !Object.keys(options.convoy).length }] : []),
+];

@@ -11,10 +11,10 @@ Map: `data/map.json`. The distances come from `node tools/check-map.mjs`, which 
 
 | Power | Home centers and starting units | Can attack a home center of (moves) | Neutral centers reachable in year 1 |
 |---|---|---|---|
-| United States | fleet New York, army Gulf States, fleet Philippines | JP 2, GB 3, FR 3, SU 4, IT 4, DE 4 | Brazil, Formosa |
+| United States | fleet New York, army Gulf States, fleet Philippines | JP 2, GB 3, FR 3, SU 4, IT 4, DE 4 | Central America, Brazil, Formosa |
 | Soviet Union | fleet Leningrad, army Moscow, army Vladivostok | JP 2, DE 2, IT 4, GB 4, FR 4 | Poland, Denmark, Central Asia |
 | Japan | fleet Tokyo, army Kyushu, army Manchuria | US 2, SU 2, GB 4 | Yangtze Delta, Formosa |
-| Italy | army Milan, fleet Rome, army Tripoli | DE 2, FR 2, US 4, SU 4, GB 4 | Bavaria, Balkans, Rhineland, East Africa |
+| Italy | army Milan, fleet Rome, army Tripoli | DE 2, FR 2, US 4, SU 4, GB 4 | Bavaria, Balkans, Rhineland |
 | Germany | fleet Hamburg, army Berlin, army Vienna | SU 2, IT 2, GB 2, FR 2, US 4 | Low Countries, Bavaria, Denmark, Poland, Balkans, Rhineland |
 | Britain | fleet London, army Clydeside, army Bengal | DE 2, FR 2, US 4, SU 4, JP 4 | Bombay, Low Countries, Denmark |
 | France | army Paris, fleet Bordeaux, fleet Algiers, fleet Morocco | IT 2, DE 2, GB 2, US 3 | Low Countries, Rhineland, Brazil, Bavaria |
@@ -25,16 +25,16 @@ Map: `data/map.json`. The distances come from `node tools/check-map.mjs`, which 
 
 - **Russia links the two halves.** It faces Germany in the west and Japan in the east. It can be attacked from both ends, and it can also strike at both.
 - **Forward home centers keep the US and Japan in the game.** With no Pacific crossing, the Philippines are the US link to Japan. Bengal links Britain to Japan through China.
-- **The US cannot sit out.** Its fleet is three moves from Britain and France, and both neutral centers in its reach are contested: Brazil by France, Formosa by Japan.
+- **The US cannot sit out.** Its fleet is three moves from Britain and France, and two of the three neutral centers in its reach are contested early: Brazil by France, Formosa by Japan. Central America gives it a sure start. Without that center it led only 5% of bot games at the end of 1943.
 - **Everybody has at least two neutral centers in reach in year 1.** An earlier version gave the US none and Japan one, and `check-map.mjs` now refuses such a map.
 - **Nobody is attacked on turn one.** No unit starts next to another power's home center, so spring 1939 is for talking and positioning.
-- **Every neutral center is contested.** At least two powers can reach each one within two years, and all but Formosa have four or more.
+- **Every neutral center is contested.** At least two powers can reach each one within two years, and all but Formosa and Central America have four or more.
 - **Most neutral centers lie where powers meet.** An earlier version had seven around Japan and in the south. In bot games Japan then came first half the time, while Germany and France fought over too few.
 - **Straits matter.** Egypt, Turkey, Denmark and Hamburg connect seas, so holding them controls fleet traffic.
 
 ## Known weak spots
 
-1. **The US is safe but slow.** Its corner (New York, Canada, Gulf States, Central America) can only be attacked two against one, so four units hold it for good. In bot games it comes first the least.
+1. **The US is safe but slow.** Its corner (New York, Canada, Gulf States, Central America) can only be attacked two against one, so four units hold it for good. A US that only sits there owns three or four centers, and has to sail for the rest.
 2. **Russia can be hit from both ends.** In year 1 Germany can attack Leningrad two against one, and Japan can do the same at Vladivostok. Moscow's army can help defend only one of them. This is accepted by design, but it makes early talks with Germany and Japan vital.
 3. **The Philippines are cut off.** Help from New York has to sail around Africa or through Egypt, so in practice the US must build there.
 4. **Japan has one center to itself.** Yangtze Delta is its own in year 1, but Formosa is a race with the US, and Vladivostok means war with the Soviet Union.
@@ -54,11 +54,14 @@ Three powers can carry an army in the first year, which their starting units inv
 
 ## Bot games
 
-Bots played the real resolver. All seven play alike and do not negotiate. "First" means reaching 18 centers, or holding the most when time ran out. An even split is 14.3%.
+Bots played the real resolver. All seven play alike and do not negotiate. "Leads" means the most centers of all, with ties shared out. An even split is 14.3%.
 
-| | US | SU | JP | IT | DE | GB | FR |
+| 1,916 games | US | SU | JP | IT | DE | GB | FR |
 |---|---|---|---|---|---|---|---|
-| First, %, 332 games to the end of 1945 | 6 | 10 | 13 | 20 | 15 | 16 | 19 |
-| Average centers after 1939 | 3.6 | 4.1 | 3.8 | 4.0 | 4.5 | 4.1 | 5.5 |
+| Average centers after 1939 | 4.4 | 4.4 | 3.6 | 3.8 | 4.2 | 4.2 | 5.5 |
+| Leads after 1943, % | 15 | 13 | 13 | 10 | 10 | 20 | 18 |
+| Leads after 1946, % | 19 | 14 | 17 | 12 | 8 | 15 | 14 |
 
-These bots never convoy, which holds back the US most of all, then Britain and Japan. So the numbers show large flaws and not fine ones, and real balance needs playtests. France starts with four centers and gains fastest: it is the one to watch.
+Two or more powers were tied for the lead in 22% of the games after 1943, and in 15% after 1946.
+
+These bots convoy over one fleet at a time and never make deals. So the numbers show large flaws and not fine ones, and real balance needs playtests. France starts with four centers and gains fastest: it is the one to watch. Germany has the most neighbors and does worst against bots that attack whoever is near. Among people it can talk to them.

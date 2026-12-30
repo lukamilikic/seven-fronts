@@ -52,7 +52,7 @@ const send = (url: string, data = {}) => {
     <TopBar title="Demo" />
     <main class="table">
         <section class="board" aria-label="Map">
-            <WorldMap :units="board.units" :centers="board.centers" :results="deciding ? null : latest.results" :after="deciding ? null : latest.after" :labels="names" focus="LOW" @settled="settled = true" />
+            <WorldMap :units="board.units" :centers="board.centers" :results="deciding ? null : latest.results" :after="deciding ? null : latest.after" :labels="names" :focus="['LOW']" @settled="settled = true" />
         </section>
         <aside class="pad">
             <template v-if="deciding">

@@ -126,7 +126,7 @@ class Messenger
             'id' => $conversation->token,
             'earlier' => $messages->count() > $count,
             'messages' => $messages->take($count)->reverse()->values()->map(fn (Message $m) => [
-                'id' => $m->number, 'power' => $m->seat->power, 'player' => $m->user->name, 'mine' => $m->user_id === $seat->user_id,
+                'id' => $m->number, 'power' => $m->seat->power, 'player' => $seat->game->hidesNames() ? null : $m->user->name, 'mine' => $m->user_id === $seat->user_id,
                 'phase' => $m->phase, 'body' => $m->body, 'at' => $m->created_at->toIso8601String(),
             ]),
         ];

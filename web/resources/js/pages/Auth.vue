@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
-import { powers, startingCenters, type Unit } from '../board.ts';
+import { powers, startingCenters, type Report, type Unit } from '../board.ts';
 import WorldMap from '../WorldMap.vue';
 
 const props = defineProps<{ mode: 'login' | 'register' | 'forgot' | 'reset'; token: string | null; email: string }>();
@@ -19,12 +19,16 @@ const sent = computed(() => props.mode === 'forgot' && !!page.props.status);
 const isNew = computed(() => props.mode === 'register' || props.mode === 'reset');
 
 const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map(([type, at]) => ({ power, type, at })));
+/** A first turn as it opens: who is in whose way. */
+const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM', 'LOW', 1], ['FR', 'PAR', 'RHI', 1], ['GB', 'LON', 'NTH', 1], ['IT', 'MIL', 'BAL', 1], ['FR', 'ALG', 'TUN', 0], ['IT', 'TRI', 'TUN', 0], ['SU', 'LEN', 'FIN', 1]]
+    .map(([power, at, to, moved]) => ({ order: { power, at, to, action: 'move' }, outcome: moved ? 'moved' : 'bounced' }) as Report)
+    .concat({ order: { power: 'DE', at: 'VIE', action: 'support', from: 'BER', to: 'POL' }, outcome: 'supported' } as Report);
 </script>
 
 <template>
     <Head :title="text.title" />
     <main>
-        <div class="world" aria-hidden="true"><WorldMap :units :centers="startingCenters" still /></div>
+        <div class="world" aria-hidden="true"><WorldMap :units :centers="startingCenters" :results still /></div>
         <div class="front">
         <h1>{{ page.props.appName }}</h1>
         <p>Seven powers, one map. Promise what you like, then write your orders in secret. They all open at the same moment.</p>

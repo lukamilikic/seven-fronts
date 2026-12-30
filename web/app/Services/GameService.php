@@ -53,6 +53,7 @@ class GameService
             'adjust_hours' => ['required', 'integer', Rule::in([12, 24])],
             'last_year' => ['sometimes', 'nullable', 'integer', Rule::in([1943, 1946, 1950])],
             'computers' => ['sometimes', 'boolean'],
+            'anonymous' => ['sometimes', 'boolean'],
         ])->validate();
         $this->require(! $data['is_public'] || $host->hasVerifiedEmail(), 'Confirm your email address before you start a public game.');
 
@@ -114,7 +115,7 @@ class GameService
                 return $next;
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
-                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers'));
+                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 
@@ -141,9 +142,12 @@ class GameService
             $this->require($game->status === GameStatus::Active && ! $seat->flagged_at, 'You cannot give up this seat.');
             $seat->update(['flagged_at' => now()]);
             GameUpdated::dispatch($game->id);
+            $phase = $game->openPhase()->first();
             if (! $this->playedByPeople($game)) {
                 $this->finish($game, GameStatus::Ended);
-            } elseif ($phase = $game->openPhase()->first()) {
+            } elseif ($this->allAgree($game, $phase)) {
+                $this->finish($game, GameStatus::Drawn); // only this player had not voted
+            } else {
                 $this->letComputersOrder($game, $phase);
                 if ($this->isDue($phase)) {
                     ResolvePhase::dispatch($phase->id)->afterCommit();
@@ -252,7 +256,6 @@ class GameService
             $phase = $this->mustBeOpen($phase);
             $seat = $this->seatOf($user, $game);
             $this->require($this->canVote($phase, $seat), 'You cannot vote on a draw.');
-            $voters = $game->seats()->get()->filter(fn (Seat $s) => $this->canVote($phase, $s))->pluck('id');
             $before = $phase->drawVotes()->exists();
 
             if (! $agree) {
@@ -260,7 +263,7 @@ class GameService
             } else {
                 $phase->drawVotes()->firstOrCreate(['seat_id' => $seat->id]);
             }
-            if ($phase->drawVotes()->whereIn('seat_id', $voters)->count() === $voters->count()) {
+            if ($this->allAgree($game, $phase)) {
                 $this->finish($game, GameStatus::Drawn);
             }
             // Announces only what 11.2 lets everyone see, never that one more player voted.
@@ -268,6 +271,13 @@ class GameService
                 GameUpdated::dispatch($game->id);
             }
         });
+    }
+
+    private function allAgree(Game $game, Phase $phase): bool
+    {
+        $voters = $game->seats()->get()->filter(fn (Seat $s) => $this->canVote($phase, $s))->pluck('id');
+
+        return $voters->isNotEmpty() && $phase->drawVotes()->whereIn('seat_id', $voters)->count() === $voters->count();
     }
 
     /** Returns false, and changes nothing, if the phase is already resolved or not due yet. */
@@ -292,14 +302,14 @@ class GameService
             }
             $phase->update(['results' => $output['results'], 'resolved_at' => now()]);
 
-            [$status, $winner] = $this->ending($game, $phase->state, $output['state']);
+            [$status, $winner, $sharers] = $this->ending($game, $phase->state, $output['state']);
             if ($status) {
                 // Keeps the final board. It is closed from the start.
                 $final = $game->phases()->create([
                     'number' => $phase->number + 1, 'deadline_at' => now(), 'resolved_at' => now(),
                     'state' => ['year' => $phase->state['year'], 'season' => 'autumn', 'phase' => 'finished', 'winner' => $winner] + $output['state'],
                 ]);
-                $game->update(['status' => $status, 'winner' => $winner]);
+                $game->update(['status' => $status, 'winner' => $winner, 'sharers' => $sharers]);
                 $this->announceEnd($game, $final);
             } else {
                 $this->openPhase($game, $output['state'], $phase->number + 1);
@@ -313,25 +323,35 @@ class GameService
     /**
      * Whether the game is over once this phase has led to that board, and how (section 11).
      *
-     * @return array{?GameStatus, ?string} the status and the winner
+     * @return array{?GameStatus, ?string, ?array} the status, the winner, and who shares a draw
      */
     private function ending(Game $game, array $before, array $after): array
     {
         if ($after['phase'] === 'finished') {
-            return [GameStatus::Won, $after['winner']];
+            return [GameStatus::Won, $after['winner'], null];
         }
         $yearIsOver = $before['season'] === 'autumn' && $before['phase'] !== 'builds' && ($after['phase'] === 'builds' || $after['season'] === 'spring');
         if ($yearIsOver && $game->last_year && $before['year'] >= $game->last_year) {
             $counts = array_count_values($after['centers']);
             $leaders = array_keys($counts, max($counts));
 
-            return count($leaders) === 1 ? [GameStatus::Won, $leaders[0]] : [GameStatus::Drawn, null];
+            return count($leaders) === 1 ? [GameStatus::Won, $leaders[0], null] : [GameStatus::Drawn, null, $this->inOrder($leaders)];
         }
         if ($yearIsOver && $this->nothingMoved($game, $before['year'], $after['centers'])) {
-            return [GameStatus::Drawn, null];
+            return [GameStatus::Drawn, null, $this->survivors($game, new Phase(['state' => $after]))];
         }
 
-        return $this->playedByPeople($game, $after) ? [null, null] : [GameStatus::Ended, null];
+        return $this->playedByPeople($game, $after) ? [null, null, null] : [GameStatus::Ended, null, null];
+    }
+
+    private function survivors(Game $game, Phase $board): array
+    {
+        return $this->inOrder($game->seats()->pluck('power')->filter(fn (string $power) => $board->fields($power))->all());
+    }
+
+    private function inOrder(array $powers): array
+    {
+        return array_values(array_intersect(array_keys($this->resolver->map()['powers']), $powers));
     }
 
     /** Whether every center has had the same owner since the start of this year and the two before it. */
@@ -357,7 +377,9 @@ class GameService
         $people = $game->seats()->whereNotNull('user_id')->get()->filter(fn (Seat $s) => $board->fields($s->power));
 
         // With computers at hand a game could run on for years after the last person left it.
-        return $people->contains(fn (Seat $s) => ! $s->flagged_at || ! $game->computers);
+        $computers = $game->computers || $game->seats()->whereNull('user_id')->exists();
+
+        return $people->contains(fn (Seat $s) => ! $s->flagged_at || ! $computers);
     }
 
     /** Ends the game in the middle of a phase, whose board stays the last one. */
@@ -365,7 +387,7 @@ class GameService
     {
         $phase = $game->openPhase()->first();
         $phase->update(['resolved_at' => now()]);
-        $game->update(['status' => $status]);
+        $game->update(['status' => $status, 'sharers' => $status === GameStatus::Drawn ? $this->survivors($game, $phase) : null]);
         $this->announceEnd($game, $phase);
     }
 
@@ -447,8 +469,15 @@ class GameService
         if ($this->isDue($phase)) {
             ResolvePhase::dispatch($phase->id)->afterCommit(); // only computers have something to decide
         }
-        foreach ($game->seats()->whereNotNull('user_id')->get() as $seat) {
-            SendAlert::dispatch('turn', $seat->id, $phase->id);
+        if ($game->order_hours === self::PRACTICE_HOURS) {
+            return;
+        }
+        $people = $game->seats()->whereNotNull('user_id')->get();
+        foreach ($people as $seat) {
+            // Alone among computers, the player has just made the turn open and is watching it.
+            if ($people->count() > 1) {
+                SendAlert::dispatch('turn', $seat->id, $phase->id);
+            }
             // A reminder that does not fit the length of the phase is skipped.
             foreach ($deciders->contains($seat->power) ? SendAlert::REMINDERS : [] as $kind => $before) {
                 if ($before < $hours) {
@@ -460,7 +489,8 @@ class GameService
 
     private function announceEnd(Game $game, Phase $phase): void
     {
-        $game->seats()->whereNotNull('user_id')->pluck('id')->each(fn (int $id) => SendAlert::dispatch('ended', $id, $phase->id));
+        $people = $game->seats()->whereNotNull('user_id')->pluck('id');
+        ($people->count() > 1 ? $people : collect())->each(fn (int $id) => SendAlert::dispatch('ended', $id, $phase->id));
     }
 
     public function isDue(Phase $phase): bool

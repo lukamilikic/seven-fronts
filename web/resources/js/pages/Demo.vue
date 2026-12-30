@@ -3,7 +3,7 @@ import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, ref, useTemplateRef } from 'vue';
 import { builds, powers, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
-import { sights, type After } from '../explain.ts';
+import { sights, standing, type After } from '../explain.ts';
 import { play } from '../sound.ts';
 import Story from '../Story.vue';
 import FeedbackForm from '../FeedbackForm.vue';
@@ -18,7 +18,7 @@ const page = usePage<{ user: { name: string } | null; errors: Record<string, str
 const error = computed(() => Object.values(page.props.errors)[0]);
 /** The board on the table: the last one with its orders opened, until the visitor goes on. */
 const board = props.played?.state ?? props.state;
-const { orders, selected, highlighted, hint, warned, pick, reset } = useDrafting(() => (props.played || props.ended ? null : { state: props.state, power: props.power, saved: null, open: true }));
+const { orders, selected, highlighted, hint, warned, pick, actions, act, reset } = useDrafting(() => (props.played || props.ended ? null : { state: props.state, power: props.power, saved: null, open: true }));
 reset();
 
 const pointed = ref<string | null>(null);
@@ -39,7 +39,8 @@ const first = !props.played && props.turn === 'spring 1939 orders';
 const last = props.turn.startsWith('autumn') && props.state.phase === 'orders';
 const building = props.state.phase === 'builds' && builds(props.state, props.power).owed > 0;
 const grew = props.state.units.filter((u) => u.power === props.power).length > powers[props.power].units.length;
-const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power === props.power)?.at;
+const focus = standing(props.power, board);
+const hushed = ref(!!props.played);
 </script>
 
 <template>
@@ -47,7 +48,7 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
     <TopBar title="Demo" />
     <main class="table">
         <section class="board" aria-label="Map">
-            <WorldMap :units="board.units" :dislodged="board.phase === 'retreats' ? board.dislodged : []" :centers="board.centers" :after="played?.after" :orders :results="played?.results" :selected :targets="highlighted" :focus :frame="played ? sights(power, played.state, played.results) : undefined" :hint :pointed @pick="pick" />
+            <WorldMap :units="board.units" :dislodged="board.phase === 'retreats' ? board.dislodged : []" :centers="board.centers" :after="played?.after" :orders :results="played?.results" :selected :targets="highlighted" :focus :frame="played ? sights(power, played.state, played.results) : undefined" :hint :actions :pointed @pick="pick" @act="act" @settled="hushed = false" />
         </section>
         <aside class="pad">
             <header>
@@ -62,8 +63,8 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
                     <p>All orders are open. The map shows what everyone wrote, and what came of it.</p>
                     <Link class="button main" href="/demo/year">Continue</Link>
                 </div>
-                <Story v-model:pointed="pointed" :power :before="played.state" :results="played.results" :after="played.after" />
-                <Results v-model:pointed="pointed" :results="played.results" :mine="power" :before="played.state" />
+                <Story class="later" :class="{ hushed }" v-model:pointed="pointed" :power :before="played.state" :results="played.results" :after="played.after" />
+                <Results class="later" :class="{ hushed }" v-model:pointed="pointed" :results="played.results" :mine="power" :before="played.state" />
             </template>
 
             <template v-else-if="ended">
@@ -87,7 +88,7 @@ const focus = [...(board.dislodged ?? []), ...board.units].find((u) => u.power =
                 <p v-if="first" class="lead">You play {{ powers[power].name }}, and the computer plays the other six powers. Win supply centers, the provinces with a dot or a star, by standing in them after an autumn turn. The demo is one year: two rounds of orders, then building.</p>
                 <p v-else-if="last" class="lead">This is the last round of orders. End it in supply centers you do not own yet, and they are yours. Each one lets you build a new unit.</p>
                 <p v-else-if="building" class="lead">You own more centers than you have units, so you can build. New units appear only in the centers you started with, marked with a star, and only where you still own them and they are empty.</p>
-                <p v-if="hint" class="note lead" :class="{ warned }">{{ hint }}</p>
+                <p v-if="hint" class="note lead tell" :class="{ warned }">{{ hint }}</p>
                 <OrdersForm v-model:orders="orders" v-model:selected="selected" :state :power :ready="false" :saved="false" dirty :busy :error lesson @save="seal" />
             </template>
 

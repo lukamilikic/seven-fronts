@@ -235,9 +235,17 @@ const crossing = (e) => {
   for (const p of a) for (const q of b) { const d = Math.hypot(p[0] - q[0], p[1] - q[1]); if (d < best[0]) best = [d, p, q]; }
   return best.slice(1).map((p) => p.map(Math.round));
 };
+// A center written in the water needs a line to its land.
+const leader = (id) => {
+  const c = layout[id].center;
+  if (!c || names[at(...c.map(Math.round))] === id) return {};
+  const pts = lines.filter((l) => l.sides.includes(names.indexOf(id))).flatMap((l) => l.pts);
+  const near = pts.reduce((a, b) => (Math.hypot(a[0] - c[0], a[1] - c[1]) <= Math.hypot(b[0] - c[0], b[1] - c[1]) ? a : b));
+  return { leader: near.map(Math.round) };
+};
 const shapes = {
   width: W, height: H,
-  provinces: Object.fromEntries(Object.keys(map.provinces).map((id) => [id, { path: outline(names.indexOf(id)), ...layout[id] }])),
+  provinces: Object.fromEntries(Object.keys(map.provinces).map((id) => [id, { path: outline(names.indexOf(id)), ...layout[id], ...leader(id) }])),
   scenery: { land: outline(names.indexOf(".land")), sea: outline(names.indexOf(".sea")) },
   closed: lines.filter((l) => closed.includes(l.sides.map((r) => names[r]).sort().join(" "))).map((l) => `M${text(l.pts)}`).join(""),
   links: apart.map(crossing),

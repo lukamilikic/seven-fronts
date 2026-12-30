@@ -34,8 +34,9 @@ class AuthController extends Controller
             }],
             'email' => ['required', 'email', 'max:255', 'unique:users'],
             'password' => ['required', 'confirmed', PasswordRule::min(8)],
-            'timezone' => ['sometimes', 'timezone:all_with_bc'],
+            'timezone' => ['nullable', 'string'],
         ]);
+        $data['timezone'] = User::zone($data['timezone'] ?? null);
         Auth::login($user = User::create($data));
         $this->remember($request);
         $request->session()->regenerate();

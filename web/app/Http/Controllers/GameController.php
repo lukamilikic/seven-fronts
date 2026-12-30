@@ -7,6 +7,7 @@ use App\Models\Conversation;
 use App\Models\Game;
 use App\Models\Phase;
 use App\Models\Seat;
+use App\Services\ComputerPlayer;
 use App\Services\GameService;
 use App\Services\Messenger;
 use App\Services\Resolver;
@@ -15,6 +16,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -46,7 +48,9 @@ class GameController extends Controller
             'mine' => fn () => $list('mine', Game::whereHas('seats', $mine)),
             'open' => fn () => $list('open', Game::where('is_public', true)->where('status', GameStatus::Lobby)->whereDoesntHave('seats', $mine)),
             'vacant' => fn () => $list('vacant', Game::where('is_public', true)->where('status', GameStatus::Active)
-                ->whereDoesntHave('seats', $mine)->whereHas('seats', fn (Builder $q) => $q->whereNotNull('flagged_at'))),
+                ->whereDoesntHave('seats', $mine)->whereHas('seats', fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNotNull('flagged_at')->orWhereNull('user_id'))
+                    ->whereExists(fn ($q) => $q->from('phases')->whereColumn('phases.game_id', 'seats.game_id')->whereNull('resolved_at') // still on the board
+                        ->whereRaw("phases.state::jsonb->'units' @> jsonb_build_array(jsonb_build_object('power', seats.power))")))),
         ]);
     }
 
@@ -155,6 +159,8 @@ class GameController extends Controller
                 'orderHours' => $game->order_hours,
                 'adjustHours' => $game->adjust_hours,
                 'winner' => $game->winner,
+                'sharers' => $game->sharers,
+                'anonymous' => $game->anonymous,
                 'lastYear' => $game->last_year,
                 'computers' => $game->computers,
                 'practice' => $game->status !== GameStatus::Lobby && $game->seats->whereNotNull('user_id')->count() === 1,
@@ -165,7 +171,7 @@ class GameController extends Controller
             'seats' => $game->seats->map(fn (Seat $s) => [
                 'id' => $s->id,
                 'power' => $s->power,
-                'player' => $s->playerName(),
+                'player' => $game->hidesNames() && $s->user_id && $s->id !== $seat?->id ? null : $s->playerName(),
                 'computer' => $s->isComputer(),
                 'mine' => $s->id === $seat?->id,
                 'open' => $s->flagged_at !== null,
@@ -211,17 +217,34 @@ class GameController extends Controller
     }
 
     /** Tries orders for any unit on the board as it stands. Nothing is saved, and it knows nobody's real orders. */
-    public function try(Request $request, Game $game, Resolver $resolver): JsonResponse
+    public function try(Request $request, Game $game, Resolver $resolver, ComputerPlayer $computer): JsonResponse
     {
         abort_unless($game->visibleTo($request->user()), 404);
         $phase = $game->openPhase;
         abort_unless($phase && $phase->state['phase'] === 'orders', 404);
-        $orders = $this->games->checkOrders($request->validate(['orders' => ['present', 'array']])['orders'], 'orders', false);
-        $owners = array_column($phase->state['units'], 'power', 'at');
+        $data = $request->validate(['orders' => ['present', 'array'], 'from' => ['nullable', 'string', 'max:40000']]);
+        $orders = $this->games->checkOrders($data['orders'], 'orders', false);
+        $state = $phase->state;
+        if ($data['from'] ?? null) {
+            // A later turn of the same idea. The board was sealed here, so nobody can send one of their own making.
+            $state = rescue(fn () => Crypt::decrypt($data['from']), report: false);
+            abort_unless(is_array($state), 422);
+        }
+        $owners = array_column($state['units'], 'power', 'at');
         $orders = array_filter(array_map(fn (array $o) => ['power' => $owners[$o['at']] ?? null] + $o, $orders), fn (array $o) => $o['power']);
-        $output = $resolver->resolve($phase->state, array_values($orders));
+        $output = $resolver->resolve($state, array_values($orders));
+        $next = $output['state'];
+        while (in_array($next['phase'], ['retreats', 'builds'], true)) {
+            // Filled in by the computer, because ideas are about orders.
+            $filled = collect($resolver->map()['powers'])->keys()->flatMap(fn (string $power) => $computer->orders($next, $power));
+            $next = $resolver->resolve($next, $filled->all())['state'];
+        }
 
-        return response()->json(['results' => $output['results'], 'after' => Arr::only($output['state'], ['units', 'dislodged', 'centers'])]);
+        return response()->json([
+            'results' => $output['results'],
+            'after' => Arr::only($output['state'], ['units', 'dislodged', 'centers']),
+            'next' => $next['phase'] === 'orders' ? ['state' => $next, 'from' => Crypt::encrypt($next)] : null,
+        ]);
     }
 
     public function practice(Request $request): RedirectResponse

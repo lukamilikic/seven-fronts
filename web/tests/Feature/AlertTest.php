@@ -227,7 +227,9 @@ class AlertTest extends GameTestCase
         $this->assertEqualsCanonicalizing(['message', 'missing'], $this->get('/settings')->inertiaProps('alerts'));
         $this->put('/settings', ['quiet_to' => null] + $good)->assertSessionHasErrors('quiet_to');
         $this->put('/settings', ['quiet_to' => '23:00'] + $good)->assertSessionHasErrors('quiet_to');
-        $this->put('/settings', ['timezone' => 'Mars/Base'] + $good)->assertSessionHasErrors('timezone');
+        $this->assertSame('Asia/Kolkata', $user->timezone); // the name that every server knows
+        $this->put('/settings', ['timezone' => 'Mars/Base'] + $good)->assertSessionHasNoErrors();
+        $this->assertSame('UTC', $user->refresh()->timezone);
         $this->put('/settings', ['quiet_from' => null, 'quiet_to' => null] + $good)->assertSessionHasNoErrors();
 
         foreach (['http://fcm.googleapis.com/x', 'https://localhost/x', 'https://fcm.googleapis.com@evil.example/x', 'https://fcm.googleapis.com.evil.example/x', 'https://evilpush.apple.com/x'] as $bad) {

@@ -6,9 +6,11 @@
         "build": "vue-tsc && vite build",
         "dev": "vite",
         "check": "vue-tsc",
-        "test": "node --test resources/js/*.test.ts"
+        "test": "node --test resources/js/*.test.ts",
+        "test:browser": "playwright test"
     },
     "devDependencies": {
+        "@playwright/test": "1.63.0",
         "@types/node": "^26.6.12",
         "@vitejs/plugin-vue": "^6.1.2",
         "concurrently": "^10.0.3",
