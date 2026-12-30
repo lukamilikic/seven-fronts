@@ -29,6 +29,11 @@ class Phase extends Model
         return ucfirst($this->state['season'])." {$this->state['year']}, {$this->state['phase']}";
     }
 
+    public function centers(string $power): int
+    {
+        return count(array_keys($this->state['centers'], $power, true));
+    }
+
     /** Whether this power is still in the game (10.5). */
     public function fields(string $power): bool
     {

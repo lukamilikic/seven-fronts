@@ -21,7 +21,7 @@ class PlayerController extends Controller
             ->with('seats', 'latestPhase')->latest('id')->get();
         $rows = $games->map(function (Game $game) use ($user, $toWin) {
             $seat = $game->seats->firstWhere('user_id', $user->id);
-            $centers = count(array_keys($game->latestPhase->state['centers'], $seat->power, true));
+            $centers = $game->latestPhase->centers($seat->power);
 
             return [
                 // Private games stay private: their name and address are left out.
@@ -33,7 +33,8 @@ class PlayerController extends Controller
                 'result' => match (true) {
                     $game->winner === $seat->power => $centers >= $toWin ? 'won' : 'led',
                     ! $game->latestPhase->fields($seat->power) => 'eliminated',
-                    $game->status === GameStatus::Drawn && in_array($seat->power, $game->sharers ?? [$seat->power], true) => 'drew',
+                    // Whoever walked away does not share it.
+                    $game->status === GameStatus::Drawn && ! $seat->flagged_at && in_array($seat->power, $game->sharers ?? [$seat->power], true) => 'drew',
                     default => 'survived',
                 },
             ];

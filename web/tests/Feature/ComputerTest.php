@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\GameStatus;
 use App\Jobs\SendAlert;
+use App\Models\Game;
 use App\Models\Seat;
 use App\Models\User;
 use App\Services\ComputerPlayer;
@@ -20,7 +21,7 @@ class ComputerTest extends GameTestCase
     public function test_a_practice_game_moves_on_whenever_the_player_seals(): void
     {
         $this->actingAs($user = User::factory()->create())->post('/practice')->assertRedirect();
-        $game = $user->fresh()->id ? \App\Models\Game::sole() : null;
+        $game = $user->fresh()->id ? Game::sole() : null;
         $mine = $game->seats()->where('user_id', $user->id)->sole();
         $this->assertSame(6, $game->seats()->whereNull('user_id')->count());
         $this->get("/games/{$game->id}")->assertInertia(fn (Page $page) => $page->where('game.practice', true)->where('phase.waiting', 1)

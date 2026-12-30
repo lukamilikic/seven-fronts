@@ -62,18 +62,20 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
         if (owner === power) add('good', id, `You took ${the(id)}${was ? ` from ${the(was)}` : ''}.`);
         else if (was === power) add('bad', id, `${The(owner)} took ${the(id)} from you.`);
     }
-    // The one loss that can still be stopped.
+    /** The one loss that can still be stopped. */
+    const threat = (who: string) => (before.season === 'autumn' ? `${who} once the retreats are done.` : `You lose it if they are still there after the autumn turn.`);
+    const expelled = new Set(mine.filter((r) => r.dislodged).map((r) => r.order.at));
     for (const guest of after?.units ?? []) {
-        if (guest.power === power || after!.centers[guest.at] !== power) continue;
+        if (guest.power === power || after!.centers[guest.at] !== power || expelled.has(guest.at)) continue;
         const stayed = before.units.some((u) => u.at === guest.at && u.power === guest.power);
         const what = `${The(guest.power)} ${stayed ? 'is still in' : 'moved into'} ${the(guest.at)}`;
-        add('bad', guest.at, before.season === 'autumn' ? `${what}, and takes it once the retreats are done.` : `${what}. You lose it if they are still there after the autumn turn.`);
+        add('bad', guest.at, before.season === 'autumn' ? `${what}, ${threat('and takes it')}` : `${what}. ${threat('')}`);
     }
     for (const r of mine) {
         const { at, action, to } = r.order as Order;
         if (r.dislodged) {
             const by = victor(at, results);
-            add('bad', at, `${by ? `${Who(by)} drove` : 'An attack drove'} your ${unit(at)} out of ${the(at)}.`);
+            add('bad', at, `${by ? `${Who(by)} drove` : 'An attack drove'} your ${unit(at)} out of ${the(at)}.${by && after?.centers[at] === power ? ` ${threat('They take it')}` : ''}`);
         } else if (before.phase === 'retreats') {
             add(r.outcome === 'retreated' ? 'plain' : 'bad', at, r.outcome === 'retreated' ? `Your ${unit(at)} retreated from ${the(at)} to ${the(to!)}.` : `Your ${unit(at)} from ${the(at)} is lost.`);
         } else if (action === 'build' || action === 'disband') {
@@ -95,7 +97,8 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
             const helped = mine.find((r) => r.order.at === s.order.from && (s.order.to ?? null) === (moves(r) ? r.order.to : null));
             if (helped) add('good', s.order.at, `${Who(s)} supported your ${unit(helped.order.at)} in ${the(helped.order.at)}.`);
             const victim = s.order.to && [...before.units].find((u) => u.at === s.order.to && u.power === power);
-            if (victim) add('bad', s.order.at, `${Who(s)} supported an attack on ${the(victim.at)}.`);
+            // One attack is one line, unless a second power had a hand in it.
+            if (victim && !(expelled.has(victim.at) && victor(victim.at, results)?.order.power === s.order.power)) add('bad', s.order.at, `${Who(s)} supported an attack on ${the(victim.at)}.`);
         }
         for (const m of results.filter((x) => moves(x) && x.order.power !== power && x.outcome === 'bounced'))
             if (mine.some((r) => r.order.at === m.order.to && !moves(r))) add('plain', m.order.to!, `${Who(m)} attacked ${the(m.order.to!)} from ${the(m.order.at)}, and failed.`);

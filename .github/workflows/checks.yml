@@ -91,7 +91,7 @@ jobs:
         run: |
           php artisan serve --port=8000 --no-reload > storage/logs/serve.log 2>&1 &
           php artisan reverb:start > storage/logs/reverb.log 2>&1 &
-          php artisan queue:work --queue=default,alerts --tries=1 > storage/logs/queue.log 2>&1 &
+          php artisan queue:work --queue=turns,default,alerts --tries=1 > storage/logs/queue.log 2>&1 &
           curl --retry 20 --retry-connrefused --retry-delay 1 -sf -o /dev/null http://localhost:8000/login
           npm run test:browser
       - if: failure()

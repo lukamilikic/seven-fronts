@@ -13,7 +13,11 @@ class ResolvePhase implements ShouldQueue
 {
     use Queueable;
 
-    public function __construct(public int $phaseId) {}
+    public function __construct(public int $phaseId)
+    {
+        // Ahead of every broadcast and alert: people are waiting for this one.
+        $this->onQueue('turns');
+    }
 
     public function handle(GameService $games): void
     {

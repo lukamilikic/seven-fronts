@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\GameStatus;
 use App\Events\MessagePosted;
 use App\Models\Conversation;
 use App\Models\Game;
@@ -50,6 +51,21 @@ class MessageTest extends GameTestCase
         $this->assertSame(['hello all', 'three of us'], $bodies('IT'));
         $this->assertSame(['hello all'], $bodies('JP'));
         $this->assertCount(6, $this->chats($game, 'JP')[0]['powers']);
+    }
+
+    public function test_the_host_can_limit_messages_until_the_game_is_over(): void
+    {
+        $everyone = ['US', 'SU', 'JP', 'IT', 'GB', 'FR'];
+        $open = $this->startedGame(['press' => 'public']);
+        $this->write($open, 'DE', ['FR'], 'psst')->assertSessionHasErrors();
+        $this->write($open, 'DE', $everyone, 'hello all')->assertSessionHasNoErrors();
+
+        $silent = $this->startedGame(['press' => 'none']);
+        $this->write($silent, 'DE', ['FR'], 'psst')->assertSessionHasErrors();
+        $this->write($silent, 'DE', $everyone, 'hello all')->assertSessionHasErrors();
+        $silent->update(['status' => GameStatus::Drawn, 'sharers' => ['DE', 'FR']]);
+        $this->write($silent, 'DE', ['FR'], 'well played')->assertSessionHasNoErrors();
+        $this->assertSame(2, Message::count());
     }
 
     public function test_outsiders_see_and_touch_nothing(): void

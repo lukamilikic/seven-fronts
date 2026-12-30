@@ -13,7 +13,7 @@ import { when } from './time.ts';
 export interface Chat { id: string; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
 export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number }[] }
 export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; at: string }[] }
-const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[] }>();
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[] }>();
 
 const base = `/games/${props.gameId}/messages`;
 const names = new Intl.ListFormat('en-US');
@@ -29,8 +29,11 @@ form.body = drafts[draftKey()] ?? '';
 /** Powers that have no private conversation with this player yet. They are listed all the same. */
 const quiet = computed(() => others.value.filter((s) => !props.chats.some((c) => !c.isPublic && c.powers.length === 1 && c.powers[0] === s.power)));
 const first = ref<HTMLTextAreaElement>();
+/** One reader, chosen from the list: the same view as a conversation, only still empty. */
+const solo = ref<string | null>(null);
 async function begin(seats: number[]) {
     form.seats = seats;
+    solo.value = props.seats.find((s) => s.id === seats[0])?.power ?? null;
     starting.value = true;
     await nextTick();
     first.value?.focus();
@@ -42,7 +45,7 @@ function send() {
     const key = draftKey();
     form.post(props.thread ? `/conversations/${props.thread.id}/messages` : base, {
         preserveScroll: true, preserveState: true,
-        onSuccess: () => { form.reset(); starting.value = false; delete drafts[key]; },
+        onSuccess: () => { form.reset(); starting.value = false; solo.value = null; delete drafts[key]; },
     });
 }
 watch(draftKey, (now, before) => {
@@ -54,11 +57,13 @@ onUnmounted(() => { drafts[draftKey()] = form.body; });
 onMounted(() => {
     // Sent here from the list of powers.
     const to = others.value.find((s) => s.id === Number(new URLSearchParams(location.search).get('to')));
-    if (!to || props.thread) return;
+    if (!to || props.thread || props.press !== 'all') return;
     const chat = props.chats.find((c) => !c.isPublic && c.powers.length === 1 && c.powers[0] === to.power);
     if (chat) router.visit(`${base}/${chat.id}`, { replace: true, preserveState: true, preserveScroll: true });
     else void begin([to.id]);
 });
+
+const silence = computed(() => (props.press === 'none' ? 'This game is played without messages. They open when it is over.' : 'In this game you can only write to everyone.'));
 
 // ---- intercepting ----
 const spy = useForm({ seat: null as number | null });
@@ -103,13 +108,27 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             </template>
             <p v-if="!thread.messages.length" class="note">Nothing has been said here yet.</p>
         </div>
-        <form v-if="canWrite" @submit.prevent="send">
+        <form v-if="canWrite && (press === 'all' || (press === 'public' && open.isPublic))" @submit.prevent="send">
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <textarea v-model="form.body" rows="3" maxlength="2000" required :aria-label="`Message to ${title(open)}`" :placeholder="`Write to ${open.isPublic ? 'everyone' : title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
             <span class="note">Nobody can edit or delete a message.<template v-if="!open.isPublic"> Another power could intercept it.</template></span>
         </form>
-        <p v-else class="note out">Your power is out of the game. You can still read.</p>
+        <p v-else class="note out">{{ canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
+    </div>
+
+    <div v-else-if="starting && solo" class="thread">
+        <header>
+            <button type="button" class="link" @click="starting = false; solo = null">All messages</button>
+            <h2>{{ powers[solo].name }}</h2>
+        </header>
+        <div class="messages"><p class="note">Nothing has been said here yet.</p></div>
+        <form @submit.prevent="send">
+            <p v-if="error" class="error" role="alert">{{ error }}</p>
+            <textarea ref="first" v-model="form.body" rows="3" maxlength="2000" required :aria-label="`Message to ${powers[solo].name}`" :placeholder="`Write to ${powers[solo].name}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
+            <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
+            <span class="note">Nobody can edit or delete a message. Another power could intercept it.</span>
+        </form>
     </div>
 
     <div v-else class="list">
@@ -122,11 +141,11 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
                     <span v-if="c.muted" class="note">Muted</span>
                 </Link>
             </li>
-            <template v-if="canWrite">
+            <template v-if="canWrite && press === 'all'">
                 <li v-for="s in quiet" :key="s.id"><button type="button" class="row" @click="begin([s.id])"><strong><Emblem :power="s.power!" />{{ powers[s.power!].name }}</strong><span class="note">Nothing has been said here yet.</span></button></li>
             </template>
         </ul>
-        <template v-if="canWrite">
+        <template v-if="canWrite && press === 'all'">
             <button v-if="!starting" type="button" @click="begin([])">Write to several powers</button>
             <form v-else @submit.prevent="send">
                 <fieldset>
@@ -140,7 +159,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
                 <span v-if="intercepts.left !== null && form.seats.length < seats.length - 1" class="note">Another power could intercept this message.</span>
             </form>
         </template>
-        <p v-else class="note">Your power is out of the game. You can still read.</p>
+        <p v-else class="note">{{ canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
 
         <section v-if="intercepts.left || intercepts.found.length" class="intercepts">
             <h2>Intercepts</h2>

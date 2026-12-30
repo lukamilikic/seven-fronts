@@ -31,7 +31,7 @@ class ConcurrencyTest extends GameTestCase
             $results = Process::pool(function (Pool $pool) use ($slow) {
                 for ($i = 0; $i < 4; $i++) {
                     $pool->path(base_path())->env(['RESOLVER_PATH' => $slow])
-                        ->command(['php', 'artisan', 'queue:work', 'database', '--stop-when-empty', '--tries=1']);
+                        ->command(['php', 'artisan', 'queue:work', 'database', '--queue=turns', '--stop-when-empty', '--tries=1']);
                 }
             })->start()->wait();
 

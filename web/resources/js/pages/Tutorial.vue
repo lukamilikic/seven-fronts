@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, ref, useTemplateRef } from 'vue';
-import { powers, type Report, type State } from '../board.ts';
+import { powers, provinces, type Report, type State } from '../board.ts';
 import { useDrafting } from '../drafting.ts';
 import { sights, standing, type After } from '../explain.ts';
 import { play } from '../sound.ts';
@@ -34,7 +34,8 @@ function seal() {
 }
 const { state } = props.step;
 const turn = computed(() => { const { season, year, phase } = props.step.state; return `${season === 'spring' ? 'Spring' : 'Autumn'} ${year}${phase === 'orders' ? '' : ` ${phase}`}`; });
-const focus = standing(props.power, state);
+/** The lesson's units, and every place it talks about. */
+const focus = [...standing(props.power, state), ...Object.keys(provinces).filter((id) => `${props.step.goal} ${props.step.message ?? ''}`.includes(provinces[id].name))];
 const hushed = ref(true);
 </script>
 

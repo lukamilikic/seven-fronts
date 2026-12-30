@@ -24,7 +24,7 @@ return new class extends Migration
         DB::statement('UPDATE seats SET seen_phase = coalesce((SELECT max(number) FROM phases WHERE game_id = seats.game_id AND resolved_at IS NOT NULL), 0)');
 
         Schema::table('conversations', fn (Blueprint $table) => $table->string('token', 12)->nullable()->unique());
-        DB::statement("UPDATE conversations SET token = substr(md5(random()::text || id::text), 1, 12)");
+        DB::statement('UPDATE conversations SET token = substr(md5(random()::text || id::text), 1, 12)');
         Schema::table('conversations', fn (Blueprint $table) => $table->string('token', 12)->nullable(false)->change());
 
         Schema::table('messages', function (Blueprint $table) {

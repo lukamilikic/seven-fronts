@@ -91,7 +91,7 @@ export function useDrafting(turn: () => Turn | null) {
         if (!draft.value) return turn()!.power === '*' ? 'Pick any unit on the map, yours or not, and give it an order.' : 'Pick one of your units.';
         if (draft.value.action === 'support') return draft.value.from && !isComplete(draft.value) ? `Where is the unit in ${the(draft.value.from)} going? Pick it again if it stays put.` : 'Pick the unit to help. Your support adds 1 to its strength, and this unit stays where it is.';
         if (draft.value.action === 'convoy') return draft.value.from && !isComplete(draft.value) ? 'Now pick where the army lands.' : 'Pick the army to carry.';
-        return `${The(draft.value.at)}: pick where to move, or choose another order.`;
+        return `${The(draft.value.at)}: pick where to move, or another order.`;
     });
     watch(selected, () => { notice.value = ''; });
 

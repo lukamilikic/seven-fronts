@@ -54,6 +54,7 @@ class GameService
             'last_year' => ['sometimes', 'nullable', 'integer', Rule::in([1943, 1946, 1950])],
             'computers' => ['sometimes', 'boolean'],
             'anonymous' => ['sometimes', 'boolean'],
+            'press' => ['sometimes', Rule::in(['all', 'public', 'none'])],
         ])->validate();
         $this->require(! $data['is_public'] || $host->hasVerifiedEmail(), 'Confirm your email address before you start a public game.');
 
@@ -115,7 +116,7 @@ class GameService
                 return $next;
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
-                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous'));
+                + $game->only('order_hours', 'adjust_hours', 'last_year', 'computers', 'anonymous', 'press'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 
@@ -165,22 +166,25 @@ class GameService
             $this->require($game->is_public || hash_equals($game->invite_code, (string) $inviteCode), 'This game needs an invite link.');
             $this->require(! $game->seats()->where('user_id', $user->id)->exists(), 'You are already in this game.');
 
-            $seat = $game->seats()->create(['user_id' => $user->id, 'taken_at' => now()]);
+            $game->seats()->create(['user_id' => $user->id, 'taken_at' => now()]);
             if ($game->seats()->count() === count($this->resolver->map()['powers'])) {
                 $this->start($game);
             }
 
             GameUpdated::dispatch($game->id);
 
-            return $seat->refresh();
+            return $game->seats()->where('user_id', $user->id)->firstOrFail(); // the start deals new ones
         });
     }
 
     private function start(Game $game): void
     {
         $powers = array_keys($this->resolver->map()['powers']);
-        foreach ($game->seats()->get()->shuffle()->values() as $i => $seat) {
-            $seat->update(['power' => $powers[$i]]);
+        // New rows in the order of the powers, so that nothing about a seat tells when its player joined.
+        $players = $game->seats()->get(['user_id', 'taken_at'])->shuffle()->values();
+        $game->seats()->delete();
+        foreach ($players as $i => $player) {
+            $game->seats()->create($player->only('user_id', 'taken_at') + ['power' => $powers[$i]]);
         }
         $game->update(['status' => GameStatus::Active]);
         $this->messenger->between($game, $game->seats()->pluck('id'));

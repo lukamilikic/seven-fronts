@@ -47,7 +47,7 @@ services:
 
   queue:
     <<: *app
-    command: php artisan queue:work --queue=default,alerts --tries=1 --timeout=60
+    command: php artisan queue:work --queue=turns,default,alerts --tries=1 --timeout=60
 
   scheduler:
     <<: *app

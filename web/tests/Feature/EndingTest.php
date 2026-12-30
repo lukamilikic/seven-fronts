@@ -6,6 +6,7 @@ use App\Enums\GameStatus;
 use App\Models\Game;
 use App\Models\User;
 use App\Services\Resolver;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Page;
@@ -73,6 +74,31 @@ class EndingTest extends GameTestCase
         $this->assertStringNotContainsString($name, $page->getContent());
         $game->update(['status' => GameStatus::Drawn]);
         $this->assertStringContainsString($name, $this->get("/games/{$game->id}")->getContent());
+    }
+
+    public function test_the_order_of_the_seats_does_not_tell_who_joined_first(): void
+    {
+        $game = $this->startedGame(['anonymous' => true]);
+        $powers = array_keys(app(Resolver::class)->map()['powers']);
+        $this->assertSame($powers, $game->seats()->orderBy('id')->pluck('power')->all());
+        $this->assertSame(7, $game->seats()->distinct()->count('user_id'));
+        $this->assertTrue($game->seats()->where('user_id', $game->host_id)->exists());
+    }
+
+    public function test_whoever_walked_away_does_not_share_a_draw(): void
+    {
+        $game = $this->startedGame();
+        $game->update(['status' => GameStatus::Drawn, 'sharers' => ['DE', 'FR']]);
+        $this->seat($game, 'FR')->update(['flagged_at' => now()]);
+        foreach (['DE' => 'drew', 'FR' => 'survived'] as $power => $result) {
+            $this->actingAs($user = $this->seat($game, $power)->user)->get('/players/'.rawurlencode($user->name))->assertInertia(fn (Page $page) => $page->where('games.0.result', $result));
+        }
+    }
+
+    public function test_the_page_for_a_missing_player_knows_who_is_looking(): void
+    {
+        $this->actingAs($user = User::factory()->create())->get('/players/Nobody')->assertNotFound()
+            ->assertInertia(fn (Page $page) => $page->component('Error')->where('user.name', $user->name));
     }
 
     public function test_guests_of_a_cancelled_game_are_told(): void
@@ -175,7 +201,7 @@ class EndingTest extends GameTestCase
         $this->games->create($user, $settings + ['is_public' => false]);
 
         $this->actingAs($user)->post('/verify-email');
-        Notification::assertSentTo($user, \Illuminate\Auth\Notifications\VerifyEmail::class, function ($mail) use ($user) {
+        Notification::assertSentTo($user, VerifyEmail::class, function ($mail) use ($user) {
             $this->get($mail->toMail($user)->actionUrl)->assertRedirect('/');
 
             return true;

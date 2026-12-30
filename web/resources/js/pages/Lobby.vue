@@ -16,7 +16,7 @@ interface List { rows: Row[]; more: boolean }
 const page = usePage<{ status: string | null; errors: Record<string, string> }>();
 const props = defineProps<{ tutorialPassed: boolean; verified: boolean; mine: List; open: List; vacant: List }>();
 const showMore = (name: string, shown: number) => router.reload({ data: { [name]: shown + 20 }, only: [name] });
-const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false, anonymous: false });
+const form = useForm({ name: '', is_public: props.verified, order_hours: 24, adjust_hours: 12, last_year: null as number | null, computers: false, anonymous: false, press: 'all' });
 const starting = ref(false);
 const first = useTemplateRef('first');
 async function start() {
@@ -69,6 +69,9 @@ const status = (g: Row) => {
             </label>
             <label>When a player disappears
                 <select v-model="form.computers"><option :value="false">Their units hold</option><option :value="true">The computer plays</option></select>
+            </label>
+            <label>Messages
+                <select v-model="form.press"><option value="all">To anyone, in private or to everyone</option><option value="public">Only to everyone at once</option><option value="none">None during the game</option></select>
             </label>
             <p v-if="form.last_year" class="note">About {{ Math.round((form.last_year - 1938) * (2 * (form.order_hours + form.adjust_hours) + form.adjust_hours) / 168) }} weeks if every deadline is used up. If nobody has won by then, whoever has the most centers comes first.</p>
             <label class="tick"><input v-model="form.anonymous" type="checkbox" />Hide names until the game is over, so players know each other only by their powers</label>

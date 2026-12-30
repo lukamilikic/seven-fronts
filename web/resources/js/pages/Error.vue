@@ -6,7 +6,7 @@ import TopBar from '../TopBar.vue';
 const props = defineProps<{ code: number }>();
 const text = computed(() => ({
     403: { title: 'You cannot open this', body: 'The link may have expired, or it belongs to another account.' },
-    404: { title: 'There is nothing here', body: 'The link may be wrong, or the game is private and you are not in it. Ask for its invite link.' },
+    404: { title: 'There is nothing here', body: 'The link may be wrong, or what it led to is gone. A private game opens only with its invite link.' },
     429: { title: 'Too many tries', body: 'Wait a minute, then try again.' },
     503: { title: 'Back in a few minutes', body: 'The site is being updated. Saved orders are safe.' },
 })[props.code] ?? { title: 'Something broke on our side', body: 'Saved orders are safe. Try again in a minute.' });

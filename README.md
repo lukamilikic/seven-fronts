@@ -69,7 +69,7 @@ GitHub runs these on every push. It also gives the resolver 5,000 random positio
 - **Push keys.** Set `VAPID_SUBJECT` to your real address, because Apple checks it. Never change the two VAPID keys afterwards, or every device has to sign up again.
 - **Your account.** Set `OWNER_ID` to its number. Only that account sees feedback and reports.
 - **Behind a proxy.** Set `TRUSTED_PROXIES`, or everyone seems to come from the same address.
-- **Processes.** Run `php artisan queue:work --queue=default,alerts --tries=1`, `php artisan schedule:work` and `php artisan reverb:start`. Without the `alerts` queue, nobody is told anything. Without the scheduler, deadlines pass and nothing happens.
+- **Processes.** Run `php artisan queue:work --queue=turns,default,alerts --tries=1`, `php artisan schedule:work` and `php artisan reverb:start`. Without the `turns` queue, no turn is resolved, and without `alerts`, nobody is told anything. Without the scheduler, deadlines pass and nothing happens.
 - **Monitoring.** `/up` answers with an error when a turn is more than five minutes overdue.
 - **PHP.** Version 8.4.1 or newer, with `bcmath`, `pcntl` and `pdo_pgsql`.
 

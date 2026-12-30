@@ -34,7 +34,7 @@ Map: `data/map.json`. The distances come from `node tools/check-map.mjs`, which 
 
 ## Known weak spots
 
-1. **The US is safe but slow.** Its corner (New York, Canada, Gulf States, Central America) can only be attacked two against one, so four units hold it for good. A US that only sits there owns three or four centers, and has to sail for the rest.
+1. **The US is the safest seat.** Its corner has three centers (New York, Gulf States, Central America), is far from everyone and is hard to break into. In bot games the US was down to one center or none in 1% of the games after 1946, against 13% to 31% for the others, and it had the most centers on average. It still leads only 15% to 18% of the games, but players should not leave it alone for years.
 2. **Russia can be hit from both ends.** In year 1 Germany can attack Leningrad two against one, and Japan can do the same at Vladivostok. Moscow's army can help defend only one of them. This is accepted by design, but it makes early talks with Germany and Japan vital.
 3. **The Philippines are cut off.** Help from New York has to sail around Africa or through Egypt, so in practice the US must build there.
 4. **Japan has one center to itself.** Yangtze Delta is its own in year 1, but Formosa is a race with the US, and Vladivostok means war with the Soviet Union.
@@ -42,7 +42,7 @@ Map: `data/map.json`. The distances come from `node tools/check-map.mjs`, which 
 6. **Other exposed home centers in year 1.** One power can attack these with two units: Milan (by Germany), Berlin (by the Soviet Union) and Algiers (by Italy).
 7. **Germany sits among the most neutral centers and the most rivals.** Six are in reach in year 1, and others can contest every one of them.
 8. **Some places need fleets.** Armies from Europe and Asia can reach the Americas, the Philippines and the British and Japanese home islands only by convoy.
-9. **The board is large for 22 units.** Early turns may feel empty. Apart from the American corner above, defensive lines that cannot be broken have not been studied. A draw after three still years (rule 11.4) ends the games they would block.
+9. **The board is large for 22 units.** Early turns may feel empty. Defensive lines that cannot be broken have not been studied. A draw after three still years (rule 11.4) ends the games they would block.
 
 ## Openings worth knowing
 
@@ -56,12 +56,16 @@ Three powers can carry an army in the first year, which their starting units inv
 
 Bots played the real resolver. All seven play alike and do not negotiate. "Leads" means the most centers of all, with ties shared out. An even split is 14.3%.
 
-| 1,916 games | US | SU | JP | IT | DE | GB | FR |
+| 6,845 games | US | SU | JP | IT | DE | GB | FR |
 |---|---|---|---|---|---|---|---|
-| Average centers after 1939 | 4.4 | 4.4 | 3.6 | 3.8 | 4.2 | 4.2 | 5.5 |
-| Leads after 1943, % | 15 | 13 | 13 | 10 | 10 | 20 | 18 |
-| Leads after 1946, % | 19 | 14 | 17 | 12 | 8 | 15 | 14 |
+| Average centers after 1939 | 4.5 | 4.4 | 3.6 | 3.8 | 4.2 | 4.2 | 5.4 |
+| Leads after 1943, % | 15 | 14 | 13 | 10 | 9 | 21 | 18 |
+| Leads after 1946, % | 18 | 14 | 17 | 12 | 9 | 15 | 14 |
+| Average centers after 1946 | 6.4 | 4.7 | 4.8 | 4.7 | 4.1 | 4.9 | 4.1 |
+| One center or none after 1946, % | 1 | 18 | 24 | 17 | 21 | 13 | 31 |
 
-Two or more powers were tied for the lead in 22% of the games after 1943, and in 15% after 1946.
+Two or more powers were tied for the lead in 23% of the games after 1943, and in 14% after 1946.
 
-These bots convoy over one fleet at a time and never make deals. So the numbers show large flaws and not fine ones, and real balance needs playtests. France starts with four centers and gains fastest: it is the one to watch. Germany has the most neighbors and does worst against bots that attack whoever is near. Among people it can talk to them.
+Moving one neutral center from Poland, Bavaria or the Balkans to Egypt or the Levant was tried in four versions, with about 430 games each. None was more even, and Germany led less often in all of them.
+
+These bots convoy over one fleet at a time and never make deals. So the numbers show large flaws and not fine ones, and real balance needs playtests. France starts with four centers and gains fastest, but it also falls furthest: it is the one to watch. Germany has the most neighbors and does worst against bots that attack whoever is near. Among people it can talk to them.

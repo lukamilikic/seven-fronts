@@ -45,7 +45,7 @@ class SendAlert implements ShouldQueue
         $alert = match ($this->kind) {
             'message' => $this->message($seat, $resolver->map()['powers']),
             'turn' => $this->turn($seat, $games),
-            'ended' => $this->ended($seat, $resolver->map()['powers']),
+            'ended' => $this->ended($seat, $resolver->map()),
             default => $this->reminder($seat),
         };
         if (! $alert) {
@@ -101,10 +101,11 @@ class SendAlert implements ShouldQueue
         return $lines ? $this->aboutGame($seat, $seat->game->name, implode(' ', $lines)) : null;
     }
 
-    private function ended(Seat $seat, array $powers): ?Alert
+    private function ended(Seat $seat, array $map): ?Alert
     {
+        $powers = $map['powers'];
         $body = match ($seat->game->status) {
-            GameStatus::Won => "{$powers[$seat->game->winner]['name']} won the game.",
+            GameStatus::Won => $powers[$seat->game->winner]['name'].($seat->game->latestPhase->centers($seat->game->winner) >= $map['centersToWin'] ? ' won the game.' : ' came out ahead after the last year.'),
             GameStatus::Drawn => 'The game ended in a draw between '.Arr::join(array_map(fn (string $p) => $powers[$p]['name'], $seat->game->sharers), ', ', ' and ').'.',
             default => 'Nobody is left to play it.',
         };

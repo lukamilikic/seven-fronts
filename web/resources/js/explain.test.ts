@@ -53,3 +53,10 @@ test('an enemy in an empty center is a warning for as long as it stands there', 
     const late = summary('IT', { ...before, season: 'autumn', units: after.units }, reports('IT MIL held, FR TRI held'), after);
     assert.deepEqual(late.map((l) => l.text), ['France is still in Tripoli, and takes it once the retreats are done.']);
 });
+
+test('one attack is one line, also when it cost a unit and threatens the center', () => {
+    const before = { phase: 'orders' as const, season: 'spring' as const, units: units('IT army TRI, FR army TUN, FR army EGY'), centers: { TRI: 'IT' } };
+    const r = reports('IT TRI held out, FR TUN>TRI moved, FR EGY s TUN>TRI supported');
+    const after = { units: units('FR army TRI, FR army EGY'), centers: before.centers };
+    assert.deepEqual(summary('IT', before, r, after).map((l) => l.text), ['France drove your army out of Tripoli. You lose it if they are still there after the autumn turn.']);
+});

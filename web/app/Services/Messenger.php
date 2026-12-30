@@ -68,6 +68,7 @@ class Messenger
     private function post(Seat $seat, Conversation $conversation, string $body): Message
     {
         $this->require($this->canWrite($seat), 'Your power is out of the game. You can still read.');
+        $this->require($seat->game->allowsMessages($conversation->is_public), $seat->game->press === 'none' ? 'This game is played without messages.' : 'In this game you can only write to everyone.');
         $message = $conversation->messages()->create([
             'seat_id' => $seat->id, 'user_id' => $seat->user_id, 'body' => $body,
             'number' => $conversation->messages()->max('number') + 1, 'phase' => $seat->game->phases()->max('number'),
@@ -174,7 +175,7 @@ class Messenger
     public function intercepts(Seat $seat): array
     {
         return [
-            'left' => $seat->game->status === GameStatus::Active && $this->canWrite($seat) ? $this->interceptsLeft($seat) : null,
+            'left' => $seat->game->status === GameStatus::Active && $seat->game->press === 'all' && $this->canWrite($seat) ? $this->interceptsLeft($seat) : null,
             'tried' => $seat->game->openPhase && $seat->intercept_phase >= $seat->game->openPhase->number,
             'found' => $seat->intercepts()->where('user_id', $seat->user_id)->with('message.seat', 'message.conversation.members.seat')->oldest('id')->get()
                 ->map(fn (Intercept $i, int $n) => [

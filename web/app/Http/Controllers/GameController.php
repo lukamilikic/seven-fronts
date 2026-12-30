@@ -16,8 +16,8 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -49,8 +49,8 @@ class GameController extends Controller
             'open' => fn () => $list('open', Game::where('is_public', true)->where('status', GameStatus::Lobby)->whereDoesntHave('seats', $mine)),
             'vacant' => fn () => $list('vacant', Game::where('is_public', true)->where('status', GameStatus::Active)
                 ->whereDoesntHave('seats', $mine)->whereHas('seats', fn (Builder $q) => $q->where(fn (Builder $q) => $q->whereNotNull('flagged_at')->orWhereNull('user_id'))
-                    ->whereExists(fn ($q) => $q->from('phases')->whereColumn('phases.game_id', 'seats.game_id')->whereNull('resolved_at') // still on the board
-                        ->whereRaw("phases.state::jsonb->'units' @> jsonb_build_array(jsonb_build_object('power', seats.power))")))),
+                ->whereExists(fn ($q) => $q->from('phases')->whereColumn('phases.game_id', 'seats.game_id')->whereNull('resolved_at') // still on the board
+                    ->whereRaw("phases.state::jsonb->'units' @> jsonb_build_array(jsonb_build_object('power', seats.power))")))),
         ]);
     }
 
@@ -161,6 +161,7 @@ class GameController extends Controller
                 'winner' => $game->winner,
                 'sharers' => $game->sharers,
                 'anonymous' => $game->anonymous,
+                'press' => $game->status === GameStatus::Active || $game->status === GameStatus::Lobby ? $game->press : 'all',
                 'lastYear' => $game->last_year,
                 'computers' => $game->computers,
                 'practice' => $game->status !== GameStatus::Lobby && $game->seats->whereNotNull('user_id')->count() === 1,

@@ -1,8 +1,8 @@
 // What only a real browser can show: the reveal, a dropped connection, and news that arrives by itself.
-import { expect, test, type Browser, type Page } from '@playwright/test';
+import { devices, expect, test, type Browser, type BrowserContextOptions, type Page } from '@playwright/test';
 
-async function signIn(browser: Browser, player: number): Promise<Page> {
-    const page = await (await browser.newContext()).newPage();
+async function signIn(browser: Browser, player: number, options: BrowserContextOptions = {}): Promise<Page> {
+    const page = await (await browser.newContext(options)).newPage();
     await page.goto('/login');
     await page.getByLabel('Email').fill(`player${player}@example.test`);
     await page.getByLabel('Password').fill('password');
@@ -70,4 +70,56 @@ test('a guest is told when the host cancels', async ({ browser }) => {
     await host.getByRole('button', { name: 'Cancel this game' }).click();
     await host.getByRole('button', { name: 'Cancel the game' }).click();
     await expect(guest.getByText('That game is gone.')).toBeVisible({ timeout: 15_000 });
+});
+
+async function practice(page: Page) {
+    await page.getByRole('button', { name: 'Practice against the computer' }).click();
+    await expect(page.getByRole('heading', { name: 'Spring 1939' })).toBeVisible();
+}
+
+test('ideas can be tried over two turns and then used', async ({ browser }) => {
+    const page = await signIn(browser, 6);
+    await practice(page);
+    // Whatever power was dealt, its first unit goes to the first place in its list.
+    const order = page.getByLabel(/^Order for /).first();
+    const label = (await order.getAttribute('aria-label'))!.replace('Order for ', '');
+    await page.getByRole('button', { name: 'Try out ideas' }).click();
+    await expect(page.getByRole('heading', { name: 'Try it out' })).toBeFocused();
+    await page.getByLabel('Add a unit').selectOption({ label: await page.locator('.add option', { hasText: new RegExp(` in ${label}$`) }).innerText() });
+    await page.getByLabel(`Order for ${label}`, { exact: true }).selectOption('move');
+    const target = page.getByLabel(`Destination for ${label}`, { exact: true });
+    const to = (await target.locator('option').nth(1).getAttribute('value'))!;
+    await target.selectOption(to);
+    await page.getByRole('button', { name: 'See what would happen' }).click();
+    await page.getByRole('button', { name: 'On to Autumn 1939' }).click();
+    await expect(page.getByRole('heading', { name: 'What if: Autumn 1939' })).toBeFocused();
+    await page.getByRole('button', { name: 'Use my Spring 1939 orders' }).click();
+    await expect(page.getByLabel(`Order for ${label}`, { exact: true })).toHaveValue('move');
+    await expect(page.getByLabel(`Destination for ${label}`, { exact: true })).toHaveValue(to);
+});
+
+test('a phone gives and seals orders on the map alone', async ({ browser }) => {
+    const page = await signIn(browser, 7, devices['iPhone 13']);
+    await practice(page);
+    const code = (await page.locator('form .chip text').first().textContent())!;
+    await page.getByRole('button', { name: 'Show only the map' }).click();
+    await expect(page.getByText('0 of ')).toBeVisible();
+    const hint = page.locator('.map .hint');
+    await expect(hint).toHaveText('Pick one of your units.');
+    await page.locator('.stand').filter({ hasText: code }).first().evaluate((unit) => unit.scrollIntoView({ block: 'center', inline: 'center' }));
+    const unit = (await page.locator('.stand').filter({ hasText: code }).first().boundingBox())!;
+    await page.touchscreen.tap(unit.x + unit.width / 2, unit.y + unit.height / 2);
+    await expect(hint).toHaveText(/pick where to move/);
+    await page.waitForTimeout(800); // the map draws back until every target is in view
+
+    // Somewhere a finger reaches a lit province: not under a button, and not outside the screen.
+    const spot = await page.locator('.area.target').evaluateAll((areas) => {
+        for (let y = 80; y < innerHeight; y += 8) for (let x = 4; x < innerWidth; x += 8) if (areas.includes(document.elementFromPoint(x, y) as Element)) return [x, y];
+        return null;
+    });
+    expect(spot).not.toBeNull();
+    await page.touchscreen.tap(spot![0], spot![1]);
+    await expect(page.getByText('1 of ')).toBeVisible();
+    await page.getByRole('button', { name: 'Seal orders' }).click();
+    await expect(page.getByText('All orders are open')).toBeVisible();
 });

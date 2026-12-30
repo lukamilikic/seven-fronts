@@ -19,6 +19,12 @@ class Game extends Model
         return $this->anonymous && in_array($this->status, [GameStatus::Lobby, GameStatus::Active], true);
     }
 
+    /** Once a game is over, everyone may talk. */
+    public function allowsMessages(bool $public): bool
+    {
+        return $this->status !== GameStatus::Active || $this->press === 'all' || ($public && $this->press === 'public');
+    }
+
     /** Public games are open to every account. Private ones need a seat or, for this session, the invite link. */
     public function visibleTo(User $user): bool
     {
