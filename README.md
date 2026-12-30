@@ -41,7 +41,7 @@ Mail is written to `web/storage/logs/laravel.log`. On Windows, keep the `docker 
 
 | Part | What it does |
 |---|---|
-| `web/` | The site: Laravel, Vue, TypeScript and PostgreSQL. Every change to a game goes through `web/app/Services/GameService.php`. |
+| `web/` | The site: Laravel, Vue, TypeScript and PostgreSQL. Everything that changes a game is in `web/app/Services/`: `Lobby` until it starts and for its seats, `GameService` for orders and turns, `Endings` for results and rating. |
 | `resolver/` | One program that takes a board and the orders, and returns what happened. It keeps no state and touches no files or network. |
 | `data/map.json` | The map as data: provinces, borders, centers and starting units. |
 | `tools/` | Draws the map from that data, checks it, and tests the resolver. |

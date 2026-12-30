@@ -12,6 +12,13 @@ class LobbyTest extends GameTestCase
 {
     use RefreshDatabase;
 
+    public function test_the_sample_players_get_a_started_game(): void
+    {
+        $this->seed();
+        $game = Game::sole();
+        $this->assertSame([GameStatus::Active, 7], [$game->status, $game->seats()->whereNotNull('user_id')->count()]);
+    }
+
     public function test_the_seventh_player_starts_the_game(): void
     {
         $this->freezeSecond();
