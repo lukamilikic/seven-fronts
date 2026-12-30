@@ -18,7 +18,7 @@ class TutorialTest extends GameTestCase
         2 => 'PAR bounced, HAM bounced',
         3 => 'PAR bounced, CHN held, LOW held',
         4 => 'PAR moved, CHN supported, LOW held out',
-        5 => 'PAR bounced, LOW held, HAM bounced, RHI support_cut',
+        5 => 'BAV bounced, LOW held, HAM bounced, RHI support_cut',
         6 => 'AQU moved, CHN convoyed',
         7 => 'PRO held out, MIL moved, WME supported',
         8 => 'PRO retreated',
@@ -61,7 +61,7 @@ class TutorialTest extends GameTestCase
     public function test_other_orders_are_played_but_do_not_pass(): void
     {
         $this->actingAs($user = User::factory()->create());
-        $this->post('/tutorial/1', ['orders' => [['at' => 'PAR', 'action' => 'move', 'to' => 'RHI'], ['at' => 'AQU', 'action' => 'hold']]])->assertRedirect('/tutorial/1');
+        $this->post('/tutorial/1', ['orders' => [['at' => 'PAR', 'action' => 'move', 'to' => 'PRO'], ['at' => 'AQU', 'action' => 'hold']]])->assertRedirect('/tutorial/1');
         $this->get('/tutorial/1')->assertInertia(fn (Page $page) => $page->where('attempt.passed', false)->where('attempt.results.0.outcome', 'moved'));
         $this->get('/tutorial')->assertInertia(fn (Page $page) => $page->where('step.number', 1));
         $this->post('/tutorial/1', ['orders' => [['at' => 'PAR', 'action' => 'build']]])->assertSessionHasErrors();

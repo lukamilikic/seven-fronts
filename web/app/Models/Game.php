@@ -17,7 +17,7 @@ class Game extends Model
 
     protected $guarded = [];
 
-    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'last_year_drawn' => 'boolean', 'sharers' => 'array'];
+    protected $casts = ['status' => GameStatus::class, 'is_public' => 'boolean', 'computers' => 'boolean', 'anonymous' => 'boolean', 'reliable' => 'boolean', 'grace' => 'boolean', 'reveal' => 'boolean', 'weekends_off' => 'boolean', 'last_year_drawn' => 'boolean', 'sharers' => 'array'];
 
     /** Every autumn from the first year on is the last one with a chance of one in three, so nobody can count on another. */
     public static function drawLastYear(): int

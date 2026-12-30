@@ -7,8 +7,8 @@ import { echo } from './echo.ts';
 const STALE = 30_000;
 const SLOW = 60_000;
 
-/** `overdue` says that something should have changed by now, whatever the socket claims. */
-export function useLive(overdue: () => boolean) {
+/** `overdue` says that something should have changed by now, whatever the socket claims. `watched` names what the player is waiting for on this page, to be asked for now and then even if the socket seems fine. */
+export function useLive(overdue: () => boolean, watched: () => string[] = () => []) {
     let fresh = Date.now();
     let lost = false;
     let clock: ReturnType<typeof setInterval>;
@@ -27,6 +27,7 @@ export function useLive(overdue: () => boolean) {
         clock = setInterval(() => {
             const late = overdue();
             if (document.visibilityState === 'visible' && (late || socket().state !== 'connected') && Date.now() - fresh > (late ? STALE / 2 : SLOW)) reload();
+            else if (document.visibilityState === 'visible' && watched().length && Date.now() - fresh > SLOW) router.reload({ only: watched(), showProgress: false });
         }, 5000);
     });
     onUnmounted(() => {

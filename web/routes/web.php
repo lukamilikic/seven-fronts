@@ -73,22 +73,25 @@ Route::middleware('auth')->group(function () {
         Route::post('/conversations/{conversation}/messages', [MessageController::class, 'reply']);
         Route::post('/games/{game}/intercepts', [MessageController::class, 'intercept']);
     });
-    Route::put('/conversations/{conversation}/read', [MessageController::class, 'read']);
-    Route::put('/conversations/{conversation}/mute', [MessageController::class, 'mute']);
-    Route::post('/games/{game}/join', [GameController::class, 'join']);
+    Route::middleware('throttle:game')->group(function () {
+        Route::put('/conversations/{conversation}/read', [MessageController::class, 'read']);
+        Route::put('/conversations/{conversation}/mute', [MessageController::class, 'mute']);
+        Route::post('/games/{game}/join', [GameController::class, 'join']);
+        Route::post('/games/{game}/fill', [GameController::class, 'fill']);
+        Route::post('/games/{game}/leave', [GameController::class, 'leave']);
+        Route::post('/games/{game}/resign', [GameController::class, 'resign']);
+        Route::post('/games/{game}/rematch', [GameController::class, 'rematch']);
+        Route::put('/games/{game}/seen', [GameController::class, 'seen']);
+        Route::put('/games/{game}/notes', [GameController::class, 'notes']);
+        Route::put('/phases/{phase}/orders', [GameController::class, 'saveOrders']);
+        Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
+        Route::put('/phases/{phase}/time', [GameController::class, 'voteTime']);
+        Route::post('/seats/{seat}/take', [GameController::class, 'takeSeat']);
+    });
     Route::post('/practice', [GameController::class, 'practice'])->middleware('throttle:20,1');
-    Route::post('/games/{game}/fill', [GameController::class, 'fill']);
-    Route::post('/games/{game}/leave', [GameController::class, 'leave']);
-    Route::post('/games/{game}/resign', [GameController::class, 'resign']);
-    Route::post('/games/{game}/rematch', [GameController::class, 'rematch']);
-    Route::put('/games/{game}/seen', [GameController::class, 'seen']);
     Route::post('/games/{game}/try', [GameController::class, 'try'])->middleware('throttle:60,1');
     Route::get('/players', [PlayerController::class, 'index']);
     Route::get('/players/{user:name}', [PlayerController::class, 'show']);
-    Route::put('/phases/{phase}/orders', [GameController::class, 'saveOrders']);
-    Route::put('/phases/{phase}/draw', [GameController::class, 'voteDraw']);
-    Route::put('/phases/{phase}/time', [GameController::class, 'voteTime']);
-    Route::post('/seats/{seat}/take', [GameController::class, 'takeSeat']);
 });
 
 // Runs the same middleware as a real page, so the error page knows who is looking.

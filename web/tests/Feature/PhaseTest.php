@@ -232,4 +232,27 @@ class PhaseTest extends GameTestCase
         $this->assertNull($game->openPhase);
         $this->assertSame('finished', $game->phases()->latest('number')->first()->state['phase']);
     }
+
+    public function test_a_game_that_rests_on_weekends_does_not_count_them(): void
+    {
+        $game = $this->startedGame(['weekends_off' => true]);
+        $in = function (string $now, int $hours) use ($game) {
+            $this->travelTo($now);
+
+            return app(Deadlines::class)->in($game, $hours)->format('D H:i');
+        };
+        $this->assertSame('Thu 10:00', $in('2027-01-05 10:00', 48)); // a Tuesday
+        $this->assertSame('Fri 23:00', $in('2027-01-08 22:00', 1));
+        $this->assertSame('Sat 00:00', $in('2027-01-08 22:00', 2)); // the last moment that counts
+        $this->assertSame('Mon 10:00', $in('2027-01-08 10:00', 24));
+        $this->assertSame('Tue 00:00', $in('2027-01-09 15:00', 24)); // written on the weekend itself
+        $this->assertSame('Mon 10:00', $in('2027-01-01 10:00', 24 * 6));
+        $game->update(['weekends_off' => false]);
+        $this->assertSame('Sat 10:00', $in('2027-01-08 10:00', 24));
+        $game->update(['weekends_off' => true]);
+        $this->travelTo('2027-01-08 10:00');
+        $this->phase($game)->update(['deadline_at' => now()]);
+        $this->assertTrue($this->games->resolve($this->phase($game)->id));
+        $this->assertSame('Tue 10:00', $this->phase($game)->deadline_at->format('D H:i'));
+    }
 }

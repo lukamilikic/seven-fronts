@@ -11,7 +11,7 @@ type Power = 'GB' | 'DE';
 interface Round { choice: string; before: State; results: Report[]; after: Pick<State, 'units' | 'centers'> }
 const props = defineProps<{ rumor: Power; rounds: Round[]; board: State | null; liar: Power | null }>();
 const page = usePage<{ user: { name: string } | null }>();
-const names = ['LON', 'NTH', 'PAR', 'LOW', 'RHI', 'HAM'];
+const names = ['LON', 'NTH', 'PAR', 'LOW', 'RHI', props.rounds.length ? 'HAM' : 'PRO'];
 
 /** What just happened: first everyone's orders, a moment later what came of them, until the visitor goes on. */
 const [first, second] = props.rounds;

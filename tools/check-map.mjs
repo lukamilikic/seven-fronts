@@ -105,4 +105,21 @@ for (const [target, owner] of Object.entries(homeOwner))
     const pairs = units.flatMap((_, i) => units.slice(0, i).map((_, j) => [j, i])).flatMap(([i, j]) => staging[i].flatMap((a) => staging[j].filter((b) => b !== a).map((b) => `${units[i][1]}-${a} + ${units[j][1]}-${b}`)));
     if (pairs.length) console.log(`${target} (${owner}) by ${p}: ${pairs.join(", ")}`);
   }
+
+// The rules write the setup out. It has to be the same one.
+const rules = readFileSync(new URL("../docs/rules.md", import.meta.url), "utf8");
+const names = (list) => list.map((id) => provinces[id].name).join(", ");
+for (const { name, units } of Object.values(powers)) {
+  const of = (kind) => names(units.filter((u) => u[0] === kind).map((u) => u[1]));
+  assert(rules.includes(`| ${name} | ${of("army")} | ${of("fleet")} |`), `docs/rules.md 3.1 has another setup for ${name}`);
+}
+const listed = rules.match(/centers are neutral and empty: (.+)\./)?.[1].split(/, | and /) ?? [];
+assert.deepEqual(listed.sort(), neutral.map((id) => provinces[id].name).sort(), "docs/rules.md 3.1 lists other neutral centers");
+
+// One unit is enough once the unit that starts there has left.
+console.log("\nhome centers one unit can walk into in year 1 once they are empty (no convoys)");
+for (const [target, owner] of Object.entries(homeOwner)) {
+  const ways = Object.entries(powers).filter(([p]) => p !== owner).flatMap(([p, { units }]) => units.flatMap(([kind, at]) => [...adj[kind][at]].filter((n) => adj[kind][n].has(target)).map((n) => `${p} ${at}-${n}`)));
+  if (ways.length) console.log(`${target} (${owner}): ${ways.join(", ")}`);
+}
 console.log("\nall checks passed");

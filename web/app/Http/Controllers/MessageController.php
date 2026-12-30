@@ -49,7 +49,7 @@ class MessageController extends Controller
 
     public function read(Request $request, Conversation $conversation): RedirectResponse
     {
-        $upTo = $request->validate(['up_to' => ['required', 'integer']])['up_to'];
+        $upTo = $request->validate(['up_to' => ['required', 'integer', 'min:0', 'max:1000000']])['up_to'];
         $this->messenger->markRead($this->seat($request, $conversation), $conversation, $upTo);
 
         return back();

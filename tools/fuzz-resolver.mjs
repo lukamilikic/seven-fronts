@@ -4,8 +4,10 @@
 //   node tools/fuzz-resolver.mjs gen COUNT SEED > cases.jsonl
 //   (run the resolver once per line, one output line each, into results.jsonl)
 //   node tools/fuzz-resolver.mjs check cases.jsonl results.jsonl
+//   node tools/fuzz-resolver.mjs same cases.jsonl results.jsonl      (whether tools/resolver.mjs gives the very same documents)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import * as second from "./resolver.mjs";
 
 const REGION = "LON SCO NOR DEN HAM LOW PAR BER RHI BAV SWE AQU NTH CHN BLS NWS NEA".split(" ");
 const full = JSON.parse(readFileSync(new URL("../data/map.json", import.meta.url)));
@@ -311,6 +313,21 @@ function check(casesFile, resultsFile) {
   console.log(`${cases.length} positions agree:`, JSON.stringify(seen));
 }
 
+/** The other resolver has to say the same about everything: outcomes, the new board, the options for retreats. */
+function same(casesFile, resultsFile) {
+  const lines = (f) => readFileSync(f, "utf8").trim().split("\n");
+  // Fields in one sequence. Leaving a field out, null and false all mean "no".
+  const plain = (x) => JSON.stringify(x, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).filter(([, y]) => y !== null && y !== false && y !== "").sort(([p], [q]) => (p < q ? -1 : 1))) : v));
+  const [cases, results] = [lines(casesFile), lines(resultsFile)];
+  assert.equal(cases.length, results.length, "one result per case");
+  cases.forEach((line, c) => {
+    const { map: on, state, orders } = JSON.parse(line);
+    assert.equal(plain(second.resolve(second.board(on), state, orders)), plain(JSON.parse(results[c])), `case ${c}: the two resolvers differ\n${line.slice(line.indexOf('"state"'))}`);
+  });
+  console.log(`both resolvers give the same ${cases.length} documents`);
+}
+
 const [mode, a, b] = process.argv.slice(2);
 if (mode === "gen") generate(Number(a), Number(b));
+else if (mode === "same") same(a, b);
 else check(a, b);

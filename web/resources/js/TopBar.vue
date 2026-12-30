@@ -2,13 +2,14 @@
 import { Link, router, usePage } from '@inertiajs/vue3';
 import { onMounted, onUnmounted, useTemplateRef } from 'vue';
 import { current } from './push.ts';
-defineProps<{ title?: string }>();
+/** `back` is where the arrow on a phone leads, if not to the list of games. */
+defineProps<{ title?: string; back?: string }>();
 const page = usePage<{ appName: string; user: { name: string } | null }>();
 /** The next person to use this device must not get this one's alerts. */
 async function signOut() {
     const device = await current().catch(() => null);
     await device?.unsubscribe();
-    sessionStorage.clear(); // unsaved orders
+    sessionStorage.clear(); // unsaved orders, notes and messages
     router.post('/logout', { endpoint: device?.endpoint ?? '' });
 }
 const menu = useTemplateRef('menu');
@@ -21,7 +22,7 @@ onUnmounted(() => { document.removeEventListener('pointerdown', close); document
     <header>
         <!-- Signed out, "/" would replace the invite link that sign-in leads back to. -->
         <Link :href="page.props.user ? '/' : '/login'" class="home" :class="{ wide: title && page.props.user }">{{ page.props.appName }}</Link>
-        <Link v-if="title && page.props.user" href="/" class="back narrow" aria-label="Back to your games"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10 12.5 16" /></svg>{{ title }}</Link>
+        <Link v-if="title && page.props.user" :href="back ?? '/'" preserve-state class="back narrow" :aria-label="back ? 'Back to the map' : 'Back to your games'"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4 6.5 10 12.5 16" /></svg>{{ title }}</Link>
         <span class="title wide">{{ title }}</span>
         <template v-if="page.props.user">
             <nav aria-label="Site" class="wide">

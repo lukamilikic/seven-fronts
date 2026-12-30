@@ -20,6 +20,12 @@ class MessagePosted implements ShouldBroadcast, ShouldDispatchAfterCommit
         return array_map(fn (int $id) => new PrivateChannel("users.$id"), $this->userIds);
     }
 
+    /** Ahead of the alerts and of everything that can wait. */
+    public function broadcastQueue(): string
+    {
+        return 'turns';
+    }
+
     public function broadcastAs(): string
     {
         return 'message';

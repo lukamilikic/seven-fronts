@@ -277,6 +277,25 @@ class MessageTest extends GameTestCase
         $this->assertMatchesRegularExpression('/^\w{12}$/', $token);
     }
 
+    public function test_the_numbers_start_again_for_whoever_takes_over(): void
+    {
+        $game = $this->startedGame();
+        foreach (['one', 'two', 'three'] as $body) {
+            $this->write($game, 'DE', ['FR'], $body);
+        }
+        $seat = $this->seat($game, 'FR');
+        $seat->update(['flagged_at' => now()]);
+        $this->lobbies->takeSeat($new = User::factory()->create(), $seat);
+        $this->write($game, 'DE', ['FR'], 'welcome');
+        $token = Message::first()->conversation->token;
+        $this->actingAs($new);
+        $this->assertSame([['id' => 1, 'body' => 'welcome']], array_map(fn ($m) => ['id' => $m['id'], 'body' => $m['body']], $this->get("/games/{$game->id}/messages/$token")->inertiaProps('thread.messages')));
+        $this->assertSame(1, collect($this->chats($game, 'FR'))->sum('unread'));
+        $this->put("/conversations/$token/read", ['up_to' => 1])->assertSessionHasNoErrors();
+        $this->assertSame(0, collect($this->chats($game, 'FR'))->sum('unread'));
+        $this->put("/conversations/$token/read", ['up_to' => '100000000000000000000'])->assertSessionHasErrors('up_to');
+    }
+
     public function test_only_powers_in_the_game_intercept_and_only_each_other(): void
     {
         $game = $this->position('orders', ['DE army BER', 'FR army PAR'], ['BER' => 'DE', 'PAR' => 'FR', 'MIL' => 'IT']);

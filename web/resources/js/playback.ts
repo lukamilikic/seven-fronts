@@ -1,6 +1,6 @@
 // Plays a turn on the map: the orders open, the pieces move, and the provinces change hands.
 import { computed, onUnmounted, ref, watch } from 'vue';
-import { lands, spot } from './arrows.ts';
+import { lands, spot, within } from './arrows.ts';
 import { startingCenters, type Order, type Report, type Unit } from './board.ts';
 import type { After } from './explain.ts';
 
@@ -40,11 +40,13 @@ export function usePlayback(props: Board, { starts, over, cleared }: Stage) {
     onUnmounted(() => { stop(); document.removeEventListener('visibilitychange', play); });
 
     const told = computed(() => !!(props.results && props.after));
-    /** A beaten unit waits on the side of its province that is most free. */
+    /** A beaten unit waits on the side of its province that is most free. Over another land it would look as if it stood there. */
     const beside = (id: string) => {
         const others = [...props.units.filter((u) => u.at !== id), ...(props.after?.units ?? []).filter((u) => u.at !== id)].map((u) => spot(u.at)).concat(lands.flatMap((a) => (a.center ? [a.center] : [])));
-        const room = ([x, y]: number[]) => Math.min(...others.map(([a, b]) => Math.hypot((a - x) * 0.7, b - y)));
-        return [[25, -13], [-25, -13], [28, 12], [-28, 12]].map(([x, y]) => [spot(id)[0] + x, spot(id)[1] + y]).reduce((best, p) => (room(p) > room(best) + 2 ? p : best));
+        const room = ([x, y]: number[]) => Math.min(30, ...others.map(([a, b]) => Math.hypot((a - x) * 0.7, b - y)));
+        const abroad = ([x, y]: number[]) => [-12, 0, 12].filter((d) => lands.some((a) => a.id !== id && within(a.id, [x + d, y]))).length;
+        const worth = (p: number[]) => room(p) - abroad(p) * 7;
+        return [[25, -13], [-25, -13], [28, 12], [-28, 12], [0, -24]].map(([x, y]) => [spot(id)[0] + x, spot(id)[1] + y]).reduce((best, p) => (worth(p) > worth(best) + 2 ? p : best));
     };
     /** Every piece keeps its key for as long as the turn plays, so the browser slides it from one place to the next. */
     const pieces = computed<Shown[]>(() => {

@@ -1,22 +1,18 @@
-<script lang="ts">
-/** Unsent text per conversation, so looking at the map or another chat does not lose it. */
-const drafts: Record<string, string> = {};
-</script>
-
 <script setup lang="ts">
-import { Link, router, useForm } from '@inertiajs/vue3';
+import { Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue';
 import { powers, the, type Order } from './board.ts';
 import Emblem from './Emblem.vue';
 import Plan from './Plan.vue';
 import { when } from './time.ts';
+import { unsent } from './unsent.ts';
 
 export interface Sent { phase: number; orders: (Order & { power: string })[] }
 export interface Chat { id: string; opened: boolean; isPublic: boolean; powers: string[]; unread: number; muted: boolean; last: { power: string; body: string; at: string } | null }
 export interface Thread { id: string; earlier: boolean; messages: { id: number; power: string; player: string | null; mine: boolean; body: string; at: string; phase: number; plan: Sent | null; spies: string[] }[] }
 export interface Intercepts { left: number | null; tried: boolean; found: { id: number; from: string; to: string[]; body: string; plan: Sent | null; at: string }[] }
-const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[]; phase: number | null; status: string }>();
-const emit = defineEmits<{ plan: [orders: Order[], by: string, words: string] }>();
+const props = defineProps<{ gameId: number; chats: Chat[]; thread: Thread | null; canWrite: boolean; press: string; intercepts: Intercepts; seats: { id: number; power: string | null; player: string | null; mine: boolean; alive: boolean; computer: boolean }[]; history: { number: number; label: string }[]; phase: number | null; orders: boolean; status: string }>();
+const emit = defineEmits<{ plan: [orders: Order[], by: string, words: string]; compose: [name: string, seats: number[]] }>();
 const turnOf = (plan: Sent) => props.history.find((h) => h.number === plan.phase)?.label.replace(', orders', '');
 
 const base = `/games/${props.gameId}/messages`;
@@ -29,14 +25,16 @@ const open = computed(() => props.chats.find((c) => c.id === props.thread?.id));
 
 // ---- writing ----
 const starting = ref(false);
-const draftKey = () => `${props.gameId}-${props.thread?.id ?? 'new'}`;
+/** One reader, chosen from the list: the same view as a conversation, only still empty. */
+const solo = ref<string | null>(null);
+/** Unsent text belongs to its conversation, so that a word for one power never turns up in front of another. */
+const me = usePage<{ user: { id: number } }>().props.user.id;
+const draftKey = () => `message-${me}-${props.gameId}-${props.thread?.id ?? solo.value ?? 'new'}`;
 const form = useForm({ body: '', seats: [] as number[] });
-form.body = drafts[draftKey()] ?? '';
+form.body = unsent.read(draftKey()) ?? '';
 /** Powers that have no private conversation with this player yet. They are listed all the same. */
 const quiet = computed(() => others.value.filter((s) => !props.chats.some((c) => !c.isPublic && c.powers.length === 1 && c.powers[0] === s.power)));
 const first = ref<HTMLTextAreaElement>();
-/** One reader, chosen from the list: the same view as a conversation, only still empty. */
-const solo = ref<string | null>(null);
 async function begin(seats: number[]) {
     form.seats = seats;
     solo.value = props.seats.find((s) => s.id === seats[0])?.power ?? null;
@@ -45,24 +43,25 @@ async function begin(seats: number[]) {
     first.value?.focus();
 }
 const others = computed(() => props.seats.filter((s) => !s.mine && s.alive && !s.computer));
-const unsent = ref(false);
-const error = computed(() => Object.values(form.errors)[0] ?? (unsent.value ? 'Not sent. Check your connection and try again. Your text is still here.' : undefined));
+const cut = ref(false);
+const error = computed(() => Object.values(form.errors)[0] ?? (cut.value ? 'Not sent. Check your connection and try again. Your text is still here.' : undefined));
 function send() {
     if (!form.body.trim() || form.processing) return;
     const key = draftKey();
-    unsent.value = false;
+    cut.value = false;
     form.post(props.thread ? `/conversations/${props.thread.id}/messages` : base, {
         preserveScroll: true, preserveState: true,
-        onSuccess: () => { form.reset(); starting.value = false; solo.value = null; delete drafts[key]; },
-        onNetworkError: () => { unsent.value = true; return false; },
+        onSuccess: () => { form.reset(); starting.value = false; solo.value = null; unsent.keep(key, ''); },
+        onNetworkError: () => { cut.value = true; return false; },
     });
 }
-watch(draftKey, (now, before) => {
-    drafts[before] = form.body;
-    form.body = drafts[now] ?? '';
+watch(() => form.body, (text) => unsent.keep(draftKey(), text), { flush: 'sync' });
+watch(draftKey, (now) => {
+    form.body = unsent.read(now) ?? '';
     form.clearErrors();
 });
-onUnmounted(() => { drafts[draftKey()] = form.body; });
+/** Orders to go with the words are put together on the map. */
+const readers = (chat: Chat) => (chat.isPublic ? props.seats.filter((s) => !s.mine) : props.seats.filter((s) => chat.powers.includes(s.power!))).map((s) => s.id);
 onMounted(() => {
     // Sent here from the list of powers.
     const to = others.value.find((s) => s.id === Number(new URLSearchParams(location.search).get('to')));
@@ -108,6 +107,7 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
     <div v-if="thread && open" class="thread">
         <header>
             <Link :href="base" preserve-state preserve-scroll>All messages</Link>
+            <Link class="map" :href="`/games/${gameId}`" preserve-state preserve-scroll>Map</Link>
             <button v-if="!open.opened" type="button" class="link" @click="mute(open)">{{ open.muted ? 'Unmute' : 'Mute' }}</button>
             <h2>{{ title(open) }}</h2>
             <p v-if="status" class="note">{{ status }}</p>
@@ -130,6 +130,8 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <textarea v-model="form.body" rows="1" maxlength="2000" required :aria-label="`Message to ${title(open)}`" :placeholder="`Write to ${open.isPublic ? 'everyone' : title(open)}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
+            <button v-if="orders" type="button" class="link" @click="emit('compose', title(open), readers(open))">Add orders</button>
+            <span class="note keys">Ctrl and Enter send.</span>
             <span v-if="!thread.messages.some((m) => m.mine)" class="note">Nobody can edit or delete a message.<template v-if="!open.isPublic"> Another power could intercept it.</template></span>
         </form>
         <p v-else class="note out">{{ open.opened ? 'You were not in this conversation. It was opened when the game ended.' : canWrite ? silence : 'Your power is out of the game. You can still read.' }}</p>
@@ -145,6 +147,8 @@ const mute = (c: Chat) => router.put(`/conversations/${c.id}/mute`, { muted: !c.
             <p v-if="error" class="error" role="alert">{{ error }}</p>
             <textarea ref="first" v-model="form.body" rows="1" maxlength="2000" required :aria-label="`Message to ${powers[solo].name}`" :placeholder="`Write to ${powers[solo].name}`" @keydown.enter.ctrl="send" @keydown.enter.meta="send" />
             <button class="main" :disabled="form.processing || !form.body.trim()">Send</button>
+            <button v-if="orders" type="button" class="link" @click="emit('compose', powers[solo].name, form.seats)">Add orders</button>
+            <span class="note keys">Ctrl and Enter send.</span>
             <span class="note">Nobody can edit or delete a message. Another power could intercept it.</span>
         </form>
     </div>
@@ -234,7 +238,11 @@ form { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; }
 form fieldset, form .error, textarea { width: 100%; margin-top: 0; }
 /* One line that grows with the text, with the button beside it. */
 .thread textarea { flex: 1; width: auto; min-width: 0; field-sizing: content; min-height: 2.75rem; max-height: 9rem; resize: none; }
-.thread form .note { width: 100%; }
+.thread form .note:not(.keys) { width: 100%; }
+.thread form .link { padding-block: 0.4rem; }
+.keys { margin-left: auto; }
+.map { display: none; }
+@media (hover: none), (pointer: coarse) { .keys { display: none; } }
 .intercepts { display: grid; gap: 0.8rem; width: 100%; padding: 1.1rem 0 0; border-top: 1px solid var(--rule); }
 .intercepts form p { width: 100%; }
 .intercepts select { flex: 1 1 13rem; min-width: 0; margin: 0; }
@@ -256,5 +264,6 @@ article p { white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 40rem) {
     .thread header { padding-block: 0.5rem 0.6rem; }
     .thread header h2 { font-size: 1.2rem; }
+    .map { display: inline; }
 }
 </style>

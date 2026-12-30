@@ -91,13 +91,40 @@ class RatingTest extends GameTestCase
 
         $this->actingAs($winner)->get('/players?season=2027-1')->assertInertia(fn (Assert $page) => $page
             ->where('season.over', true)->where('season.until', '2027-03-31')->where('seasons', ['2027-2', '2027-1'])
-            ->has('season.players', 7) // not the one who stepped in
-            ->where('season.players.0', ['name' => $winner->name, 'rating' => 86, 'games' => 1])
-            ->where('season.players.6', ['name' => $left->name, 'rating' => -29, 'games' => 0]));
+            ->has('players', 7) // not the one who stepped in
+            ->where('players.0', ['name' => $winner->name, 'rating' => 86, 'games' => 1])
+            ->where('players.6', ['name' => $left->name, 'rating' => -29, 'games' => 0]));
         $this->get('/players')->assertInertia(fn (Assert $page) => $page->where('season', null));
         $this->get('/players?season=nonsense')->assertInertia(fn (Assert $page) => $page->where('season', null));
         $this->get('/players?season[]=2027-1')->assertInertia(fn (Assert $page) => $page->where('season', null));
         $this->get('/players/'.rawurlencode($winner->name))->assertInertia(fn (Assert $page) => $page->has('steps', 1)->where('steps.0.rating', 1086)->where('steps.0.amount', 86));
+    }
+
+    public function test_a_draw_that_the_rules_call_goes_by_the_centers_and_a_voted_one_does_not(): void
+    {
+        $game = $this->startedGame();
+        while ($game->refresh()->status === GameStatus::Active) {
+            $this->expire($game); // everyone holds, so after three years it is over
+        }
+        $changes = $game->seats()->pluck('rating_change', 'power');
+        // It began with four centers for France and three for each of the others: 16 and 9 of 70 parts.
+        $this->assertSame([GameStatus::Drawn, true, true], [$game->status, $changes['FR'] > 0, $changes['DE'] < 0]);
+
+        $this->draw($voted = $this->startedGame());
+        $this->assertSame([0], $voted->seats()->pluck('rating_change')->unique()->values()->all());
+    }
+
+    public function test_the_list_can_be_kept_to_one_kind_of_messages(): void
+    {
+        $silent = $this->startedGame(['press' => 'none']);
+        $this->draw($silent);
+        $this->draw($this->startedGame(['press' => 'all']));
+        $player = $this->seat($silent, 'DE')->user;
+        $this->actingAs($player)->get('/players?press=none')->assertInertia(fn (Assert $page) => $page
+            ->where('press', 'none')->has('players', 7)->where('players', fn ($players) => collect($players)->contains('name', $player->name)));
+        $this->get('/players?press=public')->assertInertia(fn (Assert $page) => $page->has('players', 0));
+        $this->get('/players?press=nonsense')->assertInertia(fn (Assert $page) => $page->where('press', null)->has('players', 14));
+        $this->get('/players/'.rawurlencode($player->name))->assertInertia(fn (Assert $page) => $page->has('kinds', 1)->where('kinds.0.press', 'none')->where('kinds.0.games', 1));
     }
 
     public function test_a_narrow_lead_when_time_runs_out_is_no_full_win(): void
@@ -156,7 +183,7 @@ class RatingTest extends GameTestCase
         $this->lobbies->takeSeat($new, $this->seat($game, 'FR'));
         $this->draw($game);
         $this->actingAs($new)->get('/players?season='.now()->format('Y').'-'.now()->quarter)->assertInertia(fn (Assert $page) => $page
-            ->where('season.players', fn ($players) => ! collect($players)->contains('name', $new->name)));
+            ->where('players', fn ($players) => ! collect($players)->contains('name', $new->name)));
     }
 
     public function test_two_accounts_from_one_address_cannot_share_a_public_game(): void

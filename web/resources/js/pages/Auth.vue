@@ -16,7 +16,11 @@ const text = computed(() => ({
 const form = useForm({ name: '', email: props.email, password: '', token: props.token, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 const box = useTemplateRef('box');
 const submit = () => form.post(text.value.url, {
-    onError: async () => { await nextTick(); box.value?.querySelector<HTMLInputElement>('[aria-invalid="true"]')?.focus(); },
+    onError: async () => {
+        await nextTick();
+        // The server does not say which of the two was wrong. It is nearly always the password, and that has to be typed again anyway.
+        box.value?.querySelector<HTMLInputElement>(props.mode === 'login' ? '[autocomplete="current-password"]' : '[aria-invalid="true"]')?.focus();
+    },
     // A new password that was fine need not be typed again because of something else.
     onFinish: () => { if (!isNew.value || form.errors.password) form.reset('password'); },
 });
@@ -26,7 +30,7 @@ const isNew = computed(() => props.mode === 'register' || props.mode === 'reset'
 
 const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map(([type, at]) => ({ power, type, at })));
 /** A first turn as it opens: who is in whose way. */
-const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM', 'LOW', 1], ['FR', 'PAR', 'RHI', 1], ['GB', 'LON', 'NTH', 1], ['IT', 'MIL', 'BAL', 1], ['FR', 'ALG', 'TUN', 0], ['IT', 'TRI', 'TUN', 0], ['SU', 'LEN', 'FIN', 1]]
+const results = [['DE', 'BER', 'POL', 1], ['SU', 'MOS', 'POL', 0], ['DE', 'HAM', 'LOW', 0], ['FR', 'PAR', 'LOW', 0], ['FR', 'MOR', 'WAF', 1], ['GB', 'LON', 'NTH', 1], ['IT', 'MIL', 'BAL', 1], ['FR', 'ALG', 'TUN', 0], ['IT', 'TRI', 'TUN', 0], ['SU', 'LEN', 'FIN', 1]]
     .map(([power, at, to, moved]) => ({ order: { power, at, to, action: 'move' }, outcome: moved ? 'moved' : 'bounced' }) as Report)
     .concat({ order: { power: 'DE', at: 'VIE', action: 'support', from: 'BER', to: 'POL' }, outcome: 'supported' } as Report);
 </script>

@@ -5,13 +5,15 @@ import { powers as names } from '../board.ts';
 import Emblem from '../Emblem.vue';
 import TopBar from '../TopBar.vue';
 interface Row { name: string; rating: number; games: number }
-const props = defineProps<{ players: Row[]; season: { id: string; from: string; until: string; over: boolean; players: Row[] } | null; seasons: string[]; powers: { power: string; games: number; first: number; shared: number; out: number; centers: number }[] }>();
-const rows = computed(() => props.season?.players ?? props.players);
+const props = defineProps<{ players: Row[]; press: string | null; season: { id: string; from: string; until: string; over: boolean } | null; seasons: string[]; powers: { power: string; games: number; first: number; shared: number; out: number; centers: number }[] }>();
+/** Added up from zero, and not the rating itself. */
+const gains = computed(() => !!props.season || !!props.press);
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'));
 const day = new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const months = ['Jan. to March', 'April to June', 'July to Sept.', 'Oct. to Dec.'];
 const title = (id: string) => `${months[Number(id[5]) - 1]} ${id.slice(0, 4)}`;
-const pick = (id: string) => router.visit(id ? `/players?season=${id}` : '/players', { preserveScroll: true });
+const kinds = { all: 'with private messages', public: 'with public messages only', none: 'without messages' };
+const pick = (season: string, press: string) => router.get('/players', { ...(season && { season }), ...(press && { press }) }, { preserveScroll: true });
 const page = usePage<{ user: { name: string } }>();
 </script>
 
@@ -21,14 +23,16 @@ const page = usePage<{ user: { name: string } }>();
     <main>
         <h1>Players</h1>
         <section class="pad">
-            <label class="which">Show <select :value="season?.id ?? ''" @change="pick(($event.target as HTMLSelectElement).value)"><option value="">Ratings, over all time</option><option v-for="s in seasons" :key="s" :value="s">Season: {{ title(s) }}</option></select></label>
-            <p v-if="season" class="note">What ratings gained and lost from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. Everyone starts a season from zero. {{ season.over ? 'This one is over.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
-            <p v-else class="note">Everyone starts at 1000. Public games with at least four people are rated: among equals, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14. When the last year ends a game, the point is shared by centers. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
-            <table v-if="rows.length">
-                <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">{{ season ? 'Gained' : 'Rating' }}</th></tr></thead>
+            <div class="which"><label>Show <select :value="season?.id ?? ''" @change="pick(($event.target as HTMLSelectElement).value, press ?? '')"><option value="">All time</option><option v-for="s in seasons" :key="s" :value="s">Season: {{ title(s) }}</option></select></label>
+                <label>Games <select :value="press ?? ''" @change="pick(season?.id ?? '', ($event.target as HTMLSelectElement).value)"><option value="">of every kind</option><option v-for="(text, kind) in kinds" :key="kind" :value="kind">{{ text }}</option></select></label></div>
+            <p v-if="season" class="note">What ratings gained and lost{{ press ? ` in games ${kinds[press as keyof typeof kinds]}` : '' }}, from {{ day.format(new Date(season.from)) }} {{ season.over ? 'to' : 'until' }} {{ day.format(new Date(season.until)) }}. Everyone starts a season from zero. {{ season.over ? 'This one is over.' : 'This one is still open.' }} <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <p v-else-if="press" class="note">What ratings gained and lost in games {{ kinds[press as keyof typeof kinds] }}, over all time. Everyone starts from zero. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <p v-else class="note">Everyone starts at 1000. Public games with at least four people are rated: among equals, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14. When the last year or a stalemate ends a game, the point is shared by centers. <a href="/rules#section-14" target="_blank">How it is worked out</a></p>
+            <table v-if="players.length">
+                <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">{{ gains ? 'Gained' : 'Rating' }}</th></tr></thead>
                 <tbody>
-                    <tr v-for="p in rows" :key="p.name" :class="{ you: p.name === page.props.user.name }">
-                        <td class="n">{{ rows.findIndex((q) => q.rating === p.rating) + 1 }}</td><td><Link :href="`/players/${encodeURIComponent(p.name)}`">{{ p.name }}</Link></td><td class="n">{{ p.games }}</td><td class="n"><b>{{ season ? signed(p.rating) : p.rating }}</b></td>
+                    <tr v-for="p in players" :key="p.name" :class="{ you: p.name === page.props.user.name }">
+                        <td class="n">{{ players.findIndex((q) => q.rating === p.rating) + 1 }}</td><td><Link :href="`/players/${encodeURIComponent(p.name)}`">{{ p.name }}</Link></td><td class="n">{{ p.games }}</td><td class="n"><b>{{ gains ? signed(p.rating) : p.rating }}</b></td>
                     </tr>
                 </tbody>
             </table>
@@ -37,7 +41,7 @@ const page = usePage<{ user: { name: string } }>();
                     <thead><tr><th class="n">#</th><th>Player</th><th class="n">Games</th><th class="n">Rating</th></tr></thead>
                     <tbody><tr v-for="n in 3" :key="n"><td class="n">{{ n }}</td><td><i /></td><td class="n"><i /></td><td class="n"><i /></td></tr></tbody>
                 </table>
-                <p class="first"><b>These places are free.</b> No rated game has been finished {{ season ? 'in this season' : 'yet' }}. <Link href="/">Start a public game or join one</Link></p>
+                <p class="first"><b>These places are free.</b> No rated game {{ press ? `${kinds[press as keyof typeof kinds]} ` : '' }}has been finished {{ season ? 'in this season' : 'yet' }}. <Link href="/">Start a public game or join one</Link></p>
             </template>
         </section>
         <section v-if="powers.length" class="pad">
@@ -66,7 +70,7 @@ td { padding: 0.55rem 0.8rem 0.55rem 0; border-top: 1px solid var(--rule); overf
 .blank i { display: inline-block; width: 2.6rem; height: 0.7rem; background: var(--rule); }
 .blank td:nth-child(2) i { width: 9rem; }
 .first { margin: 1rem 0 0; }
-.which { display: block; margin-bottom: 0.9rem; }
+.which { display: flex; flex-wrap: wrap; gap: 0.6rem 1.2rem; margin-bottom: 0.9rem; }
 @media (max-width: 40rem) { td { padding-right: 0.4rem; } }
 .you td { background: var(--marked); }
 </style>

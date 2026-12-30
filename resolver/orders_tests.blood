@@ -220,8 +220,8 @@ test "4.7 a failed convoy never becomes a land move" { provide { std.sys.Host } 
 } }
 
 test "a convoyed attack cuts support even when it bounces" { provide { std.sys.Host } {
-    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; FR A LOW S PAR - RHI; FR A PAR - RHI; DE A RHI H")?
-        == "LON bounced, NTH convoyed, LOW support_cut, PAR bounced, RHI held"
+    assert outcomes("GB A LON - LOW via; GB F NTH C LON - LOW; FR A LOW S BAV - RHI; FR A BAV - RHI; DE A RHI H")?
+        == "LON bounced, NTH convoyed, LOW support_cut, BAV bounced, RHI held"
 } }
 
 test "6.3 an attack that fails does not stop a convoy" { provide { std.sys.Host } {

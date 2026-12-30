@@ -53,6 +53,38 @@ test('a draft saves itself after a pause, and the answer leaves the player at wh
     assert.equal(d.calls.length, 1);
 });
 
+test('one unfinished order does not hold up the others', async () => {
+    const d = desk();
+    const two = async (paris: Order, bordeaux: Order) => { d.orders.value = [paris, bordeaux]; await nextTick(); };
+    d.page.turn = { ...d.page.turn, id: 2 };
+    await nextTick();
+    // Nothing decided yet: opening a menu is not an order.
+    d.orders.value = [{ at: 'PAR', action: 'move' }];
+    await nextTick();
+    d.wait();
+    assert.equal(d.calls.length, 0);
+    await two({ at: 'PAR', action: 'move', to: 'LOW' }, { at: 'AQU', action: 'move' });
+    d.wait();
+    assert.deepEqual(d.calls[0].orders.map((o) => o.at), ['PAR']);
+    await d.accept();
+    assert.equal(d.drafts.kept.value, 'Saved, except Bordeaux');
+    assert.equal(d.drafts.clash.value, false);
+    d.wait();
+    assert.equal(d.calls.length, 1, 'the same orders are not sent again');
+    await two({ at: 'PAR', action: 'move', to: 'LOW' }, { at: 'AQU', action: 'move', to: 'IBE' });
+    d.wait();
+    assert.equal(d.calls[1].orders.length, 2);
+    await d.accept();
+    assert.match(d.drafts.kept.value, /Draft saved/);
+    // Changing one that was saved: until the new order is finished, the old one stands.
+    await two({ at: 'PAR', action: 'support', from: 'AQU' }, { at: 'AQU', action: 'hold' });
+    d.wait();
+    assert.deepEqual(d.calls[2].orders.map((o) => [o.at, o.action, o.to]), [['PAR', 'move', 'LOW'], ['AQU', 'hold', undefined]]);
+    await d.accept();
+    assert.equal(d.drafts.kept.value, 'Saved, except Paris');
+    assert.equal(d.orders.value[0].action, 'support');
+});
+
 test('looking at a turn saves nothing, however the player got there', async () => {
     const d = desk();
     d.wait();

@@ -172,21 +172,33 @@ const walk = (from, step) => {
 for (const [v, steps] of near) if (steps.length !== 2) for (const s of steps) if (!used.has(`${v},${s.to}`)) walk(v, s);
 for (const [v, steps] of near) if (!used.has(`${v},${steps[0].to}`)) walk(v, steps[0]);
 
-const text = (pts) => pts.map((p) => p.map((n) => Math.round(n * 10) / 10).join(" ")).join("L");
+/**
+ * One border as a smooth line: curves from middle to middle, so nothing has corners however far one zooms in.
+ * Points on even tenths have their middles on whole tenths. That way a border is the same line read from either side.
+ */
+const text = (pts) => {
+  const p = pts.map((q) => q.map((n) => Math.round(n * 5) / 5));
+  const middle = (i) => [0, 1].map((c) => Math.round((p[i][c] + p[i + 1][c]) * 5) / 10).join(" ");
+  if (p.length < 3) return `L${p.at(-1).join(" ")}`;
+  const curves = p.slice(1, -1).map((_, i) => (i ? `T${middle(i + 1)}` : `Q${p[1].join(" ")} ${middle(1)}`)).join("");
+  return `L${middle(0)}${curves}L${p.at(-1).join(" ")}`;
+};
+const start = (pts) => `M${pts[0].map((n) => Math.round(n * 5) / 5).join(" ")}`;
 const outline = (r) => {
   const left = lines.filter((l) => l.sides.includes(r));
   let path = "";
   while (left.length) {
-    const first = left.pop(), pts = [...first.pts];
+    const first = left.pop();
+    path += start(first.pts) + text(first.pts);
     let end = first.to;
     while (end !== first.from) {
       const i = left.findIndex((l) => l.from === end || l.to === end);
       if (i < 0) break;
       const [l] = left.splice(i, 1);
-      pts.push(...(l.from === end ? l.pts : [...l.pts].reverse()).slice(1));
+      path += text(l.from === end ? l.pts : [...l.pts].reverse());
       end = l.from === end ? l.to : l.from;
     }
-    path += `M${text(pts)}Z`;
+    path += "Z";
   }
   return path;
 };
@@ -270,7 +282,7 @@ const shapes = {
   width: W, height: H,
   provinces: Object.fromEntries(Object.keys(map.provinces).map((id) => [id, { path: outline(names.indexOf(id)), ...layout[id], ...leader(id) }])),
   scenery: { land: outline(names.indexOf(".land")), sea: outline(names.indexOf(".sea")) },
-  closed: lines.filter((l) => closed.includes(l.sides.map((r) => names[r]).sort().join(" "))).map((l) => `M${text(l.pts)}`).join(""),
+  closed: lines.filter((l) => closed.includes(l.sides.map((r) => names[r]).sort().join(" "))).map((l) => start(l.pts) + text(l.pts)).join(""),
   links: apart.map(crossing),
 };
 writeFileSync(new URL("../web/resources/js/map-shapes.json", import.meta.url), JSON.stringify(shapes));

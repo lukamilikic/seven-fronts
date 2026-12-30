@@ -6,17 +6,19 @@ import Emblem from './Emblem.vue';
 import { lastYearRule, type Game, type Outlook, type Seat } from './game.ts';
 
 /** Who plays what, how strong they are, and which seats are free. */
-const props = defineProps<{ game: Game; seats: Seat[]; state: { units: Unit[]; centers: Record<string, string> }; canWrite: boolean; outlook: Outlook | null }>();
+const props = defineProps<{ game: Game; seats: Seat[]; state: { units: Unit[]; centers: Record<string, string>; dislodged?: { power: string; options: string[] }[] }; canWrite: boolean; outlook: Outlook | null }>();
 const seat = computed(() => props.seats.find((s) => s.mine));
 const count = (power: string) => Object.values(props.state.centers).filter((p) => p === power).length;
 const unitCount = (power: string) => props.state.units.filter((u) => u.power === power).length;
+/** Builds a power may make, or must take back. Units that can still retreat are not lost yet. */
+const due = (power: string) => count(power) - unitCount(power) - (props.state.dislodged ?? []).filter((d) => d.power === power && d.options.length).length;
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'));
 const take = (s: Seat) => router.post(`/seats/${s.id}/take`, {}, { preserveScroll: true });
 /** What is at stake, for whoever has to weigh a draw against playing on. */
 const stakes = computed(() => {
     if (!props.outlook) return '';
     const { last, draw, win } = props.outlook;
-    return `Your rating, on this board: ${last === null ? '' : `${signed(last)} if the last year ended now, `}${signed(draw)} for a draw, ${signed(win)} for 18 centers.`;
+    return `Your rating, on this board: ${signed(last)} if ${props.game.lastYear ? 'the last year ended now' : 'the third still year ended now'}, ${signed(draw)} for a draw by vote, ${signed(win)} for 18 centers.`;
 });
 </script>
 
@@ -29,7 +31,7 @@ const stakes = computed(() => {
                     <td><Emblem :power="s.power!" />&#8288;{{ powers[s.power!].name }}</td>
                     <td><template v-if="s.mine">You</template><template v-else-if="s.computer">Computer</template><div v-else class="who"><span><Link v-if="s.player" :href="`/players/${encodeURIComponent(s.player)}`">{{ s.player }}</Link><span v-else class="note">Hidden</span><small v-if="s.rating">{{ s.rating }} rating</small></span><Link v-if="canWrite && s.alive && game.press === 'all'" class="write" :href="`/games/${game.id}/messages?to=${s.id}`" preserve-state preserve-scroll :aria-label="`Write to ${powers[s.power!].name}`">Write</Link></div></td>
                     <td class="n">{{ count(s.power!) }}</td>
-                    <td class="n">{{ unitCount(s.power!) }}<small v-if="count(s.power!) !== unitCount(s.power!)">{{ signed(count(s.power!) - unitCount(s.power!)) }}</small></td>
+                    <td class="n">{{ unitCount(s.power!) }}<small v-if="due(s.power!)">{{ signed(due(s.power!)) }}</small></td>
                 </tr>
                 <tr v-if="s.open && s.alive && game.status === 'active'"><td colspan="4" class="vacant">
                     <p>This player has stopped sending orders, so the seat is open.{{ game.computers ? ' The computer plays it until someone takes it.' : '' }}</p>
@@ -39,7 +41,7 @@ const stakes = computed(() => {
             </template>
         </tbody>
     </table></div>
-    <p class="note">18 centers after an autumn turn win the game. {{ lastYearRule(game) }} Three years in a row without a center changing hands are a draw. The small number under the units is how many a power may build, or must disband, if its centers stay as they are.</p>
+    <p class="note">18 centers after an autumn turn win the game. {{ lastYearRule(game) }} Three years in a row without a center changing hands are a draw, in which more centers bring more rating. The small number under the units is how many a power may build, or must disband, if its centers stay as they are.</p>
     <p v-if="stakes" class="note">{{ stakes }}</p>
 </template>
 

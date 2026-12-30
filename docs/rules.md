@@ -20,9 +20,23 @@
 
 2.5 The map is flat. The United States is at the left end and Japan is at the right end. The Soviet Union runs across the top between Europe and Japan. Nothing wraps around: no unit can leave one edge and appear on the other.
 
+2.6 Some neighbors are not linked, and the map draws a thick line between them. No army passes between Paris and the Rhineland: that is the Maginot Line.
+
 ## 3. Setup and calendar
 
-3.1 The game starts in spring 1939. Each power owns 3 home centers, and France owns 4, with one unit in each. The other 12 centers are neutral and empty.
+3.1 The game starts in spring 1939. Each power owns 3 home centers, and France owns 4, with one unit in each:
+
+| Power | Armies | Fleets |
+|---|---|---|
+| United States | Gulf States | New York, Philippines |
+| Soviet Union | Moscow, Vladivostok | Leningrad |
+| Japan | Kyushu, Manchuria | Tokyo |
+| Italy | Milan, Tripoli | Rome |
+| Germany | Berlin, Vienna | Hamburg |
+| Britain | Clydeside, Bengal | London |
+| France | Paris | Bordeaux, Algiers, Morocco |
+
+The other 12 centers are neutral and empty: Low Countries, Rhineland, Bavaria, Denmark, Poland, Balkans, West Africa, Central America, Central Asia, Bombay, Yangtze Delta and Formosa.
 
 3.2 Each year runs in this order:
 
@@ -116,7 +130,7 @@
 
 - is empty after the moves,
 - was not left empty by a standoff in the same phase, and
-- is not the province its attacker came from, even if the attacker came by convoy.
+- is not the province its attacker came from, even if the attacker came by convoy. Some similar games allow the retreat in that case. This one does not.
 
 8.3 If two or more units retreat to the same province, all of them disband.
 
@@ -148,15 +162,15 @@
 
 11.2 **Draw.** During any phase, any surviving player may propose a draw. Surviving players vote in secret. If all agree before the phase resolves, the game ends and they share the draw equally. Otherwise the proposal expires. Every player with a vote sees that a draw is proposed, but not by whom or how many agree. Open seats (12.5) and computer players (12.7) have no vote.
 
-11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. Or it can be drawn at random and in secret: from 1945 on, each year is the last with a chance of one in three, and 1950 is the last at the latest. Nobody, not even the host, learns which it is before the game ends. If nobody has won after its autumn ownership update, the power with the most centers comes first, which is recorded as a lead and not as a win. If two or more are tied for the most, only they share a draw. The rating follows 14.3 in both cases. If 11.4 applies in the same autumn, only this rule counts.
+11.3 **Last year.** The host can set a last year when creating the game: 1943, 1946 or 1950. Or it can be drawn at random and in secret: from 1945 on, each year is the last with a chance of one in three, and 1950 is the last at the latest. Nobody, not even the host, learns which it is before the game ends. If nobody has won after its autumn ownership update, the power with the most centers comes first, which is recorded as a lead and not as a win. If two or more are tied for the most, only they share a draw. The rating follows 14.3 in both cases. If 11.4 applies in the same autumn, only this rule counts. Most games are decided this way, because 18 centers take long: in games between computer players, 3 in 100 got there before a secret last year, and 11 in 100 by the end of 1950.
 
-11.4 **Stalemate.** If no center changes hands for 3 years in a row, the game ends in a draw between all surviving powers.
+11.4 **Stalemate.** If no center changes hands for 3 years in a row, the game ends in a draw between all surviving powers. The rating follows their centers, as in 14.3.
 
 11.5 A game in which only computer players are left ends without a result.
 
 ## 12. Deadlines, missed turns and replacements
 
-12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds.
+12.1 Every phase has a deadline set by the host when creating the game: 24, 48 or 72 hours for orders, and 12 or 24 hours for retreats and builds. The host can choose that Saturdays and Sundays do not count. They begin and end at midnight UTC.
 
 12.2 A phase resolves at its deadline, or as soon as every player who has a decision has sealed their orders. A player can break the seal until then. A private game waits for open seats (12.5) as well. A public game does not, unless only open seats have a decision.
 
@@ -174,7 +188,7 @@
 
 12.9 **Hidden names.** The host can choose that players see only each other's powers until the game is over.
 
-12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write. A message can carry a plan: orders for any units, drawn on the reader's map. It is an idea and binds nobody.
+12.10 **Messages.** The host chooses whether players can write to anyone, only to everyone at once, or not at all. Without private messages there are no intercepts. Once the game is over, everyone can write. A message can carry a plan: orders for any units, drawn on the reader's map. It is an idea and binds nobody. Intercepts (1.3) can find any private message, so think of a plan as something a rival may read.
 
 12.11 **Reliable players only.** The host can close a game to players who gave up more than one in five of their seats, or missed more than one in twenty order phases. One missed phase is always forgiven, practice games do not count, and new players can always join.
 
@@ -207,7 +221,7 @@
 
 14.2 A game is rated if it was public and at least four of its seats belong to people when it ends.
 
-14.3 A rated game has one point to share. Owning 18 centers brings all of it, and those who share a draw split it evenly. When the last year ends the game (11.3), also in a tie, every power that is left, unless its seat stands open (12.5), gets a part in proportion to the square of its centers: with 9, 8, 7, 5, 3 and 2 centers that is 35, 28, 21, 11, 4 and 2 hundredths. So a narrow lead is worth little more than a close second place, and holding on is worth something.
+14.3 A rated game has one point to share. Owning 18 centers brings all of it, and those who share a draw split it evenly. When the rules end the game, after the last year (11.3), also in a tie, or after three years without a change (11.4), every power that is left, unless its seat stands open (12.5), gets a part in proportion to the square of its centers: with 9, 8, 7, 5, 3 and 2 centers that is 35, 28, 21, 11, 4 and 2 hundredths. So a narrow lead is worth little more than a close second place, and holding on is worth something.
 
 14.4 Before that, each of the seven seats is expected to get a part that depends on its rating: a player 400 points above another is expected to get ten times as much. A computer player counts as 1000. A rating changes by 100 times the difference between the part a player got and the part that was expected. Among seven equal players, 18 centers bring 86, a draw between three brings 19, and going home with nothing costs 14.
 

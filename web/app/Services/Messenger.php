@@ -109,7 +109,7 @@ class Messenger
 
     public function markRead(Seat $seat, Conversation $conversation, int $upTo): void
     {
-        $seen = $conversation->messages()->where('number', '<=', $upTo)->max('id');
+        $seen = $conversation->messages()->where('number', '<=', $upTo + $this->hiddenBefore($seat, $conversation))->max('id');
         $seat->memberships()->where('conversation_id', $conversation->id)->where('read_to', '<', $seen ?? 0)->update(['read_to' => $seen]);
     }
 
@@ -142,19 +142,32 @@ class Messenger
         ])->concat($opened);
     }
 
+    /** Whether this player may read what was written before they sat down. */
+    private function seesAll(Seat $seat, Conversation $conversation): bool
+    {
+        return $conversation->is_public || $seat->game->opensMessages();
+    }
+
+    /** How many messages came before the first one this player may see. Their numbers start after it, so that a replacement does not learn how much was said. */
+    private function hiddenBefore(Seat $seat, Conversation $conversation): int
+    {
+        return $this->seesAll($seat, $conversation) ? 0 : (int) $conversation->messages()->where('id', '<=', $seat->messages_after)->max('number');
+    }
+
     /** The newest messages this seat may see, oldest first. */
     public function messages(Seat $seat, Conversation $conversation, int $count): array
     {
         $messages = $conversation->messages()->with('seat', 'user')
-            ->when(! $conversation->is_public && ! $seat->game->opensMessages(), fn (Builder $q) => $q->where('id', '>', $seat->messages_after))
+            ->when(! $this->seesAll($seat, $conversation), fn (Builder $q) => $q->where('id', '>', $seat->messages_after))
             ->latest('id')->limit($count + 1)->get();
+        $hidden = $this->hiddenBefore($seat, $conversation);
         $spies = $seat->game->opensMessages() ? Intercept::with('seat')->whereIn('message_id', $messages->pluck('id'))->get()->groupBy('message_id') : collect();
 
         return [
             'id' => $conversation->token,
             'earlier' => $messages->count() > $count,
             'messages' => $messages->take($count)->reverse()->values()->map(fn (Message $m) => [
-                'id' => $m->number, 'power' => $m->seat->power, 'player' => $seat->game->hidesNames() ? null : $m->user->name, 'mine' => $m->user_id === $seat->user_id,
+                'id' => $m->number - $hidden, 'power' => $m->seat->power, 'player' => $seat->game->hidesNames() ? null : $m->user->name, 'mine' => $m->user_id === $seat->user_id,
                 'phase' => $m->phase, 'body' => $m->body, 'plan' => $m->plan, 'at' => $m->created_at->toIso8601String(),
                 'spies' => $spies->get($m->id)?->pluck('seat.power')->values() ?? [],
             ]),

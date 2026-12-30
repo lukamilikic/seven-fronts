@@ -107,6 +107,17 @@ export function summary(power: string, before: Pick<State, 'units' | 'dislodged'
     return lines;
 }
 
+/** What changed between the others, the most important first: who took which center, and who drove whom out. */
+export function elsewhere(power: string, before: Pick<State, 'units' | 'centers'>, results: Report[], after: After | null): Line[] {
+    const taken = Object.entries(after?.centers ?? {}).filter(([id, owner]) => owner !== before.centers[id] && owner !== power && before.centers[id] !== power);
+    const lines: Line[] = taken.map(([id, owner]) => ({ tone: 'plain', at: id, text: `${The(owner)} took ${the(id)}${before.centers[id] ? ` from ${the(before.centers[id])}` : ''}.` }));
+    for (const r of results.filter((x) => x.dislodged && x.order.power !== power && !taken.some(([id]) => id === x.order.at))) {
+        const by = victor(r.order.at, results);
+        if (by && by.order.power !== power) lines.push({ tone: 'plain', at: r.order.at, text: `${Who(by)} drove ${the(r.order.power)} out of ${the(r.order.at)}.` });
+    }
+    return lines;
+}
+
 /** The orders that concern this power: its own, and anyone's that touch its units or provinces. */
 export const touches = (r: Report, power: string, before: Pick<State, 'units' | 'centers'>) =>
     r.order.power === power || [r.order.to, r.order.from].some((id) => id && (before.centers[id] === power || before.units.some((u) => u.at === id && u.power === power)));
@@ -115,7 +126,7 @@ export const touches = (r: Report, power: string, before: Pick<State, 'units' | 
 export function sights(power: string, before: Pick<State, 'units' | 'centers'> & { dislodged?: Unit[] }, results: Report[]): string[] {
     const own = [...before.units, ...(before.dislodged ?? [])].filter((u) => u.power === power).map((u) => u.at);
     const near = new Set([...own, ...Object.entries(before.centers).filter(([, p]) => p === power).map(([id]) => id)]);
-    return [...near, ...results.filter((r) => r.order.power === power || near.has(r.order.to ?? '')).flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
+    return [...near, ...results.filter((r) => touches(r, power, before)).flatMap((r) => [r.order.at, r.order.to ?? r.order.at])];
 }
 
 /** Where this power stands: its units, and the centers it started with and still owns. */

@@ -184,7 +184,7 @@ class GameService
     public function openPhase(Game $game, array $state, int $number = 1): void
     {
         $hours = $state['phase'] === 'orders' ? $game->order_hours : $game->adjust_hours;
-        $phase = $game->phases()->create(['number' => $number, 'state' => $state, 'deadline_at' => now()->addHours($hours)]);
+        $phase = $game->phases()->create(['number' => $number, 'state' => $state, 'deadline_at' => $this->deadlines->in($game, $hours)]);
 
         $this->letComputersOrder($game, $phase);
         if ($this->deciding->isDue($phase)) {

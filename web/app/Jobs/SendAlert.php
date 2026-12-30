@@ -22,6 +22,12 @@ class SendAlert implements ShouldQueue
 {
     use Queueable;
 
+    /** A mail server that is down for a moment should not cost anyone their reminder. Each try asks anew whether it is still worth saying. */
+    public int $tries = 5;
+
+    /** @var list<int> seconds before each new try */
+    public array $backoff = [60, 300, 900, 3600];
+
     /** Reminder => hours before the deadline, latest first. */
     public const REMINDERS = ['missing' => 1, 'hours_left' => 2, 'day_left' => 24];
 
@@ -37,10 +43,10 @@ class SendAlert implements ShouldQueue
 
     public function handle(Deciding $deciding, Resolver $resolver): void
     {
-        $seat = Seat::with('user', 'game')->findOrFail($this->seatId);
-        $user = $seat->user;
+        $seat = Seat::with('user', 'game')->find($this->seatId);
+        $user = $seat?->user;
         if (! $user) {
-            return; // the computer has the seat by now
+            return; // the game was cancelled, or the computer has the seat by now
         }
         $alert = match ($this->kind) {
             'message' => $this->message($seat, $resolver->map()['powers']),

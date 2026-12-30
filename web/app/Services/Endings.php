@@ -105,9 +105,9 @@ class Endings
      */
     private function parts(Game $game, Phase $board): array
     {
-        $timeRanOut = $game->last_year && $board->state['phase'] === 'finished' && $board->state['year'] >= $game->last_year
-            && ! ($game->winner && $board->centers($game->winner) >= $this->resolver->map()['centersToWin']);
-        if ($timeRanOut) {
+        // The rules ended it, and not 18 centers or a vote: the last year (11.3), or three without a change (11.4).
+        $calledOff = $board->state['phase'] === 'finished' && ! ($game->winner && $board->centers($game->winner) >= $this->resolver->map()['centersToWin']);
+        if ($calledOff) {
             return $this->bySquares($board, $this->survivors($game, $board));
         }
         $winners = $game->status === GameStatus::Won ? [$game->winner] : ($game->sharers ?? $this->survivors($game, $board));
@@ -138,10 +138,10 @@ class Endings
     }
 
     /**
-     * What this board would do to a player's rating: if the last year ended on it, with a draw, and with 18 centers.
+     * What this board would do to a player's rating: if the rules ended the game on it, with a draw that everyone voted for, and with 18 centers.
      * Left out while names are hidden, because the numbers depend on everyone's rating.
      *
-     * @return array{last: ?int, draw: int, win: int}|null
+     * @return array{last: int, draw: int, win: int}|null
      */
     public function outlook(Game $game, Seat $seat, Phase $board): ?array
     {
@@ -154,7 +154,7 @@ class Endings
         $expected = $this->expected($seats)[$seat->id];
 
         return [
-            'last' => $game->last_year ? $this->change($seat, $this->bySquares($board, $left)[$seat->power], $expected) : null,
+            'last' => $this->change($seat, $this->bySquares($board, $left)[$seat->power], $expected),
             'draw' => $this->change($seat, 1 / count($left), $expected),
             'win' => $this->change($seat, 1, $expected),
         ];

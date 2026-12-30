@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Report, Unit } from './board.ts';
-import { reason, sights, summary, touches } from './explain.ts';
+import { elsewhere, reason, sights, summary, touches } from './explain.ts';
 
 const units = (text: string): Unit[] => text.split(', ').map((u) => { const [power, type, at] = u.split(' '); return { power, type: type as Unit['type'], at }; });
 /** "DE BER>POL bounced", "DE VIE s BER>POL supported", "FR POL held out". */
@@ -38,11 +38,21 @@ test('the summary tells a player what they lost, and who helped whom', () => {
     assert(touches(r[1], 'FR', before) && !touches(r[4], 'IT', before));
 });
 
+test('what the others did to each other is told in a few lines, without what concerns the player', () => {
+    const before = { units: units('FR army POL, FR army PAR, DE army BER, SU army UKR, IT army BAL'), centers: { POL: 'FR', UKR: 'SU', BER: 'DE' } };
+    const r = reports('FR POL held out, DE BER>POL moved, SU UKR held out, IT BAL>UKR moved, FR PAR>LOW moved');
+    const after = { units: [], centers: { POL: 'DE', UKR: 'IT', BER: 'DE', LOW: 'FR', DEN: 'GB' } };
+    assert.deepEqual(elsewhere('FR', before, r, after).map((l) => l.text), ['Italy took Ukraine from the Soviet Union.', 'Britain took Denmark.']);
+    // Before the autumn no center changes hands, but a unit can still be driven out.
+    assert.deepEqual(elsewhere('DE', before, r, { units: [], centers: before.centers }).map((l) => l.text), ['Italy drove the Soviet Union out of Ukraine.']);
+    assert.deepEqual(elsewhere('IT', before, r, { units: [], centers: before.centers }).map((l) => l.text), ['Germany drove France out of Poland.']);
+});
+
 test('a turn is watched from where the player stands and was attacked', () => {
-    const before = { units: [{ power: 'FR', type: 'army' as const, at: 'PAR' }, { power: 'DE', type: 'army' as const, at: 'RHI' }, { power: 'JP', type: 'army' as const, at: 'MAN' }], centers: { ALG: 'FR', TOK: 'JP' } };
+    const before = { units: [{ power: 'FR', type: 'army' as const, at: 'PAR' }, { power: 'DE', type: 'army' as const, at: 'PRO' }, { power: 'JP', type: 'army' as const, at: 'MAN' }], centers: { ALG: 'FR', TOK: 'JP' } };
     const move = (power: string, at: string, to: string): Report => ({ order: { power, at, action: 'move', to }, outcome: 'bounced' });
-    const seen = new Set(sights('FR', before, [move('DE', 'RHI', 'PAR'), move('JP', 'MAN', 'NCH')]));
-    assert.deepEqual([...seen].sort(), ['ALG', 'PAR', 'RHI']);
+    const seen = new Set(sights('FR', before, [move('DE', 'PRO', 'PAR'), move('JP', 'MAN', 'NCH')]));
+    assert.deepEqual([...seen].sort(), ['ALG', 'PAR', 'PRO']);
 });
 
 test('an enemy in an empty center is a warning for as long as it stands there', () => {
@@ -55,8 +65,8 @@ test('an enemy in an empty center is a warning for as long as it stands there', 
 });
 
 test('a rival who came too late is mentioned', () => {
-    const before = { phase: 'orders' as const, units: units('FR army PAR, DE army BER'), centers: {} };
-    const r = reports('FR PAR>RHI moved, DE BER>RHI bounced');
+    const before = { phase: 'orders' as const, units: units('FR army LOW, DE army BAV'), centers: {} };
+    const r = reports('FR LOW>RHI moved, DE BAV>RHI bounced');
     assert.deepEqual(summary('FR', before, r, null).map((l) => l.text), ['Germany also tried for the Rhineland, and failed.']);
 });
 

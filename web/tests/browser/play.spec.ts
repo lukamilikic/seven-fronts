@@ -222,3 +222,34 @@ test('a phone gives and seals orders on the map alone', async ({ browser }) => {
     await page.getByRole('button', { name: 'Seal orders' }).click();
     await expect(page.getByText('All orders are open')).toBeVisible();
 });
+
+test('a message that was not sent survives a reload, and a plan leaves out the real orders', async ({ browser }) => {
+    const [page, guest] = await Promise.all([signIn(browser, 4), signIn(browser, 5)]);
+    await join(guest, await startGame(page));
+    await page.getByRole('button', { name: 'Start now with 5 computer players' }).click();
+    const order = page.getByLabel(/^Order for /).first();
+    const label = (await order.getAttribute('aria-label'))!;
+    await order.selectOption('move');
+    await page.getByLabel(label.replace('Order', 'Destination'), { exact: true }).selectOption({ index: 1 });
+    // The second order is not finished, and does not hold up the first.
+    await page.getByLabel(/^Order for /).nth(1).selectOption('move');
+    await expect(page.getByText(/^Saved, except /)).toBeVisible();
+
+    await page.getByRole('link', { name: 'Messages' }).click();
+    await page.getByRole('button', { name: /Nothing has been said here yet/ }).click();
+    const box = page.getByRole('textbox', { name: /^Message to / });
+    await box.fill('Not sent yet');
+    await page.reload();
+    await page.getByRole('button', { name: /Nothing has been said here yet/ }).click();
+    await expect(box).toHaveValue('Not sent yet');
+
+    await page.getByRole('button', { name: 'Add orders' }).click();
+    const plan = page.getByRole('group', { name: /^They see the ticked/ });
+    await expect(plan.getByText('This is your real order.')).toHaveCount(1);
+    await expect(plan.getByRole('checkbox')).not.toBeChecked();
+    await expect(page.getByRole('button', { name: 'Tick what to send' })).toBeDisabled();
+    await plan.getByRole('checkbox').check();
+    await page.getByRole('button', { name: 'Send 1 order' }).click();
+    await expect(page.getByText(/^A plan for Spring 1939/)).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /^Message to / })).toBeEmpty();
+});

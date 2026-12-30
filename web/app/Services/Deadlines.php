@@ -24,6 +24,23 @@ class Deadlines
 
     public function __construct(private Deciding $deciding) {}
 
+    /** When so many hours have passed from now. A game that rests on weekends does not count Saturdays and Sundays, in UTC (12.1). */
+    public function in(Game $game, int $hours): CarbonInterface
+    {
+        $at = now()->utc()->toImmutable();
+        if (! $game->weekends_off) {
+            return $at->addHours($hours);
+        }
+        $at = $at->isWeekend() ? $at->next('Monday') : $at;
+        $left = $hours * 60;
+        while (($rest = (int) ceil($at->diffInMinutes($weekend = $at->next('Saturday')))) < $left) {
+            $left -= $rest;
+            $at = $weekend->addDays(2);
+        }
+
+        return $at->addMinutes($left);
+    }
+
     /** The deadline moves once every player who could vote on a draw wants it to (12.12). */
     public function voteTime(User $user, Phase $phase, bool $agree): void
     {
@@ -88,7 +105,7 @@ class Deadlines
             return false;
         }
         $game->seats()->whereKey($late->pluck('id'))->update(['grace_used' => true]);
-        $phase->update(['deadline_at' => now()->addHours(self::GRACE_HOURS), 'waited_for' => [...($phase->waited_for ?? []), ...$late->pluck('power')]]);
+        $phase->update(['deadline_at' => $this->in($game, self::GRACE_HOURS), 'waited_for' => [...($phase->waited_for ?? []), ...$late->pluck('power')]]);
         $late->each(fn (Seat $seat) => SendAlert::dispatch('grace', $seat->id, $phase->id));
         $this->remind($game, $phase);
         GameUpdated::dispatch($game->id);

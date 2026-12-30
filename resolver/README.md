@@ -11,6 +11,12 @@ Building needs Linux or WSL, Blood 0.0.22, clang 16+ and `wasm-ld`. `build.sh` w
 
 The committed `build/resolver` comes from `blood build resolver.main --release -o build/resolver`, and `build/resolver.sha256` holds its checksum. To check the copy you have, run `cd build && sha256sum -c resolver.sha256`, as GitHub does on every push. Whether another machine builds the same program byte for byte has not been tested. If yours differs, `tools/fuzz-resolver.mjs` shows whether it still gives the same answers.
 
+## The second resolver
+
+`tools/resolver.mjs` does the same job in JavaScript, in one file, for the day when somebody has to change a rule and cannot get the compiler. The site does not use it. GitHub gives both the same 7,000 random positions on every push, and fails if one answer differs.
+
+To put it in place of the first, set `RESOLVER_PATH` to its full path. On a server, `docker/Dockerfile.prod` has to copy the file into the image first and install Node 24 there: the site itself needs neither. Expect each call to take about 50 milliseconds, nearly all of it for starting Node.
+
 ## Input
 
 `{ "map": ..., "state": ..., "orders": [...] }`, where `map` is `data/map.json` as it is.

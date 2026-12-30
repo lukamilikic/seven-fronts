@@ -33,7 +33,7 @@ class Trust
 
         return [
             'year' => $second ? 1940 : 1939, 'season' => 'autumn', 'phase' => 'orders', 'centers' => $centers,
-            'units' => [$unit('GB', 'fleet', 'NTH'), $unit('DE', 'army', $second ? 'HAM' : 'RHI'), $unit('FR', 'army', $second ? 'LOW' : 'PAR')],
+            'units' => [$unit('GB', 'fleet', 'NTH'), $unit('DE', 'army', $second ? 'HAM' : 'PRO'), $unit('FR', 'army', $second ? 'LOW' : 'PAR')],
         ];
     }
 
@@ -44,7 +44,7 @@ class Trust
         $to = fn (string $province) => ['action' => 'move', 'to' => $province];
         $orders = $game['rounds'] === [] ? [
             ['power' => 'FR', 'at' => 'PAR'] + ($choice === 'GB' ? $hold : $to('LOW')),
-            ['power' => 'DE', 'at' => 'RHI'] + ($game['liar'] === 'DE' ? $to('PAR') : $hold),
+            ['power' => 'DE', 'at' => 'PRO'] + ($game['liar'] === 'DE' ? $to('PAR') : $hold),
             ['power' => 'GB', 'at' => 'NTH'] + ($game['liar'] === 'GB' ? $to('LOW') : $hold),
         ] : [
             ['power' => 'FR', 'at' => 'LOW'] + ($choice === 'keep' ? ['action' => 'support', 'from' => 'NTH', 'to' => 'HAM'] : $to('RHI')),

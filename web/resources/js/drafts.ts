@@ -1,6 +1,6 @@
 // Keeping the player's orders safe: a draft saves itself, survives a closed tab, and is never replaced behind the player's back.
 import { computed, nextTick, ref, watch, type Ref } from 'vue';
-import { isComplete, type Order, type State } from './board.ts';
+import { isComplete, provinces, type Order, type State } from './board.ts';
 
 export interface Mine { power: string; decides: boolean; orders: Order[] | null; ready: boolean; version: string }
 export interface Turn { id: number; open: boolean; waiting: number; state: State }
@@ -40,6 +40,11 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
     const busy = ref(false);
     const saving = ref(false);
     const savedAt = ref('');
+    /** What can be saved right now. A unit whose order is not finished yet keeps the one that was saved last, if any. */
+    const finished = () => {
+        const before = new Map((JSON.parse(savedAs.value || '[]') as Order[]).map((o) => [o.at, o]));
+        return JSON.stringify(orders.value.flatMap((o) => (isComplete(o) ? [o] : (before.get(o.at) ?? []))));
+    };
     /** Nothing saved before, and nothing done here: looking at a turn is not the same as giving orders. */
     const pristine = () => savedAs.value === '' && written() === untouched;
     const dirty = computed(() => written() !== savedAs.value);
@@ -96,12 +101,18 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
     let sealNext = false;
     /** The server said no to exactly these, so only a change is worth another try. */
     let refusedAs = '';
-    /** A draft saves itself, so that nobody misses a turn for want of a button. */
+    /** Nothing in it that the server lacks, or that the player has decided. */
+    const empty = (sent: string) => {
+        if (sent === savedAs.value) return true;
+        const untold = new Set((JSON.parse(untouched || '[]') as Order[]).map((o) => JSON.stringify(o)));
+        return savedAs.value === '' && (JSON.parse(sent) as Order[]).every((o) => untold.has(JSON.stringify(o)));
+    };
+    /** A draft saves itself, so that nobody misses a turn for want of a button. One unfinished order does not hold up the others. */
     function autosave() {
         clearTimeout(timer);
-        if (practice || !turn()?.open || !mine()?.decides || mine()!.ready || busy.value || saving.value || clash.value || !dirty.value || pristine() || !orders.value.every(isComplete)) return;
-        const sent = written();
-        if (sent === refusedAs) return;
+        if (practice || !turn()?.open || !mine()?.decides || mine()!.ready || busy.value || saving.value || clash.value || !dirty.value || pristine()) return;
+        const sent = finished();
+        if (sent === refusedAs || empty(sent)) return;
         saving.value = true;
         lost.value = '';
         send(turn()!.id, { orders: JSON.parse(sent), ready: false, over: base.value }, true, {
@@ -147,6 +158,10 @@ export function useDrafts({ turn, mine, practice, orders, redraft, send, saved }
         if (saving.value) return 'Saving…';
         if (clash.value) return 'Two drafts';
         if (pristine()) return turn()!.state.phase === 'builds' ? '' : 'Nothing saved yet. Give an order, or seal.';
+        const open = orders.value.filter((o) => !isComplete(o));
+        // The reason is on the page already, right above.
+        if (open.length && lost.value) return '';
+        if (open.length && savedAs.value && finished() === savedAs.value) return `Saved, except ${open.length > 1 ? `${open.length} units` : provinces[open[0].at].name}`;
         return dirty.value ? 'Not saved yet' : savedAt.value ? `Draft saved, ${savedAt.value}` : 'Draft saved';
     });
 

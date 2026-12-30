@@ -76,7 +76,7 @@ class GameController extends Controller
             'computers' => $game->seats->whereNull('user_id')->count(),
             'orderHours' => $game->order_hours,
             'adjustHours' => $game->adjust_hours,
-            'terms' => $game->only('press', 'anonymous', 'computers', 'reliable', 'grace', 'reveal') + ['last_year' => $game->knownLastYear()],
+            'terms' => $game->only('press', 'anonymous', 'computers', 'reliable', 'grace', 'reveal', 'weekends_off') + ['last_year' => $game->knownLastYear()],
             'turn' => $open?->label(),
             'deadline' => $open?->deadline_at->toIso8601String(),
             'hours' => $open && $open->state['phase'] !== 'orders' ? $game->adjust_hours : $game->order_hours,
@@ -126,12 +126,21 @@ class GameController extends Controller
 
     public function seen(Request $request, Game $game): RedirectResponse
     {
-        $upTo = $request->validate(['up_to' => ['required', 'integer']])['up_to'];
+        $upTo = $request->validate(['up_to' => ['required', 'integer', 'min:0', 'max:1000000']])['up_to'];
         $seat = $game->seats()->where('user_id', $request->user()->id)->firstOrFail();
         $last = $game->phases()->whereNotNull('results')->where('number', '<=', $upTo)->max('number') ?? 0;
         $seat->update(['seen_phase' => max($seat->seen_phase, $last)]);
 
         return redirect()->route('games.show', $game);
+    }
+
+    /** For the player's own eyes. A replacement starts with an empty page. */
+    public function notes(Request $request, Game $game): RedirectResponse
+    {
+        $notes = $request->validate(['notes' => ['present', 'nullable', 'string', 'max:10000']])['notes'];
+        $game->seats()->where('user_id', $request->user()->id)->firstOrFail()->update(['notes' => $notes]);
+
+        return back();
     }
 
     /** The same page as the game, with messages beside the map in place of orders. */
@@ -171,6 +180,7 @@ class GameController extends Controller
                 'reliable' => $game->reliable,
                 'grace' => $game->grace,
                 'reveal' => $game->reveal,
+                'weekendsOff' => $game->weekends_off,
                 'rated' => $game->is_public,
                 'press' => $game->status === GameStatus::Active || $game->status === GameStatus::Lobby ? $game->press : 'all',
                 'lastYear' => $game->knownLastYear(),
@@ -214,6 +224,7 @@ class GameController extends Controller
             'unseen' => $seat && $phase ? $this->unseen($seat) : [],
             'mine' => $seat && $phase && $phase->resolved_at === null ? $this->mine($phase, $seat) : null,
             'chats' => $seat && $phase ? $this->messenger->list($seat) : null,
+            'notes' => $seat && $phase ? (string) $seat->notes : null,
             'canWrite' => $seat && $phase && $this->messenger->canWrite($seat),
             'intercepts' => $seat && $phase ? $this->messenger->intercepts($seat) : null,
             ...$chat,

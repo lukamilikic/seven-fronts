@@ -48,7 +48,7 @@ const hushed = ref(!!props.played);
     <TopBar title="Demo" />
     <main class="table">
         <section class="board" aria-label="Map">
-            <WorldMap :units="board.units" :dislodged="board.phase === 'retreats' ? board.dislodged : []" :centers="board.centers" :after="played?.after" :orders :results="played?.results" :selected :targets="highlighted" :focus :frame="played ? sights(power, played.state, played.results) : undefined" :hint :actions :pointed @pick="pick" @act="act" @settled="hushed = false" />
+            <WorldMap skips :units="board.units" :dislodged="board.phase === 'retreats' ? board.dislodged : []" :centers="board.centers" :after="played?.after" :orders :results="played?.results" :selected :targets="highlighted" :focus :frame="played ? sights(power, played.state, played.results) : undefined" :hint :actions :pointed @pick="pick" @act="act" @settled="hushed = false" />
         </section>
         <aside class="pad">
             <header>

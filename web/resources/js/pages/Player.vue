@@ -6,8 +6,9 @@ import RatingLine from '../RatingLine.vue';
 import TopBar from '../TopBar.vue';
 
 type Result = 'won' | 'led' | 'drew' | 'survived' | 'eliminated';
-defineProps<{ player: string; since: string; rating: { now: number; games: number; place: number } | null; steps: { at: string; rating: number; amount: number }[]; powers: { power: string; games: number; best: number; shared: number; centers: number }[]; record: Record<Result, number>; missed: number; left: number; games: { id: number | null; name: string; power: string; result: Result; centers: number; year: number; missed: number; change: number | null }[] }>();
+defineProps<{ player: string; since: string; rating: { now: number; games: number; place: number } | null; steps: { at: string; rating: number; amount: number }[]; powers: { power: string; games: number; best: number; shared: number; centers: number }[]; kinds: { press: 'all' | 'public' | 'none'; games: number; gained: number }[]; record: Record<Result, number>; missed: number; left: number; games: { id: number | null; name: string; power: string; result: Result; centers: number; year: number; missed: number; change: number | null }[] }>();
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`.replace('-', '−'));
+const kindNames = { all: 'Private messages', public: 'Public messages only', none: 'No messages' };
 const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year', drew: 'Shared a draw', survived: 'Survived', eliminated: 'Eliminated' };
 </script>
 
@@ -30,6 +31,11 @@ const words: Record<Result, string> = { won: 'Won', led: 'Led at the last year',
             <table v-if="powers.length">
                 <thead><tr><th>Power</th><th class="n">Games</th><th class="n">Came first</th><th class="n">Draws</th><th class="n">Average centers</th></tr></thead>
                 <tbody><tr v-for="p in powers" :key="p.power"><td><Emblem :power="p.power" />{{ names[p.power].name }}</td><td class="n">{{ p.games }}</td><td class="n">{{ p.best }}</td><td class="n">{{ p.shared }}</td><td class="n">{{ p.centers }}</td></tr></tbody>
+            </table>
+            <h2 v-if="kinds.length">Rating by kind of game</h2>
+            <table v-if="kinds.length">
+                <thead><tr><th>Messages</th><th class="n">Rated games</th><th class="n">Rating gained</th></tr></thead>
+                <tbody><tr v-for="k in kinds" :key="k.press"><td><Link :href="`/players?press=${k.press}`">{{ kindNames[k.press] }}</Link></td><td class="n">{{ k.games }}</td><td class="n">{{ signed(k.gained) }}</td></tr></tbody>
             </table>
             <p v-if="!games.length">No finished games yet.</p>
         </section>

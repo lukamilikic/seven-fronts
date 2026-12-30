@@ -1,9 +1,14 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
-import type { Report, Unit } from '../board.ts';
+import { neighbors, powers, provinces, startingCenters, type Report, type Unit } from '../board.ts';
 import TopBar from '../TopBar.vue';
 import WorldMap from '../WorldMap.vue';
 defineProps<{ sections: { title: string; html: string }[]; examples: { title: string; orders: string; result: string; names: string[]; units: Unit[]; results: Report[] }[] }>();
+
+const units: Unit[] = Object.entries(powers).flatMap(([power, p]) => p.units.map(([type, at]) => ({ power, type, at })));
+const names = (ids: string[]) => ids.map((id) => provinces[id].name).sort().join(', ');
+/** Every province and where a unit can go from it, for whoever would rather read it than look for it on the map. */
+const borders = Object.entries(provinces).map(([id, p]) => ({ id, name: p.name, center: p.center, army: names(neighbors('army', id)), fleet: names(neighbors('fleet', id)) })).sort((a, b) => a.name.localeCompare(b.name));
 </script>
 
 <template>
@@ -24,8 +29,16 @@ defineProps<{ sections: { title: string; html: string }[]; examples: { title: st
                     </figure>
                     <p class="note">An arrow head means the move worked. A bar means it did not, and a red dotted line is support that was cut.</p>
                 </div>
+                <figure v-if="s.title.includes('Setup')" class="start">
+                    <div class="world"><WorldMap :units :centers="startingCenters" focus="world" /></div>
+                    <figcaption>The board in spring 1939. Squares are armies, and circles are fleets. Zoom in for the names.</figcaption>
+                </figure>
                 <!-- Our own docs/rules.md, never anything a player wrote. -->
                 <div v-html="s.html" />
+                <details v-if="s.title.includes('Setup')">
+                    <summary>All borders, province by province</summary>
+                    <dl><div v-for="b in borders" :key="b.id"><dt>{{ b.name }}<template v-if="b.center">, supply center</template></dt><dd v-if="b.army">Armies: {{ b.army }}</dd><dd v-if="b.fleet">Fleets: {{ b.fleet }}</dd></div></dl>
+                </details>
             </section>
         </article>
     </main>
@@ -45,6 +58,13 @@ h2 { margin-bottom: 0.7rem; }
 .scenes .note { grid-column: 1 / -1; margin: 0; }
 figure { margin: 0; }
 .scene { height: 13rem; pointer-events: none; }
+summary { padding: 0.4rem 0; font-weight: 600; cursor: pointer; }
+dl { margin: 0.4rem 0 0; columns: 2; column-gap: 1.6rem; }
+dl > div { break-inside: avoid; padding-bottom: 0.6rem; }
+dt { font-weight: 600; }
+dd { margin: 0; font-size: 0.94rem; }
+.start { margin-bottom: 1.2rem; }
+.world { position: relative; height: 24rem; }
 figcaption { margin-top: 0.4rem; }
 figcaption p { margin: 0.1rem 0 0; }
 .so { font-weight: 500; }
@@ -58,6 +78,8 @@ article :deep(td:first-child) { font-weight: 500; }
     main { grid-template-columns: minmax(0, 1fr); }
     nav { position: static; }
     nav ul { columns: 2; }
+    dl { columns: 1; }
+    .world { height: 17rem; }
     nav li { break-inside: avoid; }
 }
 /* Three columns are too narrow to read on a phone, so each row becomes a short block. */

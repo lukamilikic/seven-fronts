@@ -32,10 +32,14 @@ const pairs = (at: string, action: 'support' | 'convoy') => {
     const table: Record<string, (string | null)[]> = options.value[at][action];
     const planned = orders.value.filter((o) => o.action === 'move' && o.to && table[o.at]?.includes(o.to)).map((o) => pair(o.at, o.to!));
     const known = new Set(planned.map((p) => p.value));
+    const rest = (from: string) => table[from].map((t) => pair(from, t)).filter((p) => !known.has(p.value));
+    const owned = (wanted: (power: string) => boolean) => Object.keys(table).filter((from) => wanted(props.state.units.find((u) => u.at === from)!.power)).flatMap(rest);
+    // What the player most likely means comes first.
     return [
-        ...(planned.length ? [{ label: 'Moves you have ordered', items: planned }] : []),
-        ...Object.entries(table).map(([from, to]) => ({ label: `${name(from)}, ${powers[props.state.units.find((u) => u.at === from)!.power].name}`, items: to.map((t) => pair(from, t)).filter((p) => !known.has(p.value)) })).filter((g) => g.items.length),
-    ];
+        { label: props.power === '*' ? 'Moves in this idea' : 'Your orders this turn', items: planned },
+        ...(props.power === '*' ? Object.keys(powers).map((p) => ({ label: powers[p].name, items: owned((q) => q === p) }))
+            : [{ label: 'Your other choices', items: owned((q) => q === props.power) }, { label: 'Other powers', items: owned((q) => q !== props.power) }]),
+    ].filter((g) => g.items.length);
 };
 const setPair = (at: string, action: 'support' | 'convoy', picked: string) => { const [from, to] = picked.split('>'); set({ at, action, from, to: to || null }); };
 const backers = (at: string) => orders.value.filter((o) => helps(o, orderAt(at)!)).map((o) => name(o.at));
@@ -59,8 +63,14 @@ const voyage = (at: string) => {
 };
 const carry = (at: string, fleets: { at: string }[]) => { const { to } = orderAt(at)!; fleets.forEach((f) => set({ at: f.at, action: 'convoy', from: at, to })); };
 const crossings = (at: string) => {
-    const own = options.value[at].convoyTo.filter((p) => carriers(at, p, props.state.units, props.power).every((u) => u.power === props.power));
-    return [{ label: 'By convoy, with your fleets', to: own }, { label: 'By convoy, needs fleets of others', to: options.value[at].convoyTo.filter((p) => !own.includes(p)) }].filter((g) => g.to.length);
+    const { move, convoyTo } = options.value[at];
+    const far = convoyTo.filter((p) => !move.includes(p));
+    const own = far.filter((p) => carriers(at, p, props.state.units, props.power).every((u) => plays(props.power, u)));
+    return [
+        { label: props.power === '*' ? 'By convoy' : 'By convoy, with your fleets', to: own },
+        { label: 'By convoy, needs fleets of others', to: far.filter((p) => !own.includes(p)) },
+        { label: 'By convoy, though it is next door', to: convoyTo.filter((p) => move.includes(p)) },
+    ].filter((g) => g.to.length);
 };
 // ---- units of one power that get in each other's way. Legal, and sometimes meant, so only a remark ----
 const owner = (at: string) => units.value.find((u) => u.at === at)?.power;
@@ -140,7 +150,7 @@ const short = computed(() => (props.state.phase === 'builds' && plan.value.owed 
                         <p v-if="jam(u.at)" class="aid warn">{{ jam(u.at) }}</p>
                         <p v-if="stray(u.at)" class="aid warn">{{ stray(u.at)!.why }} <button v-if="stray(u.at)!.order" type="button" class="link" @click="set(stray(u.at)!.order!)">{{ stray(u.at)!.fix }}</button></p>
                         <template v-if="voyage(u.at)">
-                            <p v-if="voyage(u.at)!.idle.length" class="aid warn">No fleet of yours carries this army yet. <button type="button" class="link" @click="carry(u.at, voyage(u.at)!.idle)">Carry it with {{ voyage(u.at)!.idle.map((f) => the(f.at)).join(' and ') }}</button></p>
+                            <p v-if="voyage(u.at)!.idle.length" class="aid warn">No fleet{{ power === '*' ? '' : ' of yours' }} carries this army yet. <button type="button" class="link" @click="carry(u.at, voyage(u.at)!.idle)">Carry it with {{ voyage(u.at)!.idle.map((f) => the(f.at)).join(' and ') }}</button></p>
                             <p v-if="voyage(u.at)!.others.length" class="aid warn">It also needs {{ voyage(u.at)!.others.map((f) => `${the(f.at)} (${powers[f.power].name})`).join(' and ') }}. Ask them to carry it.</p>
                         </template>
                         <p v-if="couldHelp(orderAt(u.at)!, orders, options, chain(orderAt(u.at)!).map((f) => f.at)).length" class="aid">

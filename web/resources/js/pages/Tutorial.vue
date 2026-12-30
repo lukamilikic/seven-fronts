@@ -44,7 +44,7 @@ const hushed = ref(true);
     <TopBar title="Learn to play" />
     <main class="table">
         <section class="board" aria-label="Map">
-            <WorldMap
+            <WorldMap skips
                 :units="step.state.units" :dislodged="step.state.phase === 'retreats' ? step.state.dislodged : []" :centers="step.state.centers" :after="attempt?.after" :orders :results="attempt?.results" :selected :targets="highlighted"
                 :focus :frame="attempt ? sights(power, step.state, attempt.results) : undefined" :hint :actions :pointed @pick="pick" @act="act" @settled="hushed = false"
             />

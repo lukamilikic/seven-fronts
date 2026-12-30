@@ -33,6 +33,7 @@ class Lobby
             'reliable' => ['sometimes', 'boolean'],
             'grace' => ['sometimes', 'boolean'],
             'reveal' => ['sometimes', 'boolean'],
+            'weekends_off' => ['sometimes', 'boolean'],
         ])->validate();
         $this->require(! $data['is_public'] || $host->hasVerifiedEmail(), 'Confirm your email address before you start a public game.');
 
@@ -99,7 +100,7 @@ class Lobby
             }
             $next = $this->open($user, ['name' => Str::limit($game->name, 70, '').' again', 'is_public' => false]
                 + ['last_year' => $game->last_year_drawn ? 'drawn' : $game->last_year]
-                + $game->only('order_hours', 'adjust_hours', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal'));
+                + $game->only('order_hours', 'adjust_hours', 'computers', 'anonymous', 'press', 'reliable', 'grace', 'reveal', 'weekends_off'));
             $game->update(['rematch_id' => $next->id]);
             GameUpdated::dispatch($game->id);
 
@@ -191,7 +192,7 @@ class Lobby
                 $this->endings->chargeForLeaving($seat);
             }
             $seat->update([
-                'replaced' => true, 'part_at_start' => $phase ? $this->endings->partNow($phase, $seat->power) : null, 'grace_used' => false,
+                'replaced' => true, 'part_at_start' => $phase ? $this->endings->partNow($phase, $seat->power) : null, 'grace_used' => false, 'notes' => null,
                 'user_id' => $user->id, 'taken_at' => now(), 'missed_phases' => 0, 'missed_total' => 0, 'flagged_at' => null,
                 'seen_phase' => $phase ? $phase->number - 1 : 0,
             ]);

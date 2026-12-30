@@ -45,9 +45,9 @@ Mail is written to `web/storage/logs/laravel.log`. On Windows, keep the `docker 
 | `web/` | The site: Laravel, Vue, TypeScript and PostgreSQL. Everything that changes a game is in `web/app/Services/`: `Lobby` until it starts and for its seats, `GameService` for orders and turns, `Endings` for results and rating. |
 | `resolver/` | One program that takes a board and the orders, and returns what happened. It keeps no state and touches no files or network. |
 | `data/map.json` | The map as data: provinces, borders, centers and starting units. |
-| `tools/` | Draws the map from that data, checks it, and tests the resolver. |
+| `tools/` | Draws the map from that data, checks it, tests the resolver, and lets computer players try the balance. |
 
-The resolver is written in Blood, a language that is still very young, so you will probably not have its compiler. You do not need it: the built program is in `resolver/build/`, with its checksum. It runs on 64-bit Intel and AMD Linux. Docker emulates that on other machines.
+The resolver is written in Blood, a language that is still very young, so you will probably not have its compiler. You do not need it: the built program is in `resolver/build/`, with its checksum, and [there is a second one in JavaScript](resolver/README.md#the-second-resolver) that gives the same answers. It runs on 64-bit Intel and AMD Linux. Docker emulates that on other machines.
 
 ## Checks
 
@@ -55,10 +55,10 @@ The resolver is written in Blood, a language that is still very young, so you wi
 docker compose run --rm cli composer check                # code style, types and the PHP tests
 cd web && npm run lint && npm test && npm run build
 npx playwright install chromium && npm run test:browser   # needs the site running and the seeded players
-node ../tools/check-map.mjs
+node ../tools/check-map.mjs && node ../tools/check-lines.mjs
 ```
 
-GitHub runs these on every push, and looks for known security holes in the libraries. It also gives the resolver 7,000 random positions, for orders, retreats and builds, and compares each answer with a second, slower reading of the rules in `tools/fuzz-resolver.mjs`.
+GitHub runs these on every push, and looks for known security holes in the libraries. It also gives the resolver 7,000 random positions, for orders, retreats and builds, and checks each answer twice: against a slower reading of the rules in `tools/fuzz-resolver.mjs`, and against a second resolver in JavaScript, `tools/resolver.mjs`.
 
 - After changing `data/map.json`, run `node tools/draw-map.mjs`. It redraws the map and lists every place where the drawing and the rules disagree.
 - After changing a `.blood` file, run `resolver/build.sh` and commit the new program with its checksum. Without the compiler, open an issue or send the `.blood` change alone: the maintainer builds it. The PHP tests and the fuzz test then show whether it does what you meant.

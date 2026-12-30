@@ -29,11 +29,13 @@ class PlayerController extends Controller
     public function index(Request $request): Response
     {
         $season = $this->season($request->query('season'));
+        $press = in_array($request->query('press'), ['all', 'public', 'none'], true) ? $request->query('press') : null;
 
         return Inertia::render('Ladder', [
-            'players' => User::where('rated_games', '>', 0)->orderByDesc('rating')->orderBy('id')->limit(self::LISTED)->get()
+            'press' => $press,
+            'players' => $press || $season ? $this->standings($season, $press) : User::where('rated_games', '>', 0)->orderByDesc('rating')->orderBy('id')->limit(self::LISTED)->get()
                 ->map(fn (User $u) => ['name' => $u->name, 'rating' => $u->rating, 'games' => $u->rated_games]),
-            'season' => $season ? ['id' => $season->format('Y').'-'.$season->quarter, 'from' => $season->toDateString(), 'until' => $season->copy()->endOfQuarter()->toDateString(), 'over' => $season->copy()->endOfQuarter()->isPast(), 'players' => $this->standings($season)] : null,
+            'season' => $season ? ['id' => $season->format('Y').'-'.$season->quarter, 'from' => $season->toDateString(), 'until' => $season->copy()->endOfQuarter()->toDateString(), 'over' => $season->copy()->endOfQuarter()->isPast()] : null,
             'seasons' => $this->seasons(),
             'powers' => Cache::remember('powers', 3600, fn () => $this->byPower()),
         ]);
@@ -51,10 +53,13 @@ class PlayerController extends Controller
         return RatingChange::selectRaw("distinct to_char(created_at, 'YYYY-Q') as season")->pluck('season')->push(now()->format('Y').'-'.now()->quarter)->unique()->sortDesc()->values()->all();
     }
 
-    /** What the ratings gained and lost in the season, from zero for everyone. A seat taken over can only gain, so it does not count here. */
-    private function standings(Carbon $season): Collection
+    /** What the ratings gained and lost, from zero for everyone: in a season, or in games with one kind of messages, or both. A seat taken over can only gain, so it does not count here. */
+    private function standings(?Carbon $season, ?string $press): Collection
     {
-        return RatingChange::with('user')->whereBetween('created_at', [$season, $season->copy()->endOfQuarter()])->whereHas('user', fn ($q) => $q->whereNull('deleted_at'))
+        return RatingChange::with('user')
+            ->when($season, fn ($q) => $q->whereBetween('created_at', [$season, $season->copy()->endOfQuarter()]))
+            ->when($press, fn ($q) => $q->whereIn('game_id', Game::where('press', $press)->select('id')))
+            ->whereHas('user', fn ($q) => $q->whereNull('deleted_at'))
             ->where(fn ($q) => $q->where('left', true)->orWhereNotExists(fn ($q) => $q->from('seats')->whereColumn('seats.game_id', 'rating_changes.game_id')->whereColumn('seats.user_id', 'rating_changes.user_id')->where('replaced', true)))
             ->groupBy('user_id')->selectRaw('user_id, sum(amount) as total, count(*) filter (where not "left") as games')->orderByDesc('total')->orderBy('user_id')->limit(self::LISTED)->get()
             ->map(fn (RatingChange $row) => ['name' => $row->user->name, 'rating' => (int) $row->getAttribute('total'), 'games' => (int) $row->getAttribute('games')]);
@@ -117,6 +122,10 @@ class PlayerController extends Controller
                 'best' => $own->whereIn('result', ['won', 'led'])->count(), 'shared' => $own->where('result', 'drew')->count(),
                 'centers' => round($own->avg('centers'), 1),
             ])->sortByDesc('games')->values(),
+            // Winning by writing letters and winning in silence are different skills.
+            'kinds' => RatingChange::join('games', 'games.id', 'rating_changes.game_id')->where('user_id', $user->id)
+                ->groupBy('press')->selectRaw('press, sum(amount) as total, count(*) filter (where not "left") as games')->orderByDesc('games')->get()
+                ->map(fn (RatingChange $row) => ['press' => $row->getAttribute('press'), 'games' => (int) $row->getAttribute('games'), 'gained' => (int) $row->getAttribute('total')]),
             'missed' => $rows->sum('missed'),
             'left' => $user->seatsGivenUp(),
             'games' => $rows->take(30),

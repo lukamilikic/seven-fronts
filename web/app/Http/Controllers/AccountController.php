@@ -48,6 +48,7 @@ class AccountController extends Controller
         $user = $request->user();
         DB::transaction(function () use ($user, $lobby) {
             $lobby->leaveAll($user);
+            $user->seats()->update(['notes' => null]);
             $user->pushSubscriptions()->delete();
             DB::table('password_reset_tokens')->where('email', $user->email)->delete();
             DB::table('sessions')->where('user_id', $user->id)->delete();

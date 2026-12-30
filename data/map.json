@@ -17,7 +17,7 @@
     "CAL": { "name": "Western States", "type": "land" },
     "CAN": { "name": "Canada", "type": "coast" },
     "CAM": { "name": "Central America", "type": "coast", "center": true },
-    "BRA": { "name": "Brazil", "type": "coast", "center": true },
+    "BRA": { "name": "Brazil", "type": "coast" },
 
     "LON": { "name": "London", "type": "coast", "center": true },
     "SCO": { "name": "Clydeside", "type": "coast", "center": true },
@@ -56,7 +56,7 @@
     "TUN": { "name": "Tunisia", "type": "coast" },
     "TRI": { "name": "Tripoli", "type": "coast", "center": true },
     "EGY": { "name": "Egypt", "type": "coast" },
-    "WAF": { "name": "West Africa", "type": "coast" },
+    "WAF": { "name": "West Africa", "type": "coast", "center": true },
     "EAF": { "name": "East Africa", "type": "coast" },
     "SAF": { "name": "Southern Africa", "type": "coast" },
     "TUR": { "name": "Turkey", "type": "coast" },
@@ -110,7 +110,7 @@
     "army": [
       ["NYC", "GUL"], ["NYC", "CAN"], ["GUL", "CAL"], ["CAL", "CAN"], ["GUL", "CAM"], ["CAL", "CAM"],
       ["LON", "SCO"],
-      ["PAR", "LOW"], ["PAR", "RHI"], ["PAR", "AQU"], ["PAR", "PRO"], ["AQU", "PRO"], ["AQU", "IBE"], ["PRO", "IBE"], ["PRO", "MIL"],
+      ["PAR", "LOW"], ["PAR", "AQU"], ["PAR", "PRO"], ["AQU", "PRO"], ["AQU", "IBE"], ["PRO", "IBE"], ["PRO", "MIL"],
       ["LOW", "RHI"], ["LOW", "HAM"], ["RHI", "HAM"], ["RHI", "BAV"], ["HAM", "DEN"], ["HAM", "BER"], ["HAM", "BAV"],
       ["BER", "BAV"], ["BER", "POL"], ["BER", "VIE"], ["BAV", "VIE"], ["BAV", "MIL"], ["VIE", "BAL"], ["VIE", "POL"], ["VIE", "ROM"],
       ["MIL", "RME"], ["MIL", "BAL"], ["BAL", "ROM"], ["BAL", "TUR"], ["ROM", "TUR"], ["ROM", "UKR"], ["ROM", "POL"],

@@ -54,12 +54,12 @@ class Tutorial
         ],
         [
             'lesson' => 4, 'title' => 'Cutting support',
-            'goal' => 'Germany is about to do the same to you: Hamburg attacks your army in the Low Countries, and the Rhineland supports it. Your army in Paris can stop that. Attack the Rhineland with it, and let the Low Countries hold.',
-            'units' => ['FR army PAR', 'FR army LOW', 'DE army HAM', 'DE army RHI'], 'centers' => ['PAR' => 'FR', 'LOW' => 'FR', 'HAM' => 'DE', 'RHI' => 'DE'],
+            'goal' => 'Germany is about to do the same to you: Hamburg attacks your army in the Low Countries, and the Rhineland supports it. Your army in Bavaria can stop that. Attack the Rhineland with it, and let the Low Countries hold.',
+            'units' => ['FR army BAV', 'FR army LOW', 'DE army HAM', 'DE army RHI'], 'centers' => ['PAR' => 'FR', 'BAV' => 'FR', 'LOW' => 'FR', 'HAM' => 'DE', 'RHI' => 'DE'],
             'others' => [['power' => 'DE', 'at' => 'HAM', 'action' => 'move', 'to' => 'LOW'], ['power' => 'DE', 'at' => 'RHI', 'action' => 'support', 'from' => 'HAM', 'to' => 'LOW']],
-            'solution' => [['at' => 'PAR', 'action' => 'move', 'to' => 'RHI'], ['at' => 'LOW', 'action' => 'hold']],
+            'solution' => [['at' => 'BAV', 'action' => 'move', 'to' => 'RHI'], ['at' => 'LOW', 'action' => 'hold']],
             'done' => 'Your attack on the Rhineland failed, and still it saved you. A unit that is attacked cannot give support, whether the attack gets in or not. So it was one against one, and you held. Only an attack from the very province the support is aimed at does not cut it.',
-            'hint' => 'Move Paris to the Rhineland and let the Low Countries hold. The attack does not have to succeed.',
+            'hint' => 'Move Bavaria to the Rhineland and let the Low Countries hold. The attack does not have to succeed.',
         ],
         [
             'lesson' => 5, 'title' => 'Convoys',

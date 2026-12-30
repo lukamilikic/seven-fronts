@@ -48,6 +48,8 @@ class AppServiceProvider extends ServiceProvider
         ]);
         // Every message can wake up to six people.
         RateLimiter::for('messages', fn (Request $request) => Limit::perMinute(20)->by($request->user()->id));
+        // Drafts save themselves, so this leaves room for someone who changes their mind every second.
+        RateLimiter::for('game', fn (Request $request) => Limit::perMinute(120)->by($request->user()->id));
         RateLimiter::for('mail', fn (Request $request) => Limit::perHour(5)->by($request->user()->id));
         // Anyone can play the demo, and every turn runs the resolver a few times.
         RateLimiter::for('demo', fn (Request $request) => Limit::perMinute(60)->by($request->ip()));

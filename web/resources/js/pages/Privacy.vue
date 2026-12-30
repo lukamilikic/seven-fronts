@@ -16,7 +16,7 @@ const page = usePage<{ appName: string }>();
             <h2>While you are signed in</h2>
             <p>The IP address and the browser of each session, for as long as that session lasts. Of the address you last signed in from, the server also keeps a keyed hash. It serves one purpose: a public game does not take two players from the same address, and the owner sees it when a game is reported.</p>
             <h2>Your games</h2>
-            <p>Your orders, your votes, and every message you write. Messages cannot be edited or deleted. Another power can intercept a private one, and some hosts open all messages when the game is over. The lobby says so before you join.</p>
+            <p>Your orders, your votes, and every message you write. Messages cannot be edited or deleted. Another power can intercept a private one, and some hosts open all messages when the game is over. The lobby says so before you join. Notes that you write for yourself are shown to nobody else, and are erased when your seat goes to someone else or you delete your account.</p>
             <h2>Alerts</h2>
             <p>If you turn on notifications, the server keeps the address that your browser's notification service gave out for that device. That service, run by the maker of your browser, delivers the alert in encrypted form.</p>
             <h2>Cookies</h2>
